@@ -171,10 +171,7 @@ def _safe_getsize(path) -> int:
 def get_approximate_size_of_output_of_job(job):
     file_size = 0
     if job.has_video:
-        try:
-            file_size += os.path.getsize(job.video_name_absolute)
-        except Exception:
-            return file_size
+        file_size += _safe_getsize(job.video_name_absolute)
     for subtitle_to_add in job.subtitle_name_absolute:
         file_size += _safe_getsize(subtitle_to_add)
     for audio_to_add in job.audio_name_absolute:

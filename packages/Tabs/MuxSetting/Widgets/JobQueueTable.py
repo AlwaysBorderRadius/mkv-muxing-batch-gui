@@ -231,7 +231,7 @@ def set_attachments_setting_for_job(new_job, new_row_id):
         if GlobalSetting.ATTACHMENT_FILTER_EMBEDDED_FONTS and new_job.has_video:
             new_job.discard_old_attachments = True
             try:
-                video_to_scan = GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST[new_row_id]
+                video_to_scan = new_job.video_name_absolute
                 embedded_fonts, embedded_subs = extract_embedded_assets(video_to_scan)
                 attachment_paths += [str(path) for path in embedded_fonts]
                 subtitle_paths += [str(path) for path in embedded_subs]
@@ -239,7 +239,7 @@ def set_attachments_setting_for_job(new_job, new_row_id):
                 logging.warning("Embedded font extraction failed: %s", error)
                 warnings.append(
                     "Could not extract the embedded fonts of:\n"
-                    + str(video_to_scan)
+                    + str(new_job.video_name_absolute)
                     + "\nOnly the folder attachments will be filtered."
                 )
         try:
@@ -1034,16 +1034,18 @@ class JobQueueTable(TableWidget):
     def setup_queue(self):
         if (
             GlobalSetting.ATTACHMENT_FILTER_EMBEDDED_FONTS
-            or GlobalSetting.ATTACHMENT_FILTER_UNUSED_FONTS
-            or GlobalSetting.ATTACHMENT_TRIM_UNUSED_GLYPHS
-        ) and not self._warmup_embedded_assets():
+            and not self._warmup_embedded_assets()
+        ):
             return  # user cancelled the warmup; leave the queue untouched
         self._build_queue()
 
     def _warmup_embedded_assets(self) -> bool:
         """Extract embedded assets for queued videos off the GUI thread.
 
-        Returns False when the user cancels (caller must abort setup_queue)."""
+        Only runs when embedded-font filtering is on; otherwise there is
+        nothing to pre-warm (unused-font filtering and glyph trimming work
+        on the folder attachments alone). Returns False when the user
+        cancels (caller must abort setup_queue)."""
         video_rows = len(GlobalSetting.VIDEO_FILES_LIST)
         subtitle_rows = 0
         for subtitle_list in GlobalSetting.SUBTITLE_FILES_LIST.values():

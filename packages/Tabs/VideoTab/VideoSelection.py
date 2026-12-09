@@ -122,7 +122,7 @@ class VideoSelectionSetting(GlobalSetting):
 
     def update_folder_path(self, new_path: str):
         new_path = str(new_path)
-        if new_path != "" and new_path != self.folder_path:
+        if new_path != "" and new_path != str(self.folder_path):
             FontAnalysis.clear_path_caches()
         if new_path != "":
             self.video_source_lineEdit.set_text_safe_change(new_path)

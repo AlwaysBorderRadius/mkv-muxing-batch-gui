@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import logging
 import os
 import re
 import subprocess
@@ -130,6 +131,7 @@ _identity_cache = {}
 _embedded_assets_cache = {}
 _PATH_CACHE_MAXSIZE = 1024
 _EMBEDDED_EXTRACT_LOCK = threading.Lock()
+_LRU_LOCK = threading.Lock()
 _embedded_assets_cleanup_done = False
 _trim_cache_loaded = False
 _cleanup_done = False
@@ -137,20 +139,22 @@ _cleanup_done = False
 
 def _lru_store(cache: dict, key, value, maxsize: int = _PATH_CACHE_MAXSIZE):
     """Insert keeping insertion order; evict oldest when over maxsize."""
-    if key in cache:
-        del cache[key]
-    cache[key] = value
-    while len(cache) > maxsize:
-        cache.pop(next(iter(cache)))
+    with _LRU_LOCK:
+        if key in cache:
+            del cache[key]
+        cache[key] = value
+        while len(cache) > maxsize:
+            cache.pop(next(iter(cache)))
 
 
 def _lru_touch(cache: dict, key):
     """Mark a hit as most-recently-used."""
-    try:
-        value = cache.pop(key)
-    except KeyError:
-        return
-    cache[key] = value
+    with _LRU_LOCK:
+        try:
+            value = cache.pop(key)
+        except KeyError:
+            return
+        cache[key] = value
 
 
 def clear_path_caches():
@@ -159,6 +163,9 @@ def clear_path_caches():
     _stat_cache.clear()
     _subtitle_usage_cache.clear()
     _embedded_assets_cache.clear()
+    _trim_cache.clear()
+    _embedded_subtitle_info_cache.clear()
+    _SUBTITLE_TITLE_CACHE.clear()
 
 
 def _cleanup_old_trimmed_fonts():
@@ -773,13 +780,14 @@ def get_subtitle_title(path) -> str:
 def extract_embedded_assets(video_path) -> tuple[list[Path], list[Path]]:
     """Extract the attachments and the surviving ASS/SSA subtitle tracks of an MKV
     into the EmbeddedExtractedFolder, returning (attachments, subtitle tracks).
-    Results are cached per (path, mtime) so repeated calls are cheap. All
-    attachments/tracks are extracted with one mkvextract call per kind under a
-    lock so concurrent callers never extract the same video twice."""
+    Results are cached per (path, mtime, size) so repeated calls are cheap.
+    The lock only guards cache check + store; the mkvmerge/mkvextract
+    subprocesses run outside it so concurrent callers are not serialized."""
     video_path = Path(video_path)
     try:
         stat = video_path.stat()
-    except Exception:
+    except Exception as error:
+        logging.warning("Cannot stat video for embedded extraction %s: %s", video_path, error)
         return [], []
     cache_key = str(video_path)
     with _EMBEDDED_EXTRACT_LOCK:
@@ -791,114 +799,120 @@ def extract_embedded_assets(video_path) -> tuple[list[Path], list[Path]]:
         ):
             _lru_touch(_embedded_assets_cache, cache_key)
             return list(cached[2]), list(cached[3])
+    try:
+        command = [
+            str(GlobalFiles.MKVMERGE_PATH),
+            "-J",
+            str(video_path),
+        ]
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            env=GlobalFiles.ENVIRONMENT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+            check=False,
+        )
+        json_info = json.loads(result.stdout)
+    except Exception as error:
+        logging.warning("mkvmerge -J failed for %s: %s", video_path, error)
+        return [], []
+    clean_old_embedded_assets()
+    video_hash = hashlib.sha1(str(video_path).encode("utf-8")).hexdigest()[:12]
+
+    attachment_entries = []
+    for attachment in json_info.get("attachments", []):
+        attachment_id = attachment.get("id")
+        file_name = str(attachment.get("file_name", "attachment"))
+        if file_name.startswith(".") or "/" in file_name or "\\" in file_name:
+            file_name = f"attachment_{attachment_id}"
+        output_path = (
+            EmbeddedExtractedFolderPath / f"{video_hash}_a{attachment_id}_{file_name}"
+        )
+        attachment_entries.append((attachment_id, output_path))
+    missing_attachments = [
+        (attachment_id, output_path)
+        for attachment_id, output_path in attachment_entries
+        if not output_path.exists() or output_path.stat().st_size == 0
+    ]
+    if missing_attachments:
         try:
-            command = [
-                str(GlobalFiles.MKVMERGE_PATH),
-                "-J",
+            extract_command = [
+                str(GlobalFiles.MKVEXTRACT_PATH),
                 str(video_path),
+                "attachments",
             ]
-            result = subprocess.run(
-                command,
-                capture_output=True,
+            extract_command.extend(
+                f"{attachment_id}:{output_path}"
+                for attachment_id, output_path in missing_attachments
+            )
+            subprocess.run(
+                extract_command,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
                 env=GlobalFiles.ENVIRONMENT,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=120,
+                timeout=240,
                 check=False,
             )
-            json_info = json.loads(result.stdout)
-        except Exception:
-            return [], []
-        clean_old_embedded_assets()
-        video_hash = hashlib.sha1(str(video_path).encode("utf-8")).hexdigest()[:12]
-
-        attachment_entries = []
-        for attachment in json_info.get("attachments", []):
-            attachment_id = attachment.get("id")
-            file_name = str(attachment.get("file_name", "attachment"))
-            if file_name.startswith(".") or "/" in file_name or "\\" in file_name:
-                file_name = f"attachment_{attachment_id}"
-            output_path = (
-                EmbeddedExtractedFolderPath / f"{video_hash}_a{attachment_id}_{file_name}"
+        except Exception as error:
+            logging.warning(
+                "mkvextract attachments failed for %s: %s", video_path, error
             )
-            attachment_entries.append((attachment_id, output_path))
-        missing_attachments = [
-            (attachment_id, output_path)
-            for attachment_id, output_path in attachment_entries
-            if not output_path.exists() or output_path.stat().st_size == 0
-        ]
-        if missing_attachments:
-            try:
-                extract_command = [
-                    str(GlobalFiles.MKVEXTRACT_PATH),
-                    str(video_path),
-                    "attachments",
-                ]
-                extract_command.extend(
-                    f"{attachment_id}:{output_path}"
-                    for attachment_id, output_path in missing_attachments
-                )
-                subprocess.run(
-                    extract_command,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    env=GlobalFiles.ENVIRONMENT,
-                    timeout=240,
-                    check=False,
-                )
-            except Exception:
-                pass
-        attachments = []
-        for attachment_id, output_path in attachment_entries:
-            if output_path.exists() and output_path.stat().st_size > 0:
-                attachments.append(output_path)
+    attachments = []
+    for attachment_id, output_path in attachment_entries:
+        if output_path.exists() and output_path.stat().st_size > 0:
+            attachments.append(output_path)
 
-        surviving_ids = get_surviving_embedded_subtitle_track_ids(json_info)
-        track_entries = []
-        for track_id in surviving_ids:
-            output_path = (
-                EmbeddedExtractedFolderPath
-                / f"{video_hash}_t{track_id}_{video_path.stem}.ass"
+    surviving_ids = get_surviving_embedded_subtitle_track_ids(json_info)
+    track_entries = []
+    for track_id in surviving_ids:
+        output_path = (
+            EmbeddedExtractedFolderPath
+            / f"{video_hash}_t{track_id}_{video_path.stem}.ass"
+        )
+        track_entries.append((track_id, output_path))
+    _cache_embedded_track_info(json_info, track_entries)
+    missing_tracks = [
+        (track_id, output_path)
+        for track_id, output_path in track_entries
+        if not output_path.exists() or output_path.stat().st_size == 0
+    ]
+    if missing_tracks:
+        try:
+            extract_command = [
+                str(GlobalFiles.MKVEXTRACT_PATH),
+                str(video_path),
+                "tracks",
+            ]
+            extract_command.extend(
+                f"{track_id}:{output_path}"
+                for track_id, output_path in missing_tracks
             )
-            track_entries.append((track_id, output_path))
-        _cache_embedded_track_info(json_info, track_entries)
-        missing_tracks = [
-            (track_id, output_path)
-            for track_id, output_path in track_entries
-            if not output_path.exists() or output_path.stat().st_size == 0
-        ]
-        if missing_tracks:
-            try:
-                extract_command = [
-                    str(GlobalFiles.MKVEXTRACT_PATH),
-                    str(video_path),
-                    "tracks",
-                ]
-                extract_command.extend(
-                    f"{track_id}:{output_path}"
-                    for track_id, output_path in missing_tracks
-                )
-                subprocess.run(
-                    extract_command,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    env=GlobalFiles.ENVIRONMENT,
-                    timeout=240,
-                    check=False,
-                )
-            except Exception:
-                pass
-        subtitle_tracks = []
-        for track_id, output_path in track_entries:
-            if output_path.exists() and output_path.stat().st_size > 0:
-                subtitle_tracks.append(output_path)
+            subprocess.run(
+                extract_command,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=GlobalFiles.ENVIRONMENT,
+                timeout=240,
+                check=False,
+            )
+        except Exception as error:
+            logging.warning(
+                "mkvextract tracks failed for %s: %s", video_path, error
+            )
+    subtitle_tracks = []
+    for track_id, output_path in track_entries:
+        if output_path.exists() and output_path.stat().st_size > 0:
+            subtitle_tracks.append(output_path)
+    with _EMBEDDED_EXTRACT_LOCK:
         _lru_store(
             _embedded_assets_cache,
             cache_key,
             (stat.st_mtime, stat.st_size, attachments, subtitle_tracks),
         )
-        return list(attachments), list(subtitle_tracks)
+    return list(attachments), list(subtitle_tracks)
 
 
 def get_mkv_attachments_paths_for_analysis(video_path) -> list[Path]:
@@ -1114,6 +1128,7 @@ def trim_font_file(path, chars: set[int]) -> Path:
     _load_trim_cache()
     cache_key = (content_hash, chars_key)
     if cache_key in _trim_cache:
+        _lru_touch(_trim_cache, cache_key)
         cached_path = _trim_cache[cache_key]
         if cached_path.exists() and cached_path.stat().st_size > 0:
             return cached_path
@@ -1140,7 +1155,7 @@ def trim_font_file(path, chars: set[int]) -> Path:
         if output_path.stat().st_size >= Path(path).stat().st_size:
             output_path.unlink(missing_ok=True)
             return Path(path)
-        _trim_cache[cache_key] = output_path
+        _lru_store(_trim_cache, cache_key, output_path, maxsize=512)
         return output_path
     except Exception:
         if output_path.exists():
