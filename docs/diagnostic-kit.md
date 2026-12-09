@@ -1,15 +1,15 @@
 # Diagnostic kit (mux / extraction / fonts / sync)
 
-Reusable kit, like `desuka`'s `.docs/diagnostic-kit.md` (here `docs/`
-because this repo uses `docs/`): how to debug
-a failure class next time, not a one-off log dump. Each section:
-symptom, signatures to grep, minimal repro, what is known vs open,
-containment, final state. Retired tripwires go to the bottom so they
-do not accumulate in code.
+Kit reutilizable: cómo depurar una clase de fallo la próxima vez,
+no un volcado de logs. Cada sección: síntoma, firmas que buscar,
+repro mínima, qué se sabe vs qué está abierto, contención y estado
+final. Los tripwires retirados van abajo para que no se acumulen en
+el código.
 
 ## 1. Open incident: `fast ↔ normal` mode switch needs restart
 
-- **Source:** `TODO.txt:1-2`. Only open bug with known repro.
+- **Origen:** `ROADMAP.md` (bug absorbido de `TODO.txt`, ya eliminado).
+  Único bug abierto con repro conocida.
 - Symptom (as reported): muxing in fast or normal mode in one
   session, then switching mode without close + relaunch fails.
 - What is NOT known yet: exact failure (buttons, worker reuse,

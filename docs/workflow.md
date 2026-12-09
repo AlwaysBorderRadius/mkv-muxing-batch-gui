@@ -13,6 +13,24 @@
 - Prueba manual de mux con 1-2 episodios cuando toque `JobQueueTable`,
   `FontAnalysis` o `SubtitleStartTimeSync`.
 
+## Gate pre-publicación (compilado de prueba)
+
+Antes de publicar una versión nueva, la versión se prueba compilada,
+no solo con `python main.py`:
+
+- En `dev`, con la versión ya fijada (`FINAL_VERSION`):
+  `python setup.py build_exe`.
+- Probar el `.exe` compilado en `build/exe.win-amd64-*/`:
+  arranque smoke sin excepciones en log + mux manual de 1-2 episodios
+  cubriendo lo tocado (`JobQueueTable`, `FontAnalysis` /
+  `FontsAnalysisDialog`, `SubtitleStartTimeSync` /
+  `SubtitleStartReviewDialog`). Si el build tocó arranque o rutas,
+  verificar el orden PATH → Program Files →
+  `Resources/Tools/<sistema>/`.
+- `build/` es scratch local (gitignored), nada se commitea. Opcional beta
+  privada: zip de prueba en `.dist/vN-test/` a mano, sin tag/draft/merge.
+- Sin este gate superado no hay merge a `main`.
+
 ## Git
 
 - `main` = solo estable. `dev` = trabajo diario (puede romper).
@@ -35,8 +53,9 @@
   en ambas.
 - Excepción docs-only (solo con orden explícita del usuario): si solo hay
   que publicar docs (`*.md`, sin código ni versión), merge `dev` → `main`
-  con mensaje `docs sync: <resumen> (sin version ni release)`, SIN tag, +
-  sync de vuelta a `dev`. Esos commits se excluyen del LOG del próximo draft
+  con mensaje `docs sync: <resumen> (sin version ni release)`, SIN tag,
+  SIN compilado y sin gate de compilado, + sync de vuelta a `dev`.
+  Esos commits se excluyen del LOG del próximo draft
   con `--grep="^docs sync:" --invert-grep`.
 - Rollback: en `dev`, `reset --hard` al commit bueno; en `main`, `revert`
   del merge (`reset` al tag con `--force` solo en emergencia).
@@ -86,8 +105,10 @@ git push fork upstream-last-reviewed --force
   el preview de chuleta (si se edita en la web apuntando a `dev`, al volver
   en local reconciliar con `git pull --ff-only fork dev` + re-correr `ruff`
   y smoke antes del merge) → `/translate` al final
+  → compilado de prueba en `dev` (gate anterior: `setup.py build_exe` +
+  smoke del `.exe` + mux manual; sin esto no hay merge)
   → merge `[vN]` + tag lockstep (gate de `/review` ya pasado antes del merge,
-  no después) → `/release` empaqueta y crea/actualiza
+  no después) → `/release` empaqueta el final y crea/actualiza
   el draft (`--draft` siempre; mismo tag = backup + update in place;
   tag publicado = abortar). Cuerpos editados a mano en la web se
   preservan: solo se refrescan `## Descargas` / `## Downloads` y los
@@ -107,12 +128,13 @@ git push fork upstream-last-reviewed --force
 ## Docs y skills
 
 - Al cambiar estructura/stack/workflow: actualizar `AGENTS.md` y `docs/`
-  (`workflow.md`, `ROADMAP.md`, `diagnostic-kit.md`,
-  `upstream-tracking.md`, `backlog.md` según toque).
+  (`workflow.md`, `diagnostic-kit.md`,
+  `upstream-tracking.md`, `backlog.md` según toque) + `ROADMAP.md` en raíz.
 - Patrón repetido 3 veces → extraer a skill/comando.
-- `TODO.txt` fue absorbido por `docs/ROADMAP.md` y eliminado; no recrearlo.
+- `TODO.txt` fue absorbido por `ROADMAP.md` (raíz) y eliminado; no recrearlo.
   La doble fuente (`TODO.txt` + `ROADMAP.md` + `diagnostic-kit.md`) queda
-  resuelta: la verdad está en `docs/`.
+  resuelta: las ideas están en `ROADMAP.md`, las recetas en
+  `docs/diagnostic-kit.md`.
 - `docs/backlog.md` = aparcado/descartado, no es plan de trabajo.
 - `test*.*` en `.gitignore` es intencionalmente amplio (legado sin tests);
   si se añaden tests, acotar el patrón en ese mismo commit.

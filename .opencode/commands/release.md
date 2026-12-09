@@ -21,7 +21,13 @@ Flujo /release (el agente principal lo ejecuta paso a paso, nada es automatico):
    Nota: `README.md` aun apunta a `origin` (Khaoklong51) en badge/releases/clone;
    en la primera release bilingue migrar `Descargas/Downloads` a `fork`
    (AlwaysBorderRadius), como ya hace el `releaser`.
-3. Merge `dev` -> `main` con mensaje `[vN] merge dev: <resumen>` + cuerpo con los subjects
+3. Compilado de prueba en `dev` (gate pre-merge, obligatorio salvo docs-only):
+   `python setup.py build_exe` con `FINAL_VERSION` ya fijada y probar el `.exe`
+   en `build/exe.win-amd64-*/`: arranque smoke sin excepciones + mux manual de
+   1-2 episodios cubriendo lo tocado. Si falla, fix en `dev` y repetir.
+   `build/` es scratch gitignored; opcional beta privada en `.dist/vN-test/`.
+   Sin este gate no hay merge.
+4. Merge `dev` -> `main` con mensaje `[vN] merge dev: <resumen>` + cuerpo con los subjects
    de `git log --no-merges main..dev`. Solo cuando el usuario lo ordene.
    Tag anotado `vN` sobre ese mismo commit (version y tag siempre juntos).
    Post-merge obligatorio (el commit de merge dejaria a `dev` 1 behind por diseno):
@@ -35,17 +41,17 @@ Flujo /release (el agente principal lo ejecuta paso a paso, nada es automatico):
    `docs sync: <resumen> (sin version ni release)`, SIN tag, + sync de vuelta a `dev`.
    Esos commits se excluyen del LOG del proximo draft con
    `git log --no-merges --grep="^docs sync:" --invert-grep <base>..vN --oneline`.
-4. Empaquetar: `python setup.py build_exe` (cx-Freeze) y comprimir el portable en
+5. Empaquetar el final: reutilizar el `build_exe` ya validado y comprimir el portable en
    `.dist/vN/FULL_NAME` (FULL_NAME = `mkv-muxing-batch-gui-vFINAL_VERSION-win64.zip`;
    incluye `Resources/Tools/<sistema>/` solo si existe en local, como ya hace `setup.py`).
    `build/` es scratch local, `.dist/` es salida versionada; ambos gitignored, nada se commitea.
-5. Cuerpo del draft: delega en el subagente `releaser` pasandole en el prompt el LOG
+6. Cuerpo del draft: delega en el subagente `releaser` pasandole en el prompt el LOG
    (`git log --no-merges --grep="^docs sync:" --invert-grep <ultimo-publicado>..vN --oneline`),
    FINAL_VERSION, FULL_NAME y comparativa de versiones (`Version.py` vs `pyproject.toml`).
    Guarda su salida en `.dist/vN-body.md`.
    Relee el ES antes de seguir (ortografia, links, placeholders `TODO-EN` /
-   `TODO-EN-TABLE`): no pases al paso 6 con texto pendiente de pulir.
-6. `gh release create vN --draft --title "vN" -F .dist/vN-body.md .dist/vN/FULL_NAME`
+   `TODO-EN-TABLE`): no pases al paso 7 con texto pendiente de pulir.
+7. `gh release create vN --draft --title "vN" -F .dist/vN-body.md .dist/vN/FULL_NAME`
    Si existe draft del MISMO tag: respalda su cuerpo en `.dist/` y actualiza in place
    (`gh release edit` + re-subida del asset homonimo); si el cuerpo fue editado a mano
    en la web, solo regenera el esqueleto fijo (nav de idiomas, separador `---`,
@@ -53,4 +59,4 @@ Flujo /release (el agente principal lo ejecuta paso a paso, nada es automatico):
    y conserva las secciones ES editadas; nunca regeneres todo sin orden explicita.
    Draft de OTRO tag: no tocar. Tag ya publicado: abortar. Jamas publicar
    (el publish es clic manual del usuario).
-7. Deja la URL del draft para revision humana. Sin mas gates: el gate ya paso en el paso 1.
+8. Deja la URL del draft para revision humana. Sin mas gates: los gates ya pasaron en los pasos 1 y 3.

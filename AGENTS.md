@@ -21,9 +21,9 @@ Lógica en `packages/`: `Startup/`, `Tabs/`, `Widgets/`.
 - `packages/Startup/Options.py`, `packages/Tabs/GlobalSetting.py` — flags nuevos `ATTACHMENT_FILTER_*`, `SUBTITLE_SET_AS_REFERENCE/SYNC_TO_REFERENCE/SYNC_START_OVERRIDES`.
 - `packages/Startup/Version.py:VERSION` (+ `RELEASE_SUFFIX`) — fuente única de versión (`setup.py` tira de aquí; `pyproject.toml:version` es espejo y debe coincidir; tags siempre `vN`).
 - `Resources/Tools/<sistema>/` — portable MKVToolNix local, nunca commiteado (ver `.gitignore`: `mkvmerge`, `mkvpropedit`, `mkvextract` y `lib/` ignorados en las tres plataformas). Orden: sistema/PATH → Program Files → portable local. Si falta una herramienta solo quedan los anteriores.
-- `docs/workflow.md` — workflow IA completo (plan → build → review, git lockstep, versión, upstream, releases draft-first).
-- `docs/ROADMAP.md` — scratchpad de ideas (nada garantizado); la sección `Inferred by AI` son huecos inferidos, descartables sin romper nada.
-- `docs/diagnostic-kit.md` — kit de diagnóstico (recetas por clase de fallo, no log dumps).
+- `docs/workflow.md` — workflow IA completo (plan → build → review, git lockstep, versión, upstream, releases draft-first, gate de compilado pre-merge).
+- `ROADMAP.md` (raíz) — cuaderno de ideas en español (nada garantizado); la sección `Inferida por la IA` son huecos inferidos, descartables sin romper nada.
+- `docs/diagnostic-kit.md` — kit de diagnóstico (recetas por clase de fallo, no volcados de logs).
 - `docs/upstream-tracking.md` — tracking por rango contra `origin` (sin merge-base, sin PRs; `origin` solo lectura, `fork` trabajo).
 - `docs/backlog.md` — aparcado/descartado, no es plan de trabajo.
 
@@ -42,4 +42,4 @@ Lógica en `packages/`: `Startup/`, `Tabs/`, `Widgets/`.
 
 ## Workflow (resumen; detalle en docs/workflow.md)
 
-Ciclo por tarea: **plan → build → review**. Tras cada build: verificación + `/review` (subagente `reviewer`, read-only). Ramas: `main` estable, `dev` trabajo diario. Tras build verificado: commit + push a `dev` (a `fork`) automático. A `main` solo por merge explícito `[vN] merge dev` + tag anotado `vN` en lockstep + sync de vuelta `dev == main`; excepción `docs sync` sin tag. Versión única: `Version.py` manda, `pyproject.toml` espejo. Upstream: `origin` solo lectura, tracking por rango en `docs/upstream-tracking.md`, nunca PRs. Releases: `/changelog-preview` → README ES → `/translate` → merge+tag → `/release` (solo `--draft`, publish manual).
+Ciclo por tarea: **plan → build → review**. Tras cada build: verificación + `/review` (subagente `reviewer`, read-only). Ramas: `main` estable, `dev` trabajo diario. Tras build verificado: commit + push a `dev` (a `fork`) automático. A `main` solo por merge explícito `[vN] merge dev` + tag anotado `vN` en lockstep + sync de vuelta `dev == main`; excepción `docs sync` sin tag. Versión única: `Version.py` manda, `pyproject.toml` espejo. Upstream: `origin` solo lectura, tracking por rango en `docs/upstream-tracking.md`, nunca PRs. Releases: `/changelog-preview` → README ES → `/translate` → compilado de prueba en `dev` (gate pre-merge) → merge+tag → `/release` (solo `--draft`, publish manual).
