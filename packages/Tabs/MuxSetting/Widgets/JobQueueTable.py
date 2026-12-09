@@ -4,7 +4,14 @@ from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QFontMetrics, Qt
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLabel, QTableWidgetItem
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QHeaderView,
+    QLabel,
+    QProgressDialog,
+    QTableWidgetItem,
+)
 
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Startup.Options import Options
@@ -198,6 +205,9 @@ def set_is_job_crc_required(new_job):
 
 
 def set_attachments_setting_for_job(new_job, new_row_id):
+    """Returns a list of non-fatal warning strings for the caller to display
+    with a proper parent widget (this is a free function without one)."""
+    warnings = []
     new_job.discard_old_attachments = GlobalSetting.ATTACHMENT_DISCARD_OLD
     new_job.allow_duplicates_attachments = GlobalSetting.ATTACHMENT_ALLOW_DUPLICATE
     new_job.attachments_absolute_path = []
@@ -227,15 +237,11 @@ def set_attachments_setting_for_job(new_job, new_row_id):
                 subtitle_paths += [str(path) for path in embedded_subs]
             except Exception as error:
                 logging.warning("Embedded font extraction failed: %s", error)
-                WarningDialog(
-                    window_title="Embedded Fonts",
-                    info_message=(
-                        "Could not extract the embedded fonts of:\n"
-                        + str(video_to_scan)
-                        + "\nOnly the folder attachments will be filtered."
-                    ),
-                    parent=None,
-                ).execute_wth_no_block()
+                warnings.append(
+                    "Could not extract the embedded fonts of:\n"
+                    + str(video_to_scan)
+                    + "\nOnly the folder attachments will be filtered."
+                )
         try:
             new_job.attachments_absolute_path = filter_and_trim_attachments(
                 attachment_paths,
@@ -245,6 +251,7 @@ def set_attachments_setting_for_job(new_job, new_row_id):
             )
         except Exception as error:
             logging.warning("Font filtering failed, keeping all attachments: %s", error)
+    return warnings
 
 
 Valid_CRC_String = "0123456789ABCDEF"
@@ -333,6 +340,33 @@ def rename_file(file_name_old_crc_absolute_path, file_name_with_crc_absolute_pat
             return
         except Exception:
             time.sleep(0.05)
+
+
+class EmbeddedAssetsWarmupWorker(QThread):
+    """Pre-warm the embedded-assets cache for the queued videos.
+
+    extract_embedded_assets runs mkvmerge -J + mkvextract per new video;
+    doing it here (off the GUI thread, cancelable, with progress) means
+    setup_queue below only hits the cache and stays instant."""
+
+    progress_signal = Signal(int, int, str)
+    finished_signal = Signal()
+
+    def __init__(self, video_paths, parent=None):
+        super().__init__(parent)
+        self.video_paths = list(video_paths)
+
+    def run(self):
+        total = len(self.video_paths)
+        for index, video_path in enumerate(self.video_paths):
+            if self.isInterruptionRequested():
+                break
+            self.progress_signal.emit(index, total, str(video_path))
+            try:
+                extract_embedded_assets(video_path)
+            except Exception as error:
+                logging.warning("Embedded assets warmup failed for %s: %s", video_path, error)
+        self.finished_signal.emit()
 
 
 class JobQueueTable(TableWidget):
@@ -998,6 +1032,57 @@ class JobQueueTable(TableWidget):
             self.setColumnWidth(1, self.columnWidth(0) // 2)
 
     def setup_queue(self):
+        if (
+            GlobalSetting.ATTACHMENT_FILTER_EMBEDDED_FONTS
+            or GlobalSetting.ATTACHMENT_FILTER_UNUSED_FONTS
+            or GlobalSetting.ATTACHMENT_TRIM_UNUSED_GLYPHS
+        ) and not self._warmup_embedded_assets():
+            return  # user cancelled the warmup; leave the queue untouched
+        self._build_queue()
+
+    def _warmup_embedded_assets(self) -> bool:
+        """Extract embedded assets for queued videos off the GUI thread.
+
+        Returns False when the user cancels (caller must abort setup_queue)."""
+        video_rows = len(GlobalSetting.VIDEO_FILES_LIST)
+        subtitle_rows = 0
+        for subtitle_list in GlobalSetting.SUBTITLE_FILES_LIST.values():
+            subtitle_rows = max(subtitle_rows, len(subtitle_list))
+        row_count = max(video_rows, subtitle_rows)
+        video_paths = []
+        for row_id in range(row_count):
+            if row_id < len(GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST):
+                video_paths.append(
+                    str(GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST[row_id])
+                )
+        if not video_paths:
+            return True
+        progress = QProgressDialog(
+            "Extracting embedded fonts…", "Cancel", 0, len(video_paths), self
+        )
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(500)
+        progress.setValue(0)
+        worker = EmbeddedAssetsWarmupWorker(video_paths, parent=self)
+        worker.progress_signal.connect(
+            lambda index, total, path: (
+                progress.setMaximum(total),
+                progress.setValue(index),
+                progress.setLabelText(f"Extracting embedded fonts…\n{path}"),
+            )
+        )
+        worker.finished_signal.connect(progress.close)
+        progress.canceled.connect(worker.requestInterruption)
+        worker.start()
+        while worker.isRunning():
+            QApplication.processEvents()
+            worker.wait(100)
+        cancelled = progress.wasCanceled() or worker.isInterruptionRequested()
+        worker.deleteLater()
+        progress.close()
+        return not cancelled
+
+    def _build_queue(self):
         self.clear_queue()
         self.subtitle_sync_warnings = []
         self.hide()
@@ -1007,6 +1092,7 @@ class JobQueueTable(TableWidget):
             subtitle_rows = max(subtitle_rows, len(subtitle_list))
         row_count = max(video_rows, subtitle_rows)
         self.setRowCount(row_count)
+        attachment_warnings = []
         for i in range(row_count):
             new_row_id = i
             new_job = SingleJobData()
@@ -1018,8 +1104,23 @@ class JobQueueTable(TableWidget):
             self.set_row_value_size_before_muxing(new_job, new_row_id)
             self.set_row_value_progressBar(new_job, new_row_id)
             set_is_job_crc_required(new_job)
-            set_attachments_setting_for_job(new_job, new_row_id)
+            attachment_warnings.extend(
+                set_attachments_setting_for_job(new_job, new_row_id)
+            )
             self.data.append(new_job)
+        if attachment_warnings:
+            seen = set()
+            unique_warnings = []
+            for warning in attachment_warnings:
+                if warning not in seen:
+                    seen.add(warning)
+                    unique_warnings.append(warning)
+            warning_dialog = WarningDialog(
+                window_title="Embedded Fonts",
+                info_message="\n\n".join(unique_warnings),
+                parent=self,
+            )
+            warning_dialog.execute_wth_no_block()
         self.show()
         self.check_if_name_need_resize_column_to_fit_content()
         # self.resize_name_column_to_fit_content()

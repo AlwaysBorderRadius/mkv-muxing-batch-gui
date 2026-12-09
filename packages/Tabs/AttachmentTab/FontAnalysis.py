@@ -114,24 +114,51 @@ TRIM_CACHE_MAX_AGE_DAYS = 2
 _STYLE_SECTION_RE = re.compile(r"^\s*\[(v3|v4|v4\+)\s+styles\]\s*$", re.IGNORECASE)
 _EVENTS_SECTION_RE = re.compile(r"^\s*\[events\]\s*$", re.IGNORECASE)
 
-# content hash -> set of normalized family names
+# content hash -> set of normalized family names (bounded: one entry per font)
 _family_cache = {}
-# (content hash, chars key) -> trimmed file path
+# (content hash, chars key) -> trimmed file path (bounded: one per subset)
 _trim_cache = {}
-# absolute path -> (mtime, size, content hash)
+# absolute path -> (mtime, size, content hash) (LRU, see _PATH_CACHE_MAXSIZE)
 _stat_cache = {}
-# absolute path -> (mtime, used families, used codepoints, evidence)
+# absolute path -> (mtime, used families, used codepoints, evidence) (LRU)
 _subtitle_usage_cache = {}
 # content hash -> True if the file name table contains "strp"
 _strp_cache = {}
 # content hash -> (identity key, display name, glyph count)
 _identity_cache = {}
-# absolute video path -> (mtime, attachments list, subtitle tracks list)
+# absolute video path -> (mtime, attachments list, subtitle tracks list) (LRU)
 _embedded_assets_cache = {}
+_PATH_CACHE_MAXSIZE = 1024
 _EMBEDDED_EXTRACT_LOCK = threading.Lock()
 _embedded_assets_cleanup_done = False
 _trim_cache_loaded = False
 _cleanup_done = False
+
+
+def _lru_store(cache: dict, key, value, maxsize: int = _PATH_CACHE_MAXSIZE):
+    """Insert keeping insertion order; evict oldest when over maxsize."""
+    if key in cache:
+        del cache[key]
+    cache[key] = value
+    while len(cache) > maxsize:
+        cache.pop(next(iter(cache)))
+
+
+def _lru_touch(cache: dict, key):
+    """Mark a hit as most-recently-used."""
+    try:
+        value = cache.pop(key)
+    except KeyError:
+        return
+    cache[key] = value
+
+
+def clear_path_caches():
+    """Drop every path-keyed cache (call when the attachment/subtitle/video
+    folders change). Content-hash caches are kept: they stay valid."""
+    _stat_cache.clear()
+    _subtitle_usage_cache.clear()
+    _embedded_assets_cache.clear()
 
 
 def _cleanup_old_trimmed_fonts():
@@ -178,10 +205,11 @@ def _get_font_data(path) -> bytes | None:
             and cached[0] == stat.st_mtime
             and cached[1] == stat.st_size
         ):
+            _lru_touch(_stat_cache, cache_key)
             return None, cached[2], None
         data = Path(path).read_bytes()
         content_hash = get_content_hash(data)
-        _stat_cache[cache_key] = (stat.st_mtime, stat.st_size, content_hash)
+        _lru_store(_stat_cache, cache_key, (stat.st_mtime, stat.st_size, content_hash))
         return data, content_hash, None
     except Exception:
         return None, None, None
@@ -551,18 +579,23 @@ def get_subtitle_font_usage(path) -> tuple[set[str], set[int], dict]:
     cached = _subtitle_usage_cache.get(cache_key)
     if cached is not None and stat is not None:
         if cached[0] == stat.st_mtime and cached[1] == stat.st_size:
+            _lru_touch(_subtitle_usage_cache, cache_key)
             return cached[2], cached[3], cached[4]
     try:
         families, chars, evidence = _parse_subtitle_file(Path(path))
     except Exception:
         return set(), set(), {}
     if stat is not None:
-        _subtitle_usage_cache[cache_key] = (
-            stat.st_mtime,
-            stat.st_size,
-            families,
-            chars,
-            evidence,
+        _lru_store(
+            _subtitle_usage_cache,
+            cache_key,
+            (
+                stat.st_mtime,
+                stat.st_size,
+                families,
+                chars,
+                evidence,
+            ),
         )
     return families, chars, evidence
 
@@ -751,8 +784,13 @@ def extract_embedded_assets(video_path) -> tuple[list[Path], list[Path]]:
     cache_key = str(video_path)
     with _EMBEDDED_EXTRACT_LOCK:
         cached = _embedded_assets_cache.get(cache_key)
-        if cached is not None and cached[0] == stat.st_mtime:
-            return list(cached[1]), list(cached[2])
+        if (
+            cached is not None
+            and cached[0] == stat.st_mtime
+            and cached[1] == stat.st_size
+        ):
+            _lru_touch(_embedded_assets_cache, cache_key)
+            return list(cached[2]), list(cached[3])
         try:
             command = [
                 str(GlobalFiles.MKVMERGE_PATH),
@@ -855,7 +893,11 @@ def extract_embedded_assets(video_path) -> tuple[list[Path], list[Path]]:
         for track_id, output_path in track_entries:
             if output_path.exists() and output_path.stat().st_size > 0:
                 subtitle_tracks.append(output_path)
-        _embedded_assets_cache[cache_key] = (stat.st_mtime, attachments, subtitle_tracks)
+        _lru_store(
+            _embedded_assets_cache,
+            cache_key,
+            (stat.st_mtime, stat.st_size, attachments, subtitle_tracks),
+        )
         return list(attachments), list(subtitle_tracks)
 
 

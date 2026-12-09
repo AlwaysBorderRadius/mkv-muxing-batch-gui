@@ -10,6 +10,7 @@ from packages.Tabs.GlobalSetting import (
     get_files_names_absolute_list,
     sort_names_like_windows,
 )
+from packages.Tabs.AttachmentTab import FontAnalysis
 from packages.Tabs.SubtitleTab.Widgets.MatchSubtitleLayout import MatchSubtitleLayout
 from packages.Tabs.SubtitleTab.Widgets.SubtitleClearButton import SubtitleClearButton
 from packages.Tabs.SubtitleTab.Widgets.SubtitleDelayDoubleSpinBox import (
@@ -213,6 +214,8 @@ class SubtitleSelectionSetting(QGroupBox):
         self.setLayout(self.main_layout)
 
     def update_folder_path(self, new_path: str):
+        if new_path != "" and new_path != self.folder_path:
+            FontAnalysis.clear_path_caches()
         if new_path != "":
             self.subtitle_source_lineEdit.set_text_safe_change(new_path)
             self.update_files_lists(new_path)
