@@ -29,5 +29,3 @@
 
 - Al cambiar estructura/stack/workflow: actualizar `AGENTS.md` y `docs/`.
 - Patrón repetido 3 veces → extraer a skill/comando.
-- Binario `Resources/Tools/Windows64/mkvextract.exe`: excepción intencional,
-  se mantiene commiteado.

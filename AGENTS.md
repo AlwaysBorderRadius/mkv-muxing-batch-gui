@@ -19,7 +19,7 @@ Lógica en `packages/`: `Startup/`, `Tabs/`, `Widgets/`.
 - `packages/Startup/SubtitleStartTimeSync.py` — `get_subtitle_cues`, `compute_start_time_sync_delays`.
 - `packages/Tabs/MuxSetting/Widgets/JobQueueTable.py` — `set_attachments_setting_for_job`, `apply_subtitle_start_time_sync`, `setup_queue`.
 - `packages/Startup/Options.py`, `packages/Tabs/GlobalSetting.py` — flags nuevos `ATTACHMENT_FILTER_*`, `SUBTITLE_SET_AS_REFERENCE/SYNC_TO_REFERENCE/SYNC_START_OVERRIDES`.
-- `Resources/Tools/Windows64/mkvextract.exe` — **excepción intencional**: se mantiene commiteado por decisión del dueño aunque sea binario pesado (~17 MB). No eliminarlo ni moverlo a LFS sin permiso explícito.
+- `Resources/Tools/<sistema>/` — portable MKVToolNix local, nunca commiteado (ver `.gitignore`: `mkvmerge`, `mkvpropedit`, `mkvextract` y `lib/` ignorados en las tres plataformas). Si falta una herramienta solo queda el sistema/PATH.
 
 ## Convenciones
 
@@ -32,7 +32,7 @@ Lógica en `packages/`: `Startup/`, `Tabs/`, `Widgets/`.
 - `setdefault(key, f())` evalúa `f()` siempre: usar `if key not in d: d[key] = f()`.
 - Comparar `Path` con `==`, nunca con `is`.
 - Comentarios en inglés, cortos. Sin emojis en código.
-- `.conf`/`.json` de AppData no se commitean; `Resources/Tools/*/mkvmerge|mkvpropedit` y `lib/` siguen ignorados (ver `.gitignore`). Solo `mkvextract.exe` Windows64 es excepción commiteada.
+- `.conf`/`.json` de AppData no se commitean; ningún binario de `Resources/Tools/` se commitea (sistema/PATH o portable local, ver `.gitignore`).
 
 ## Workflow (resumen; detalle en docs/workflow.md)
 

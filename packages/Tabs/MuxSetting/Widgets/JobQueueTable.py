@@ -14,7 +14,10 @@ from packages.Tabs.AttachmentTab.FontAnalysis import (
     filter_and_trim_attachments,
     get_episode_subtitle_paths,
 )
-from packages.Tabs.GlobalSetting import GlobalSetting, get_readable_filesize
+import logging
+
+from packages.Tabs.GlobalSetting import GlobalSetting
+from packages.Widgets.WarningDialog import WarningDialog, get_readable_filesize
 from packages.Tabs.MuxSetting.Widgets.ConfirmUsingMkvpropedit import (
     ConfirmUsingMkvpropedit,
 )
@@ -199,8 +202,17 @@ def set_attachments_setting_for_job(new_job, new_row_id):
                 embedded_fonts, embedded_subs = extract_embedded_assets(video_to_scan)
                 attachment_paths += [str(path) for path in embedded_fonts]
                 subtitle_paths += [str(path) for path in embedded_subs]
-            except Exception:
-                pass
+            except Exception as error:
+                logging.warning("Embedded font extraction failed: %s", error)
+                WarningDialog(
+                    window_title="Embedded Fonts",
+                    info_message=(
+                        "Could not extract the embedded fonts of:\n"
+                        + str(video_to_scan)
+                        + "\nOnly the folder attachments will be filtered."
+                    ),
+                    parent=None,
+                ).execute_wth_no_block()
         try:
             new_job.attachments_absolute_path = filter_and_trim_attachments(
                 attachment_paths,
@@ -208,8 +220,8 @@ def set_attachments_setting_for_job(new_job, new_row_id):
                 GlobalSetting.ATTACHMENT_FILTER_UNUSED_FONTS,
                 GlobalSetting.ATTACHMENT_TRIM_UNUSED_GLYPHS,
             )
-        except Exception:
-            pass
+        except Exception as error:
+            logging.warning("Font filtering failed, keeping all attachments: %s", error)
 
 
 Valid_CRC_String = "0123456789ABCDEF"
