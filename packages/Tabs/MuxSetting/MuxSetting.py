@@ -161,6 +161,13 @@ def check_if_mkvpropedit_wanted_to_be_used(window_parent):
     return "No"
 
 
+def _safe_getsize(path) -> int:
+    try:
+        return os.path.getsize(path)
+    except Exception:
+        return 0
+
+
 def get_approximate_size_of_output_of_job(job):
     file_size = 0
     if job.has_video:
@@ -169,13 +176,13 @@ def get_approximate_size_of_output_of_job(job):
         except Exception:
             return file_size
     for subtitle_to_add in job.subtitle_name_absolute:
-        file_size += os.path.getsize(subtitle_to_add)
+        file_size += _safe_getsize(subtitle_to_add)
     for audio_to_add in job.audio_name_absolute:
-        file_size += os.path.getsize(audio_to_add)
+        file_size += _safe_getsize(audio_to_add)
     for attachment in job.attachments_absolute_path:
-        file_size += os.path.getsize(attachment)
+        file_size += _safe_getsize(attachment)
     if job.chapter_name_absolute != "":
-        file_size += os.path.getsize(job.chapter_name_absolute)
+        file_size += _safe_getsize(job.chapter_name_absolute)
     file_size += 10 * 1024 * 1024  # size add approximate for each file  [Added 10 MB]
     return file_size
 
@@ -255,9 +262,6 @@ class MuxSettingTab(QWidget):
         )
 
         self.keep_log_file_checkBox.stateChanged.connect(self.keep_log_file_state_changed)
-        self.output_as_mks_checkBox.stateChanged.connect(
-            self.output_as_mks_state_changed
-        )
         self.job_queue_layout.update_task_bar_progress_signal.connect(
             self.update_task_bar_progress
         )
@@ -277,7 +281,6 @@ class MuxSettingTab(QWidget):
         self.setup_abort_on_errors_checkBox()
         self.setup_discard_old_attachments_checkBox()
         self.setup_keep_log_file_checkBox()
-        self.setup_output_as_mks_checkBox()
         self.setup_add_crc_checksum_checkBox()
         self.setup_remove_old_crc_checkBox()
         self.setup_clear_job_queue_button()
@@ -290,7 +293,6 @@ class MuxSettingTab(QWidget):
         self.job_queue_groupBox.setLayout(self.job_queue_layout)
         self.setup_mux_tools_layout_first_row()
         self.setup_mux_tools_layout_second_row()
-        self.setup_mux_tools_layout_third_row()
         self.setup_mux_setting_layout()
         self.setLayout(self.MainLayout)
 
@@ -319,12 +321,10 @@ class MuxSettingTab(QWidget):
         self.keep_log_file_checkBox = QCheckBox()
         self.add_crc_checksum_checkBox = QCheckBox()
         self.remove_old_crc_checksum_checkBox = QCheckBox()
-        self.output_as_mks_checkBox = QCheckBox()
         self.control_queue_button = ControlQueueButton()
         self.clear_job_queue_button = QPushButton()
         self.mux_tools_layout_first_row = QHBoxLayout()
         self.mux_tools_layout_second_row = QHBoxLayout()
-        self.mux_tools_layout_third_row = QHBoxLayout()
         self.job_queue_tools_layout = QHBoxLayout()
 
     def setup_mux_setting_layout(self):
@@ -335,7 +335,6 @@ class MuxSettingTab(QWidget):
         self.mux_setting_layout.addWidget(self.only_keep_those_subtitles_checkBox, 2, 0)
         self.mux_setting_layout.addLayout(self.mux_tools_layout_first_row, 1, 1)
         self.mux_setting_layout.addLayout(self.mux_tools_layout_second_row, 2, 1)
-        self.mux_setting_layout.addLayout(self.mux_tools_layout_third_row, 3, 1)
 
     def setup_mux_tools_layout_first_row(self):
         self.h1 = QHBoxLayout()
@@ -374,10 +373,6 @@ class MuxSettingTab(QWidget):
         self.mux_tools_layout_second_row.addWidget(self.keep_log_file_checkBox)
         self.mux_tools_layout_second_row.addWidget(self.control_queue_button)
 
-    def setup_mux_tools_layout_third_row(self):
-        self.mux_tools_layout_third_row.addWidget(self.output_as_mks_checkBox, 0)
-        self.mux_tools_layout_third_row.addStretch(1)
-
     def setup_clear_job_queue_button(self):
         self.clear_job_queue_button.setText("Clear All")
         self.clear_job_queue_button.setIcon(GlobalIcons.CleanIcon)
@@ -400,15 +395,6 @@ class MuxSettingTab(QWidget):
         self.keep_log_file_checkBox.setText("Keep Log File")
         self.keep_log_file_checkBox.setToolTip(
             "log file will located in the source folder after finished muxing"
-        )
-
-    def setup_output_as_mks_checkBox(self):
-        self.output_as_mks_checkBox.setText("Output As .mks")
-        self.output_as_mks_checkBox.setToolTip(
-            "<nobr>Save the output file(s) with the <b>.mks</b> extension instead of "
-            "<b>.mkv</b><br>.mks is the conventional Matroska extension used for "
-            "audio/subtitle only files (no video track)<br>the container format "
-            "itself is unchanged, only the file extension is different"
         )
 
     def setup_discard_old_attachments_checkBox(self):
@@ -597,13 +583,18 @@ class MuxSettingTab(QWidget):
                     ):
                         file_size = 0
                         for attachment in job.attachments_absolute_path:
-                            file_size += os.path.getsize(attachment)
+                            file_size += _safe_getsize(attachment)
                         if job.chapter_name_absolute != "":
-                            file_size += os.path.getsize(job.chapter_name_absolute)
+                            file_size += _safe_getsize(job.chapter_name_absolute)
                         needed_space = file_size
-                        free_space = shutil.disk_usage(
-                            path=os.path.dirname(job.video_name_absolute)
-                        ).free
+                        if job.has_video and job.video_name_absolute:
+                            free_space = shutil.disk_usage(
+                                path=os.path.dirname(job.video_name_absolute)
+                            ).free
+                        else:
+                            free_space = shutil.disk_usage(
+                                path=GlobalSetting.DESTINATION_FOLDER_PATH
+                            ).free
                         readable_needed_space = get_readable_filesize(needed_space)
                         readable_free_space = get_readable_filesize(free_space)
                         if free_space - needed_space <= 1024:
@@ -893,14 +884,12 @@ class MuxSettingTab(QWidget):
         self.destination_path_button.setEnabled(True)
         self.abort_on_errors_checkBox.setEnabled(True)
         self.keep_log_file_checkBox.setEnabled(True)
-        self.output_as_mks_checkBox.setEnabled(True)
 
     def disable_muxing_setting(self):
         self.destination_path_lineEdit.setEnabled(False)
         self.destination_path_button.setEnabled(False)
         self.abort_on_errors_checkBox.setEnabled(False)
         self.keep_log_file_checkBox.setEnabled(False)
-        self.output_as_mks_checkBox.setEnabled(False)
 
     @staticmethod
     def abort_on_errors_state_changed(state):
@@ -925,13 +914,6 @@ class MuxSettingTab(QWidget):
     @staticmethod
     def keep_log_file_state_changed(state):
         GlobalSetting.MUX_SETTING_KEEP_LOG_FILE = bool(state)
-
-    @staticmethod
-    def output_as_mks_state_changed(state):
-        if state:
-            GlobalSetting.MUX_SETTING_OUTPUT_EXTENSION = "mks"
-        else:
-            GlobalSetting.MUX_SETTING_OUTPUT_EXTENSION = "mkv"
 
     def start_multiplexing_button_clicked(self):
         mkvpropedit_wanted_to_be_used = check_if_mkvpropedit_wanted_to_be_used(

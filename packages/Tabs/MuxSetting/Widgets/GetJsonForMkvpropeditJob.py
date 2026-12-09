@@ -1078,6 +1078,11 @@ class GetJsonForMkvpropeditJob:
 
     # noinspection PyListCreation
     def setup_input_video_command(self):
+        if not self.job.has_video:
+            # mkvpropedit edits the source in place; without a video there
+            # is nothing to edit (these jobs always use mkvmerge).
+            self.input_video_command = ""
+            return
         input_video_commands_list = []
         input_video_commands_list.append(
             add_json_line(check_for_system_backslash_path(self.job.video_name_absolute))
