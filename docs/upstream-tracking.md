@@ -24,7 +24,8 @@ git tag -f -a upstream-last-reviewed -m "..." <nuevo-SHA>
 git push fork upstream-last-reviewed --force
 ```
 
-Los PRs de este fork usan `fork/main` como base, nunca `origin/main`.
+No se hacen PRs ni merges contra `origin` nunca: solo merges locales
+directos de `dev` a `main`.
 
 ## Backports pendientes (desde 3d65acf, 25 commits)
 

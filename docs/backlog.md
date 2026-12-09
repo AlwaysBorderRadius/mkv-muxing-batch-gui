@@ -1,6 +1,7 @@
-# Ideas y anotaciones futuras
+# Backlog
 
-Pila de cosas que no entran en el build actual pero no se quieren perder.
+Cosas descartadas o aparcadas por ahora. No es un plan de trabajo:
+lo que entra en un build sale de aquí a un commit en `dev`.
 
 ## Infra
 
@@ -10,14 +11,13 @@ El banner "X commits ahead / Y behind" contra `origin` (Khaoklong51)
 nunca volverá a tener sentido: la purga de binarios dejó las historias
 inconexas (sin merge-base). Opciones:
 
-1. **Dejarlo estar (actual):** ignorar el banner. Los PRs usan `fork/main`
-   como base. El tracking real es
+1. **Dejarlo estar (actual):** ignorar el banner. No se hacen PRs ni
+   merges contra `origin` nunca. El tracking real es
    `git fetch origin && git log --oneline upstream-last-reviewed..origin/main`.
 2. **Desvincular el fork:** repo Settings → "Detach fork" (o pedir a
    support). El repo pasa a standalone, el banner desaparece para siempre.
    Después: `git remote remove origin` en local. Se pierde la etiqueta
-   "forked from" y el PR upstream con un clic (ya inviable con historias
-   inconexas; sería por patch). Los tags `upstream-fork-point` /
+   "forked from". Los tags `upstream-fork-point` /
    `upstream-last-reviewed` siguen funcionando igual.
 
 Decisión: esperar hasta que el banner moleste de verdad.
@@ -52,15 +52,3 @@ fichero fuente real.
    job sin vídeo.
 
 Hacer en un build propio con pruebas manuales, no mezclado con otra cosa.
-
-## Mejoras de rendimiento (próximo build)
-
-1. `setup_queue` llama a `extract_embedded_assets` (N×`mkvmerge -J` +
-   N×`mkvextract` síncronos) en el hilo de UI → mover a worker con
-   progreso o cachear por sesión + timeout visible.
-2. Cachés sin cota en `FontAnalysis` (`_family_cache`,
-   `_identity_cache`, `_subtitle_usage_cache`, `_stat_cache`,
-   `_embedded_assets_cache`) → `lru_cache` o limpieza al cambiar de
-   carpeta/preset.
-3. Verificar `WarningDialog(parent=None)` del hotfix de extracción no
-   deja ventana huérfana detrás del diálogo principal en todos los SO.

@@ -28,9 +28,10 @@
 ## Upstream
 
 - Sin merge-base con `origin/main` (historial purgado): el ahead/behind de
-  GitHub no es significativo. Tracking por rango en
-  `docs/upstream-tracking.md` (`upstream-fork-point`,
-  `upstream-last-reviewed`). PRs con base `fork/main`.
+  GitHub no es significativo. Nunca PRs ni merges contra `origin`.
+  Tracking por rango en `docs/upstream-tracking.md` (`upstream-fork-point`,
+  `upstream-last-reviewed`). Los pasos a `main` son merges locales
+  directos desde `dev`, sin PRs.
 
 ## Docs y skills
 
