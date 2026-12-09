@@ -16,8 +16,8 @@ from packages.Tabs.AttachmentTab.FontAnalysis import (
 )
 import logging
 
-from packages.Tabs.GlobalSetting import GlobalSetting
-from packages.Widgets.WarningDialog import WarningDialog, get_readable_filesize
+from packages.Tabs.GlobalSetting import GlobalSetting, get_readable_filesize
+from packages.Widgets.WarningDialog import WarningDialog
 from packages.Tabs.MuxSetting.Widgets.ConfirmUsingMkvpropedit import (
     ConfirmUsingMkvpropedit,
 )
@@ -37,7 +37,6 @@ from packages.Widgets.OkDialog import OkDialog
 from packages.Widgets.SubtitleInfoDialog import SubtitleInfoDialog
 from packages.Widgets.TableWidget import TableWidget
 from packages.Widgets.WarningCell import WarningCell
-from packages.Widgets.WarningDialog import WarningDialog
 
 
 def generate_tool_tip_for_chapter_file(
