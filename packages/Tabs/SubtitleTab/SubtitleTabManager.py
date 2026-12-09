@@ -41,6 +41,7 @@ class SubtitleTabManager(GlobalSetting):
         self.MainLayout.addWidget(self.current_subtitle_tab)
         self.subtitle_tab_delete_button.hide()
         self.activation_signal.emit(True)
+        self.sync_reference_checkboxes(-1)
         self.connect_signals()
 
     def connect_signals(self):
@@ -50,6 +51,23 @@ class SubtitleTabManager(GlobalSetting):
         self.subtitle_tab_comboBox.create_new_tab_signal.connect(self.create_new_tab)
         self.subtitle_tab_delete_button.remove_tab_signal.connect(self.delete_current_tab)
         self.tab_clicked_signal.connect(self.tab_clicked)
+        for subtitle_tab in self.subtitle_tabs:
+            try:
+                subtitle_tab.reference_selected_signal.disconnect(
+                    self.sync_reference_checkboxes
+                )
+            except (RuntimeError, TypeError):
+                pass
+            subtitle_tab.reference_selected_signal.connect(
+                self.sync_reference_checkboxes
+            )
+
+    def sync_reference_checkboxes(self, reference_tab_index):
+        for subtitle_tab in self.subtitle_tabs:
+            subtitle_tab.subtitle_set_as_reference_checkBox.sync_reference_from_global(
+                reference_tab_index
+            )
+            subtitle_tab.subtitle_start_review_button.update_check_state()
 
     def change_current_tab(self, tab_index: int):
         real_index = self.subtitle_tabs_indices[tab_index]
@@ -86,6 +104,15 @@ class SubtitleTabManager(GlobalSetting):
         )
         self.subtitle_tab_delete_button.show()
         self.current_subtitle_tab.tab_clicked_signal.emit()
+        try:
+            self.current_subtitle_tab.reference_selected_signal.disconnect(
+                self.sync_reference_checkboxes
+            )
+        except (RuntimeError, TypeError):
+            pass
+        self.current_subtitle_tab.reference_selected_signal.connect(
+            self.sync_reference_checkboxes
+        )
 
     def delete_current_tab(self):
         index_to_delete = self.current_tab_index
@@ -114,6 +141,15 @@ class SubtitleTabManager(GlobalSetting):
         GlobalSetting.SUBTITLE_TAB_ENABLED.pop(index_to_delete, None)
         GlobalSetting.SUBTITLE_LANGUAGE.pop(index_to_delete, None)
         self.current_tab_index = self.subtitle_tabs_indices[previous_tab_index]
+        remaining_reference = next(
+            (
+                tab
+                for tab in GlobalSetting.SUBTITLE_SET_AS_REFERENCE
+                if GlobalSetting.SUBTITLE_SET_AS_REFERENCE[tab]
+            ),
+            -1,
+        )
+        self.sync_reference_checkboxes(remaining_reference)
         self.current_subtitle_tab.update_sync_widgets_state()
 
     def update_is_there_old_files(self, new_state):

@@ -3,9 +3,10 @@ from PySide6.QtWidgets import QCheckBox
 
 from packages.Startup.Options import save_options
 from packages.Tabs.GlobalSetting import GlobalSetting
+from packages.Widgets.HintCheckBox import HintCheckBox
 
 
-class FilterEmbeddedFontsCheckBox(QCheckBox):
+class FilterEmbeddedFontsCheckBox(HintCheckBox):
     is_checked_signal = Signal(bool)
 
     def __init__(self):
@@ -19,14 +20,14 @@ class FilterEmbeddedFontsCheckBox(QCheckBox):
             "are re-attached<br>"
             "(this automatically enables 'Discard Old Attachments')."
         )
-        self.hint_filter_required = (
+        self.hint_extra = (
             "<br>Requires '<b>Attach Only Fonts Used by Subtitles</b>' to be enabled"
         )
-        self.setText("Filter Embedded Fonts")
         self.embedded_available = False
+        # Starts gated until the attachment tab reports the queue/filter state.
         self.queue_enabled = False
         self.toggled.connect(self.change_global_filter_embedded_fonts)
-        self.setToolTip(self.hint_when_enabled)
+        self.refresh_enabled_state()
 
     # noinspection PyMethodMayBeStatic
     def change_global_filter_embedded_fonts(self, new_state):
@@ -39,24 +40,11 @@ class FilterEmbeddedFontsCheckBox(QCheckBox):
         self.refresh_enabled_state()
 
     def refresh_enabled_state(self):
-        super().setEnabled(self.queue_enabled and self.embedded_available)
-        queued_disabled = not self.queue_enabled and not GlobalSetting.JOB_QUEUE_EMPTY
-        tool_tip = self.hint_when_enabled
+        QCheckBox.setEnabled(self, self.queue_enabled and self.embedded_available)
         if not self.embedded_available:
-            tool_tip += self.hint_filter_required
-        elif queued_disabled:
-            tool_tip += "<br>" + GlobalSetting.DISABLE_TOOLTIP
-        super().setToolTip(tool_tip)
-
-    def setEnabled(self, new_state: bool):
-        self.queue_enabled = new_state
-        self.refresh_enabled_state()
-
-    def setDisabled(self, new_state: bool):
-        self.queue_enabled = not new_state
-        self.refresh_enabled_state()
-
-    def setToolTip(self, new_tool_tip: str):
-        if self.isEnabled() or GlobalSetting.JOB_QUEUE_EMPTY:
-            self.hint_when_enabled = new_tool_tip
-        super().setToolTip(new_tool_tip)
+            tip = self.hint_when_enabled + self.hint_extra
+        elif not self.queue_enabled and not GlobalSetting.JOB_QUEUE_EMPTY:
+            tip = self.hint_when_enabled + "<br>" + GlobalSetting.DISABLE_TOOLTIP
+        else:
+            tip = self.hint_when_enabled
+        QCheckBox.setToolTip(self, tip)

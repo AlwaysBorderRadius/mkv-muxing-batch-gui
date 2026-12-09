@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QRect, Qt, QSize, QThread, Signal
+from PySide6.QtCore import QMutex, QMutexLocker, Qt, QSize, QThread, Signal
 from PySide6.QtGui import QFontMetrics, QMovie
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
-    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -26,8 +25,6 @@ WARNING_STYLE = (
     "background-color: #c62828; color: white; padding: 6px; border-radius: 4px;"
 )
 INFO_STYLE = "background-color: #1565C0; color: white; padding: 6px; border-radius: 4px;"
-
-FONT_ENTRIES_ROLE = Qt.ItemDataRole.UserRole
 
 _ACTIVE_ANALYSIS_WORKERS = set()
 
@@ -78,10 +75,18 @@ class SeriesSummaryWorker(QThread):
         self.finished.connect(self._discard_from_registry)
         self.attachment_paths = list(attachment_paths)
         self.episode_labels = list(episode_labels)
+        self._mutex = QMutex()
         self._requested_episode = None
 
     def request_episode(self, episode_index):
-        self._requested_episode = episode_index
+        with QMutexLocker(self._mutex):
+            self._requested_episode = episode_index
+
+    def _take_requested_episode(self):
+        with QMutexLocker(self._mutex):
+            requested = self._requested_episode
+            self._requested_episode = None
+            return requested
 
     def _discard_from_registry(self):
         _ACTIVE_ANALYSIS_WORKERS.discard(self)
@@ -100,8 +105,9 @@ class SeriesSummaryWorker(QThread):
         order = list(range(episode_count))
         position = 0
         while position < len(order):
-            requested = self._requested_episode
-            self._requested_episode = None
+            if self.isInterruptionRequested():
+                return
+            requested = self._take_requested_episode()
             if requested is not None and requested in order[position:]:
                 order.remove(requested)
                 order.insert(position, requested)
@@ -173,10 +179,11 @@ class SeriesSummaryWorker(QThread):
                     f"{len(embedded_subs)} subtitle track(s) embedded in this MKV"
                 )
             subtitle_paths = [path for _, path in subtitle_groups]
+            filter_active = bool(GlobalSetting.ATTACHMENT_FILTER_UNUSED_FONTS)
             kept = FontAnalysis.filter_and_trim_attachments(
-                source_paths, subtitle_paths, True, False
+                source_paths, subtitle_paths, filter_active, False
             )
-            if GlobalSetting.ATTACHMENT_FILTER_UNUSED_FONTS:
+            if filter_active:
                 kept_size = get_readable_filesize(size_bytes=_total_size(kept))
                 if GlobalSetting.ATTACHMENT_TRIM_UNUSED_GLYPHS:
                     final = FontAnalysis.filter_and_trim_attachments(
@@ -200,8 +207,8 @@ class SeriesSummaryWorker(QThread):
                     "is off, so all attached fonts would be muxed "
                     f"({len(source_paths)} files, {total_size}).{embedded_info}"
                 )
-            if subtitle_groups:
-                used_paths.update(str(path) for path in kept)
+            if subtitle_groups and filter_active:
+                used_paths.update(kept)
             banner_text = ""
             banner_style = None
             if info["missing_custom"]:
@@ -233,11 +240,15 @@ class SeriesSummaryWorker(QThread):
                     "banner_style": banner_style,
                 },
             )
-        existing_paths = [
-            Path(file_path)
-            for file_path in self.attachment_paths
-            if file_path and os.path.isfile(file_path)
-        ] + list(embedded_fonts_all)
+        # Dedupe by path: the same embedded font extracted per episode must
+        # not inflate the global totals.
+        existing_paths = sorted(
+            {
+                str(file_path)
+                for file_path in list(self.attachment_paths) + list(embedded_fonts_all)
+                if file_path and os.path.isfile(file_path)
+            }
+        )
         attachment_families = FontAnalysis.get_families_in_attachments(existing_paths)
         missing = set(used_families) - attachment_families
         missing_custom = sorted(
@@ -287,6 +298,7 @@ class FontsAnalysisDialog(MyDialog):
 
         self._closed = False
         self._episode_cache = {}
+        self._all_episodes_received = False
         self.load_icon_movie = QMovie(str(SpinnerIconPath))
         self.load_icon_movie.setScaledSize(QSize(22, 22))
         self.load_icon_movie.setSpeed(120)
@@ -405,6 +417,7 @@ class FontsAnalysisDialog(MyDialog):
     def _global_analysis_done(self, _result):
         if self._closed:
             return
+        self._all_episodes_received = True
         self._set_loading_visible(False)
 
     def _render_episode_result(self, result):
@@ -416,7 +429,8 @@ class FontsAnalysisDialog(MyDialog):
             self.banner_label.setStyleSheet(result.get("banner_style") or INFO_STYLE)
             self.banner_label.setText(result["banner_text"])
             self.banner_label.show()
-        self._set_loading_visible(False)
+        if self._all_episodes_received:
+            self._set_loading_visible(False)
 
     def refresh_episode(self, *_):
         self.banner_label.hide()
@@ -592,7 +606,7 @@ class FontsAnalysisDialog(MyDialog):
             evidence_item.setTextAlignment(
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
             )
-            fonts_item.setData(FONT_ENTRIES_ROLE, entries)
+            fonts_item.setToolTip(self._entries_tooltip(entries))
             self.table.setItem(group_index, 1, fonts_item)
             self.table.setItem(group_index, 2, evidence_item)
         self.table.resizeRowsToContents()
@@ -631,54 +645,25 @@ class FontsAnalysisDialog(MyDialog):
         return mechanisms or ["no usable evidence"]
 
     def eventFilter(self, obj, event):
-        if obj is self.table.viewport() and event.type() == QEvent.Type.ToolTip:
-            index = self.table.indexAt(event.pos())
-            if index.isValid() and index.column() == 1:
-                item = self.table.item(index.row(), 1)
-                if item is not None:
-                    entries = item.data(FONT_ENTRIES_ROLE)
-                    if entries:
-                        entry = self._entry_at_y(item, entries, event.pos().y())
-                        if entry is None:
-                            QToolTip.hideText()
-                            return True
-                        if entry["kind"] == "file":
-                            QToolTip.showText(
-                                event.globalPos(), self._file_entry_tooltip(entry)
-                            )
-                        elif entry["kind"] == "family":
-                            QToolTip.showText(
-                                event.globalPos(), self._family_entry_tooltip(entry)
-                            )
-                        return True
+        # Fonts cells carry a combined tooltip via QTableWidgetItem.setToolTip;
+        # no custom hit-testing (fragile across DPI/word-wrap/font changes).
         return super().eventFilter(obj, event)
 
-    def _entry_at_y(self, item, entries, y):
-        font_metrics = QFontMetrics(item.font())
-        top = self.table.visualItemRect(item).top()
-        local_y = y - top
-        if local_y < 0:
-            return None
-        width = max(self.table.columnWidth(1) - 6, 80)
-        offset = 0
-        for entry in entries:
-            rect = font_metrics.boundingRect(
-                QRect(0, 0, width, 1 << 30),
-                Qt.TextWordWrap | Qt.AlignmentFlag.AlignLeft,
-                entry["text"],
-            )
-            height = rect.height()
-            if offset <= local_y < offset + height:
-                return entry
-            offset += height
-        return None
-
-    def _file_entry_tooltip(self, entry) -> str:
-        lines = [entry["name"], "File: " + entry["file"]]
-        if entry["repeats"] > 1:
-            lines.append(f"Repeated {entry['repeats']} times (identical content)")
-        lines.append("Family: " + entry["family"])
-        return "\n".join(lines)
+    def _entries_tooltip(self, entries) -> str:
+        """Combined tooltip for the fonts cell: no fragile per-line hit-testing."""
+        lines = []
+        for entry in entries or []:
+            if entry["kind"] == "file":
+                parts = [entry["name"], "File: " + entry["file"]]
+                if entry["repeats"] > 1:
+                    parts.append(
+                        f"Repeated {entry['repeats']} times (identical content)"
+                    )
+                parts.append("Family: " + entry["family"])
+                lines.append("\n".join(parts))
+            else:
+                lines.append(self._family_entry_tooltip(entry))
+        return "\n\n".join(lines)
 
     def _family_entry_tooltip(self, entry) -> str:
         family = entry["family"]
@@ -769,12 +754,16 @@ class FontsAnalysisDialog(MyDialog):
     def closeEvent(self, event):
         self._closed = True
         self.load_icon_movie.stop()
-        try:
-            self.worker.progress_signal.disconnect()
-            self.worker.episode_signal.disconnect()
-            self.worker.finished_signal.disconnect()
-        except (RuntimeError, TypeError):
-            pass
+        worker = getattr(self, "worker", None)
+        if worker is not None:
+            worker.requestInterruption()
+            worker.wait(3000)
+            try:
+                worker.progress_signal.disconnect()
+                worker.episode_signal.disconnect()
+                worker.finished_signal.disconnect()
+            except (RuntimeError, TypeError):
+                pass
         super().closeEvent(event)
 
     def execute(self):

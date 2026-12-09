@@ -1,10 +1,12 @@
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QCheckBox
 
 from packages.Tabs.GlobalSetting import GlobalSetting
 
 
 class SubtitleSetAsReferenceCheckBox(QCheckBox):
+    reference_changed_signal = Signal(int)
+
     def __init__(self, tab_index):
         super().__init__()
         self.tab_index = tab_index
@@ -20,13 +22,23 @@ class SubtitleSetAsReferenceCheckBox(QCheckBox):
         self.stateChanged.connect(self.change_global_subtitle_set_as_reference)
 
     def change_global_subtitle_set_as_reference(self):
-        GlobalSetting.SUBTITLE_SET_AS_REFERENCE[self.tab_index] = (
-            self.checkState() == Qt.CheckState.Checked
-        )
-        if self.checkState() == Qt.CheckState.Checked:
+        checked = self.checkState() == Qt.CheckState.Checked
+        GlobalSetting.SUBTITLE_SET_AS_REFERENCE[self.tab_index] = checked
+        if checked:
             for i in GlobalSetting.SUBTITLE_SET_AS_REFERENCE:
                 if i != self.tab_index:
                     GlobalSetting.SUBTITLE_SET_AS_REFERENCE[i] = False
+            self.reference_changed_signal.emit(self.tab_index)
+
+    def sync_reference_from_global(self, reference_tab_index):
+        self.blockSignals(True)
+        try:
+            self.setChecked(self.tab_index == reference_tab_index)
+        finally:
+            self.blockSignals(False)
+        GlobalSetting.SUBTITLE_SET_AS_REFERENCE[self.tab_index] = (
+            self.tab_index == reference_tab_index
+        )
 
     def update_check_state(self):
         self.setChecked(bool(GlobalSetting.SUBTITLE_SET_AS_REFERENCE[self.tab_index]))

@@ -225,6 +225,19 @@ def _font_name_has_strp(path) -> bool:
     return False
 
 
+def _is_strp_marked_font(path, content_hash: str | None = None) -> bool:
+    """True when a font file is pre-stripped (name table contains "strp").
+
+    Lazily cached per content hash; never evaluates the parser unless the
+    entry is missing (dict.setdefault would evaluate eagerly)."""
+    if content_hash is not None and content_hash in _strp_cache:
+        return _strp_cache[content_hash]
+    marked = _font_name_has_strp(path)
+    if content_hash is not None:
+        _strp_cache[content_hash] = marked
+    return marked
+
+
 def _families_from_font_data(data: bytes) -> set[str]:
     families = set()
     try:
@@ -971,13 +984,13 @@ def analyze_subtitle_groups(attachment_paths, subtitle_groups) -> dict:
     }
 
 
-def dedupe_attachments(files) -> list[Path]:
+def dedupe_attachments(files) -> list[str]:
     """Keep one representative per identical font content and one per logical font
     (same PostScript name / family+style), preferring the most complete copy (most
     glyphs). Shared by the mux filter and the analysis preview so they always match.
-    Non font files are kept."""
+    Non font files are kept. Returns normalized str paths."""
     seen_hash = set()
-    result = []
+    result: list[Path] = []
     for file_path in files:
         path = Path(file_path)
         if not is_font_file(path):
@@ -992,7 +1005,7 @@ def dedupe_attachments(files) -> list[Path]:
         seen_hash.add(content_hash)
         result.append(path)
     if len(result) < 2:
-        return result
+        return [str(path) for path in result]
     candidates: dict[str, tuple[Path, int]] = {}
     identity: dict[Path, tuple[str | None, int]] = {}
     for path in result:
@@ -1007,10 +1020,10 @@ def dedupe_attachments(files) -> list[Path]:
     for path in result:
         key, _ = identity.get(path, (None, 0))
         if key is not None and key in candidates:
-            if candidates[key][0] is not path:
+            if candidates[key][0] != path:
                 continue
         final.append(path)
-    return final
+    return [str(path) for path in final]
 
 
 def _trim_output_dir(content_hash: str, chars_key: str) -> Path:
@@ -1045,12 +1058,10 @@ def trim_font_file(path, chars: set[int]) -> Path:
     characters. Falls back to the original file on any failure or if the result
     would not be smaller."""
     p = Path(path)
-    if "strp" in p.name.casefold():
-        return p
     content_hash, _ = analyze_font_file(path)
     if content_hash is None:
         return p
-    if _strp_cache.setdefault(content_hash, _font_name_has_strp(path)):
+    if _is_strp_marked_font(path, content_hash):
         return p
     if p.suffix.lower() in (".ttc", ".otc"):
         return p
@@ -1072,7 +1083,7 @@ def trim_font_file(path, chars: set[int]) -> Path:
         if "fvar" in font:
             return Path(path)
         options = subset.Options()
-        options.name_IDs = [0, 1, 2, 3, 4, 5, 6]
+        options.name_IDs = [0, 1, 2, 3, 4, 5, 6, 14, 16, 17]
         options.name_languages = ["*"]
         options.layout_features = ["*"]
         options.ignore_missing_unicodes = True
@@ -1100,13 +1111,14 @@ def filter_and_trim_attachments(
     subtitle_paths,
     filter_unused_fonts: bool,
     trim_glyphs: bool,
-):
+) -> list[str]:
     """Hito 1 for one job row: dedupe identical fonts, keep only used families and
     optionally trim each kept font to the characters the subtitles really use.
-    Trimming only applies when filtering by used families is also active."""
+    Trimming only applies when filtering by used families is also active.
+    Returns normalized str paths."""
     if trim_glyphs and not filter_unused_fonts:
         trim_glyphs = False
-    attachments = [Path(path) for path in attachment_paths]
+    attachments = [str(path) for path in attachment_paths]
     if not attachments or not (filter_unused_fonts or trim_glyphs):
         return attachments
     _cleanup_old_trimmed_fonts()
@@ -1128,12 +1140,15 @@ def filter_and_trim_attachments(
                 selected.append(file_path)
         files = selected
     if trim_glyphs:
-        files = [trim_font_file(file_path, used_chars) for file_path in files]
+        files = [str(trim_font_file(file_path, used_chars)) for file_path in files]
     return files
 
 
 def cleanup_old_trimmed_fonts():
-    """Delete trimmed font files older than a few days (they are cheap to rebuild)."""
+    """Delete trimmed font files older than a few days (they are cheap to rebuild).
+
+    Directory mtimes are not reliable (a new file inside bumps the dir mtime),
+    so per-file mtimes decide; empty dirs are removed afterwards."""
     try:
         cutoff = time.time() - TRIM_CACHE_MAX_AGE_DAYS * 24 * 60 * 60
         if not TrimmedFontsFolderPath.exists():
@@ -1144,10 +1159,20 @@ def cleanup_old_trimmed_fonts():
                     if entry.stat().st_mtime < cutoff:
                         entry.unlink(missing_ok=True)
                 elif entry.is_dir():
-                    if entry.stat().st_mtime < cutoff:
-                        for file_path in entry.iterdir():
-                            file_path.unlink(missing_ok=True)
-                        entry.rmdir()
+                    for file_path in entry.iterdir():
+                        try:
+                            if (
+                                file_path.is_file()
+                                and file_path.stat().st_mtime < cutoff
+                            ):
+                                file_path.unlink(missing_ok=True)
+                        except Exception:
+                            continue
+                    try:
+                        if not any(entry.iterdir()):
+                            entry.rmdir()
+                    except Exception:
+                        pass
             except Exception:
                 continue
     except Exception:

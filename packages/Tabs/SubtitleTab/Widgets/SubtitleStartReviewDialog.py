@@ -126,7 +126,12 @@ class SubtitleStartReviewDialog(MyDialog):
         self.cancel_button.clicked.connect(self.click_no)
 
         self.subtitle_file_combo.setCurrentIndex(0)
+        # Pending overrides edited in this dialog session. Applied to the
+        # global map only on OK; Cancel discards them.
+        self._pending_overrides = {}
+        self._suspend_combo_signals = True
         self.update_current_file()
+        self._suspend_combo_signals = False
 
     def get_selected_file_index(self):
         current_index = self.subtitle_file_combo.currentIndex()
@@ -148,8 +153,6 @@ class SubtitleStartReviewDialog(MyDialog):
         return reference_tab_index
 
     def update_current_file(self):
-        self.save_current_override()
-        self.save_reference_override()
         index = self.get_selected_file_index()
         if index == -1:
             self.current_file_absolute_path = ""
@@ -159,8 +162,15 @@ class SubtitleStartReviewDialog(MyDialog):
             self.update_reference_column(index)
             return
         self.current_file_absolute_path = self.files_absolute_list[index]
-        override_map = GlobalSetting.SUBTITLE_SYNC_START_OVERRIDES.get(self.tab_index, {})
-        override_start_ms = override_map.get(self.current_file_absolute_path)
+        # Pending overrides of this dialog session take precedence over the
+        # committed global map, so navigation across files preserves edits
+        # until OK or Cancel.
+        pending = self._pending_overrides.get(self.tab_index, {})
+        committed = GlobalSetting.SUBTITLE_SYNC_START_OVERRIDES.get(self.tab_index, {})
+        override_start_ms = pending.get(
+            self.current_file_absolute_path,
+            committed.get(self.current_file_absolute_path),
+        )
         cue, is_fallback = get_subtitle_dialogue_start_cue(
             self.current_file_absolute_path
         )
@@ -239,9 +249,11 @@ class SubtitleStartReviewDialog(MyDialog):
             combo.addItem(fallback_label)
             combo.setItemData(0, None)
         combo.setEnabled(True)
-        if combo.count() > 0:
-            combo.setCurrentIndex(selected_index)
         combo.blockSignals(False)
+        if combo.count() > 0:
+            combo.blockSignals(True)
+            combo.setCurrentIndex(selected_index)
+            combo.blockSignals(False)
 
     def update_reference_column(self, index):
         reference_tab_index = self.get_reference_tab_index()
@@ -272,10 +284,13 @@ class SubtitleStartReviewDialog(MyDialog):
         if len(reference_name) > 45:
             reference_name = reference_name[:45] + "..."
         self.reference_file_label.setText(reference_name)
-        reference_override_map = GlobalSetting.SUBTITLE_SYNC_START_OVERRIDES.get(
+        pending = self._pending_overrides.get(reference_tab_index, {})
+        committed = GlobalSetting.SUBTITLE_SYNC_START_OVERRIDES.get(
             reference_tab_index, {}
         )
-        reference_override_ms = reference_override_map.get(reference_absolute_path)
+        reference_override_ms = pending.get(
+            reference_absolute_path, committed.get(reference_absolute_path)
+        )
         reference_cue, reference_is_fallback = get_subtitle_dialogue_start_cue(
             reference_absolute_path
         )
@@ -310,8 +325,7 @@ class SubtitleStartReviewDialog(MyDialog):
         )
 
     def click_ok(self):
-        self.save_current_override()
-        self.save_reference_override()
+        self._apply_pending_overrides()
         self.state = "yes"
         self.close()
 
@@ -319,36 +333,44 @@ class SubtitleStartReviewDialog(MyDialog):
         self.state = "no"
         self.close()
 
+    def _apply_pending_overrides(self):
+        for tab, overrides in self._pending_overrides.items():
+            committed = GlobalSetting.SUBTITLE_SYNC_START_OVERRIDES.setdefault(tab, {})
+            for path, ms in overrides.items():
+                if ms is None:
+                    committed.pop(path, None)
+                else:
+                    committed[path] = int(ms)
+
     def save_current_override(self):
+        if getattr(self, "_suspend_combo_signals", False):
+            return
         if self.current_file_absolute_path == "":
             return
         current_data = self.line_combo.currentData()
-        override_map = GlobalSetting.SUBTITLE_SYNC_START_OVERRIDES.setdefault(
-            self.tab_index, {}
-        )
+        pending = self._pending_overrides.setdefault(self.tab_index, {})
         if current_data is None or current_data == self.current_detected_ms:
-            override_map.pop(self.current_file_absolute_path, None)
+            pending[self.current_file_absolute_path] = None
         else:
-            override_map[self.current_file_absolute_path] = int(current_data)
+            pending[self.current_file_absolute_path] = int(current_data)
 
     def save_reference_override(self):
+        if getattr(self, "_suspend_combo_signals", False):
+            return
         if self.reference_absolute_path == "":
             return
         if self.reference_tab_index is None:
             return
         current_data = self.reference_line_combo.currentData()
-        override_map = GlobalSetting.SUBTITLE_SYNC_START_OVERRIDES.setdefault(
-            self.reference_tab_index, {}
-        )
+        pending = self._pending_overrides.setdefault(self.reference_tab_index, {})
         if current_data is None or current_data == self.reference_detected_ms:
-            override_map.pop(self.reference_absolute_path, None)
+            pending[self.reference_absolute_path] = None
         else:
-            override_map[self.reference_absolute_path] = int(current_data)
+            pending[self.reference_absolute_path] = int(current_data)
 
     def closeEvent(self, event):
-        if self.state == "no":
-            self.save_current_override()
-            self.save_reference_override()
+        # Pending edits live in _pending_overrides; closing without OK
+        # discards them, so Cancel (and the window X) never mutate globals.
         super().closeEvent(event)
 
     def keyPressEvent(self, event):

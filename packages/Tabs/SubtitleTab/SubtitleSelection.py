@@ -54,6 +54,7 @@ from packages.Widgets.WarningDialog import WarningDialog
 # noinspection PyAttributeOutsideInit
 class SubtitleSelectionSetting(QGroupBox):
     tab_clicked_signal = Signal()
+    reference_selected_signal = Signal(int)
 
     is_there_old_files_signal = Signal(bool)
 
@@ -125,6 +126,9 @@ class SubtitleSelectionSetting(QGroupBox):
             self.sync_subtitle_files_with_global_files
         )
         self.tab_clicked_signal.connect(self.tab_clicked)
+        self.subtitle_set_as_reference_checkBox.reference_changed_signal.connect(
+            self.reference_selected_signal.emit
+        )
         self.subtitle_match_layout.subtitle_table.drop_folder_and_files_signal.connect(
             self.update_files_with_drag_and_drop
         )

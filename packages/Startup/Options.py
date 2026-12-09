@@ -22,19 +22,12 @@ def get_names_list_of_presets():
 
 
 DEFAULT_SUBTITLE_KARAOKE_STYLE_KEYWORDS = [
-    "kara",
     "karaoke",
     "romaji",
-    "op",
-    "ed",
-    "song",
     "opening",
     "ending",
-    "note",
-    "sign",
-    "signs",
 ]
-DEFAULT_SUBTITLE_KARAOKE_EFFECT_KEYWORDS = ["karaoke", "fx"]
+DEFAULT_SUBTITLE_KARAOKE_EFFECT_KEYWORDS = ["karaoke"]
 
 
 def normalize_keywords_list(keywords) -> list[str]:
