@@ -1,5 +1,6 @@
 import logging
 import webbrowser
+from dataclasses import dataclass
 
 from PySide6 import QtGui
 from PySide6.QtCore import Qt
@@ -12,81 +13,109 @@ from PySide6.QtWidgets import (
 )
 
 from packages.Startup import GlobalIcons
-from packages.Startup.Options import Options, save_options
-from packages.Startup.Updater import UPDATE_RELEASES_PAGE_URL
+from packages.Startup.Updater import (
+    ReleaseInfo,
+    ToolUpdateInfo,
+    should_notify,
+    should_tools_notify,
+)
 from packages.Widgets.MyDialog import MyDialog
 
 _log = logging.getLogger(__name__)
 
 
+@dataclass
+class UpdateItem:
+    key: str
+    title: str
+    current: str
+    latest: str
+    url: str
+
+
+def build_update_items(
+    app_release: ReleaseInfo | None,
+    app_skipped: str,
+    tools_info: ToolUpdateInfo | None,
+    tools_skipped: str,
+    tools_title: str,
+    current_version: str,
+) -> list[UpdateItem]:
+    items: list[UpdateItem] = []
+    if app_release and should_notify(
+        app_release.tag_name, current_version, app_skipped
+    ):
+        items.append(
+            UpdateItem(
+                key="app",
+                title="MKV Muxing Batch GUI",
+                current=current_version,
+                latest=app_release.tag_name,
+                url=app_release.html_url,
+            )
+        )
+    if tools_info and should_tools_notify(tools_info, tools_skipped):
+        items.append(
+            UpdateItem(
+                key="tools",
+                title=tools_title,
+                current=tools_info.running,
+                latest=tools_info.available,
+                url=tools_info.download_url,
+            )
+        )
+    return items
+
+
 class UpdateAvailableDialog(MyDialog):
-    def __init__(
-        self,
-        current_version: str,
-        latest_tag: str,
-        release_url: str,
-        parent=None,
-    ) -> None:
+    def __init__(self, items: list[UpdateItem], parent=None) -> None:
         super().__init__(parent)
-        self.current_version = current_version
-        self.latest_tag = latest_tag
-        self.release_url = release_url
-        self.action = "later"
+        self.items = list(items)
+        self.skipped_keys: list[str] = []
         self.setWindowTitle("New version available")
         self.setWindowIcon(GlobalIcons.AboutIcon)
-        self.message_label = QLabel(
-            f"You have v{current_version} — {latest_tag} is available.\n"
-            "See details and download on GitHub Releases."
-        )
-        self.skip_check_box = QCheckBox("Skip this version")
-        self.skip_check_box.setToolTip("Do not notify about this version again")
-        self.view_button = QPushButton("View release")
-        self.view_button.setToolTip("Open the release page in your browser")
-        self.later_button = QPushButton("Remind me later")
-        self.view_button.setDefault(True)
-        self.buttons_layout = QHBoxLayout()
-        self.buttons_layout.addStretch(1)
-        self.buttons_layout.addWidget(self.view_button)
-        self.buttons_layout.addWidget(self.later_button)
         self.main_layout = QVBoxLayout()
-        self.main_layout.addWidget(self.message_label)
-        self.main_layout.addWidget(self.skip_check_box)
-        self.main_layout.addLayout(self.buttons_layout)
         self.main_layout.setContentsMargins(20, 20, 20, 20)
+        self.skip_boxes: dict[str, QCheckBox] = {}
+        for item in self.items:
+            title_label = QLabel(f"{item.title}: v{item.current} → {item.latest}")
+            skip_box = QCheckBox(f"Skip {item.latest}")
+            skip_box.setToolTip("Do not notify about this version again")
+            view_button = QPushButton("View")
+            view_button.setToolTip("Open the download page in your browser")
+            view_button.clicked.connect(
+                lambda checked=False, url=item.url: self.open_url(url)
+            )
+            row_layout = QHBoxLayout()
+            row_layout.addWidget(skip_box, stretch=1)
+            row_layout.addWidget(view_button)
+            self.main_layout.addWidget(title_label)
+            self.main_layout.addLayout(row_layout)
+            self.skip_boxes[item.key] = skip_box
+        self.later_button = QPushButton("Remind me later")
+        self.later_button.setDefault(True)
+        self.later_button.clicked.connect(self.click_later)
+        self.open_status_label = QLabel("")
+        self.main_layout.addWidget(self.open_status_label)
+        self.main_layout.addWidget(self.later_button)
         self.setLayout(self.main_layout)
         self.disable_question_mark_window()
-        self.view_button.clicked.connect(self.click_view)
-        self.later_button.clicked.connect(self.click_later)
 
-    def click_view(self) -> None:
-        if self.skip_check_box.isChecked():
-            self.action = "skipped"
-            self.persist_skipped()
-        else:
-            self.action = "viewed"
-        url = self.release_url
+    def open_url(self, url: str) -> None:
         if not url.startswith("https://"):
-            url = UPDATE_RELEASES_PAGE_URL
+            _log.warning("Refusing to open non-https URL: %r", url)
+            self.open_status_label.setText("Could not open link (see log)")
+            return
         try:
             webbrowser.open(url)
         except Exception as e:  # noqa: BLE001 - browser launch is best effort
             _log.warning("Could not open browser: %s", e)
-        self.close()
 
     def click_later(self) -> None:
-        if self.skip_check_box.isChecked():
-            self.action = "skipped"
-            self.persist_skipped()
-        else:
-            self.action = "later"
+        self.skipped_keys = [
+            key for key, box in self.skip_boxes.items() if box.isChecked()
+        ]
         self.close()
-
-    def persist_skipped(self) -> None:
-        Options.Update_Skipped_Version = self.latest_tag
-        try:
-            save_options()
-        except Exception as e:  # noqa: BLE001 - best effort, skip kept in memory
-            _log.warning("Could not save options: %s", e)
 
     def disable_question_mark_window(self) -> None:
         self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, on=False)
@@ -95,6 +124,6 @@ class UpdateAvailableDialog(MyDialog):
         super().showEvent(a0)
         self.setFixedSize(self.size())
 
-    def execute(self) -> str:
+    def execute(self) -> list[str]:
         self.exec()
-        return self.action
+        return self.skipped_keys

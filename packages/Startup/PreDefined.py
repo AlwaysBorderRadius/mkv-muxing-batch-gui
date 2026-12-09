@@ -88,9 +88,9 @@ AllVideoDefaultDurationFPSLanguages = [
     "60000/1001p",
 ]
 GitHubRepoUrlTag = (
-    '<a href="https://github.com/Khaoklong51/mkv-muxing-batch-gui">Our Home Page</a> '
+    '<a href="https://github.com/AlwaysBorderRadius/mkv-muxing-batch-gui">Our Home Page</a> '
 )
 GPLV2UrlTag = '<a href="http://www.gnu.org/licenses/old-licenses/gpl-2.0.html">GPLv2</a>'
 GitHubIssuesUrlTag = (
-    '<a href="https://github.com/Khaoklong51/mkv-muxing-batch-gui/issues">issues page</a>'
+    '<a href="https://github.com/AlwaysBorderRadius/mkv-muxing-batch-gui/issues">issues page</a>'
 )

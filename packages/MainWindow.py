@@ -3,18 +3,22 @@ from PySide6.QtGui import QCloseEvent, Qt
 from PySide6.QtWidgets import QApplication, QFrame, QVBoxLayout
 
 from packages.Startup import GlobalIcons
+from packages.Startup.GlobalFiles import MKVMERGE_VERSION, Use_System_PG
 from packages.Startup.InitializeScreenResolution import height_factor, width_factor
 from packages.Startup.Options import Options, get_names_list_of_presets, save_options
 from packages.Startup.Updater import (
-    ReleaseInfo,
-    UpdateCheckController,
+    CombinedResult,
+    CombinedUpdateCheck,
     get_current_version,
-    should_notify,
+    parse_mkvmerge_version,
+    today_iso,
+    tools_check_due,
 )
 from packages.Startup.Version import RELEASE_SUFFIX, VERSION
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.SettingTab.Widgets.UpdateAvailableDialog import (
     UpdateAvailableDialog,
+    build_update_items,
 )
 from packages.Tabs.TabsManager import TabsManager
 from packages.Widgets.ChoosePresetDialog import ChoosePresetDialog
@@ -68,9 +72,9 @@ class MainWindow(MyMainWindow):
         self.task_bar_progress = TaskBarProgress(window_id=self.winId())
         self.connect_signals()
         self.update_theme()
-        self.update_check = UpdateCheckController(parent=self)
-        self.update_check.finished.connect(self.on_update_check_finished)
-        self.update_deferred = False
+        self.update_checker = CombinedUpdateCheck(parent=self)
+        self.update_checker.done.connect(self.on_updates_done)
+        self.update_retries = 0
         self.schedule_update_check()
 
     def connect_signals(self):
@@ -112,32 +116,64 @@ class MainWindow(MyMainWindow):
     def maybe_check_for_updates(self) -> None:
         if not Options.Update_Check_Enabled:
             return
-        self.update_check.start()
+        tool_version = parse_mkvmerge_version(MKVMERGE_VERSION)
+        include_tools = (
+            Options.Update_Check_Tools_Enabled
+            and bool(tool_version)
+            and tools_check_due(Options.Update_Tools_Last_Check)
+        )
+        self.update_checker.start(
+            include_tools=include_tools, tool_version=tool_version
+        )
 
-    def on_update_check_finished(self, release: ReleaseInfo) -> None:
-        current = get_current_version()
-        if not should_notify(
-            release.tag_name, current, Options.Update_Skipped_Version
-        ):
+    def tools_title(self) -> str:
+        if Use_System_PG:
+            return "MKVToolNix (system)"
+        return "MKVToolNix (portable)"
+
+    def on_updates_done(self, result: CombinedResult) -> None:
+        needs_save = False
+        if result.tools_info is not None:
+            today = today_iso()
+            if Options.Update_Tools_Last_Check != today:
+                Options.Update_Tools_Last_Check = today
+                needs_save = True
+        items = build_update_items(
+            app_release=result.app_release,
+            app_skipped=Options.Update_Skipped_Version,
+            tools_info=result.tools_info,
+            tools_skipped=Options.Update_Tools_Skipped_Version,
+            tools_title=self.tools_title(),
+            current_version=get_current_version(),
+        )
+        if not items:
+            if needs_save:
+                save_options()
             return
         if (
             GlobalSetting.MUXING_ON
             or QApplication.activeModalWidget() is not None
         ):
-            if not self.update_deferred:
-                self.update_deferred = True
+            if needs_save:
+                save_options()
+            if self.update_retries < 3:
+                self.update_retries += 1
                 QTimer.singleShot(180000, self.maybe_check_for_updates)
             return
-        update_dialog = UpdateAvailableDialog(
-            current_version=current,
-            latest_tag=release.tag_name,
-            release_url=release.html_url,
-            parent=self,
-        )
-        update_dialog.execute()
+        self.update_retries = 0
+        update_dialog = UpdateAvailableDialog(items, parent=self)
+        skipped_keys = update_dialog.execute()
+        if "app" in skipped_keys and result.app_release is not None:
+            Options.Update_Skipped_Version = result.app_release.tag_name
+            needs_save = True
+        if "tools" in skipped_keys and result.tools_info is not None:
+            Options.Update_Tools_Skipped_Version = result.tools_info.available
+            needs_save = True
+        if needs_save:
+            save_options()
 
     def closeEvent(self, event: QCloseEvent):
-        self.update_check.cancel()
+        self.update_checker.cancel()
         muxing_on = GlobalSetting.MUXING_ON
         if muxing_on:
             want_to_exit = check_if_exit_when_muxing_on()

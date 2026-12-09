@@ -21,7 +21,7 @@ from packages.Startup.Options import (
     DEFAULT_SUBTITLE_KARAOKE_EFFECT_KEYWORDS,
 )
 from packages.Startup.SubtitleStartTimeSync import invalidate_subtitle_cue_cache
-from packages.Startup.GlobalFiles import InfoIconPath
+from packages.Startup.GlobalFiles import InfoIconPath, MKVMERGE_VERSION, Use_System_PG
 from packages.Startup.GlobalIcons import SettingIcon
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Tabs.SettingTab.Widgets.AboutButton import AboutButton
@@ -37,12 +37,15 @@ from packages.Tabs.SettingTab.Widgets.TrackNamePreferenceDialog import (
 )
 from packages.Tabs.SettingTab.Widgets.UpdateAvailableDialog import (
     UpdateAvailableDialog,
+    build_update_items,
 )
 from packages.Startup.Updater import (
-    ReleaseInfo,
-    UpdateCheckController,
+    CombinedResult,
+    CombinedUpdateCheck,
     get_current_version,
+    parse_mkvmerge_version,
     should_notify,
+    today_iso,
 )
 from packages.Widgets.WarningDialog import WarningDialog
 from packages.Widgets.MyDialog import MyDialog
@@ -225,19 +228,40 @@ class SettingDialog(MyDialog):
         self.update_skipped_row = QHBoxLayout()
         self.update_skipped_row.addWidget(self.update_skipped_label, stretch=1)
         self.update_skipped_row.addWidget(self.update_clear_skipped_button)
+        self.update_tools_check_box = QCheckBox("Include MKVToolNix")
+        self.update_tools_check_box.setToolTip(
+            "Check the MKVToolNix version in use against mkvtoolnix.download"
+        )
+        self.update_tools_status_label = QLabel("")
+        self.update_tools_skipped_label = QLabel("")
+        self.update_clear_tools_skipped_button = QPushButton("Clear")
+        self.update_clear_tools_skipped_button.setToolTip(
+            "Forget the skipped MKVToolNix version and notify again"
+        )
+        self.update_tools_skipped_row = QHBoxLayout()
+        self.update_tools_skipped_row.addWidget(
+            self.update_tools_skipped_label, stretch=1
+        )
+        self.update_tools_skipped_row.addWidget(
+            self.update_clear_tools_skipped_button
+        )
         self.update_layout = QVBoxLayout()
         self.update_layout.addWidget(self.update_notify_check_box)
         self.update_layout.addWidget(self.update_auto_check_box)
+        self.update_layout.addWidget(self.update_tools_check_box)
         self.update_layout.addLayout(self.update_buttons_row)
+        self.update_layout.addWidget(self.update_tools_status_label)
         self.update_layout.addLayout(self.update_skipped_row)
+        self.update_layout.addLayout(self.update_tools_skipped_row)
         self.update_layout.setContentsMargins(5, 5, 5, 5)
         self.update_groupBox.setLayout(self.update_layout)
         self.update_notify_check_box.setChecked(Options.Update_Check_Enabled)
         self.update_auto_check_box.setChecked(Options.Update_Check_Auto)
-        self.update_check = UpdateCheckController(parent=self)
-        self.update_check.finished.connect(self.on_update_check_finished)
-        self.update_check.failed.connect(self.on_update_check_failed)
+        self.update_tools_check_box.setChecked(Options.Update_Check_Tools_Enabled)
+        self.update_checker = CombinedUpdateCheck(parent=self)
+        self.update_checker.done.connect(self.on_updates_done)
         self.refresh_update_skipped_label()
+        self.refresh_tools_skipped_label()
 
         self.main_layout = QGridLayout()
         self.main_layout.addLayout(self.preset_tab_setting_layout, 0, 0, 1, 1)
@@ -306,6 +330,9 @@ class SettingDialog(MyDialog):
         self.update_clear_skipped_button.clicked.connect(
             self.clear_skipped_version
         )
+        self.update_clear_tools_skipped_button.clicked.connect(
+            self.clear_tools_skipped_version
+        )
 
     def update_track_names_preview(self):
         self.track_names_preview_lineEdit.setText(
@@ -330,42 +357,110 @@ class SettingDialog(MyDialog):
         else:
             self.update_skipped_label.setText("Skipped version: none")
 
+    def refresh_tools_skipped_label(self) -> None:
+        skipped = (Options.Update_Tools_Skipped_Version or "").strip()
+        if skipped:
+            self.update_tools_skipped_label.setText(f"Skipped tools: {skipped}")
+        else:
+            self.update_tools_skipped_label.setText("Skipped tools: none")
+
     def clear_skipped_version(self) -> None:
         Options.Update_Skipped_Version = ""
         save_options()
         self.refresh_update_skipped_label()
 
+    def clear_tools_skipped_version(self) -> None:
+        Options.Update_Tools_Skipped_Version = ""
+        save_options()
+        self.refresh_tools_skipped_label()
+
+    def tools_title(self) -> str:
+        if Use_System_PG:
+            return "MKVToolNix (system)"
+        return "MKVToolNix (portable)"
+
     def check_updates_now(self) -> None:
-        if not self.update_check.start():
-            return
+        include_tools = self.update_tools_check_box.isChecked()
+        tool_version = parse_mkvmerge_version(MKVMERGE_VERSION)
+        if include_tools and not tool_version:
+            include_tools = False
+            self.update_tools_status_label.setText("Tools check unavailable")
         self.update_check_now_button.setEnabled(False)
         self.update_status_label.setText("Checking...")
+        if include_tools:
+            self.update_tools_status_label.setText("Checking...")
+        elif tool_version:
+            self.update_tools_status_label.setText("")
+        if not self.update_checker.start(
+            include_tools=include_tools, tool_version=tool_version
+        ):
+            self.update_check_now_button.setEnabled(True)
+            self.update_status_label.setText("")
+            if tool_version:
+                self.update_tools_status_label.setText("")
+            return
 
-    def on_update_check_finished(self, release: ReleaseInfo) -> None:
+    def on_updates_done(self, result: CombinedResult) -> None:
         self.update_check_now_button.setEnabled(True)
         current = get_current_version()
-        if should_notify(release.tag_name, current, Options.Update_Skipped_Version):
-            self.update_status_label.setText(f"New version available: {release.tag_name}")
-            update_dialog = UpdateAvailableDialog(
-                current_version=current,
-                latest_tag=release.tag_name,
-                release_url=release.html_url,
+        if result.app_error:
+            self.update_status_label.setText("Check failed")
+        elif result.app_release and should_notify(
+            result.app_release.tag_name, current, Options.Update_Skipped_Version
+        ):
+            self.update_status_label.setText(
+                f"New version available: {result.app_release.tag_name}"
+            )
+        elif result.app_release:
+            self.update_status_label.setText(f"You are up to date ({current})")
+        else:
+            self.update_status_label.setText("Check failed")
+        needs_save = False
+        if result.tools_info is not None:
+            today = today_iso()
+            if Options.Update_Tools_Last_Check != today:
+                Options.Update_Tools_Last_Check = today
+                needs_save = True
+            self.update_tools_status_label.setText(
+                f"MKVToolNix v{result.tools_info.running} "
+                f"(latest v{result.tools_info.available})"
+            )
+        elif result.tools_error:
+            self.update_tools_status_label.setText("Tools check failed")
+        failures = [
+            message for message in (result.app_error, result.tools_error) if message
+        ]
+        items = build_update_items(
+            app_release=result.app_release,
+            app_skipped=Options.Update_Skipped_Version,
+            tools_info=result.tools_info,
+            tools_skipped=Options.Update_Tools_Skipped_Version,
+            tools_title=self.tools_title(),
+            current_version=current,
+        )
+        if failures and not items:
+            warning_dialog = WarningDialog(
+                window_title="Update check failed",
+                info_message="Could not check for updates:\n" + "\n".join(failures),
                 parent=self,
             )
-            update_dialog.execute()
+            warning_dialog.execute()
+        if not items:
             self.refresh_update_skipped_label()
-        else:
-            self.update_status_label.setText(f"You are up to date ({current})")
-
-    def on_update_check_failed(self, message: str) -> None:
-        self.update_check_now_button.setEnabled(True)
-        self.update_status_label.setText("Check failed")
-        warning_dialog = WarningDialog(
-            window_title="Update check failed",
-            info_message=f"Could not check for updates:\n{message}",
-            parent=self,
-        )
-        warning_dialog.execute()
+            self.refresh_tools_skipped_label()
+            return
+        update_dialog = UpdateAvailableDialog(items, parent=self)
+        skipped_keys = update_dialog.execute()
+        if "app" in skipped_keys and result.app_release is not None:
+            Options.Update_Skipped_Version = result.app_release.tag_name
+            needs_save = True
+        if "tools" in skipped_keys and result.tools_info is not None:
+            Options.Update_Tools_Skipped_Version = result.tools_info.available
+            needs_save = True
+        if needs_save:
+            save_options()
+        self.refresh_update_skipped_label()
+        self.refresh_tools_skipped_label()
 
     def reset_karaoke_style_keywords(self):
         self.karaoke_style_keywords_lineEdit.setText(
@@ -379,13 +474,13 @@ class SettingDialog(MyDialog):
 
     def click_yes(self):
         self.result = "Yes"
-        self.update_check.cancel()
+        self.update_checker.cancel()
         self.save_new_settings()
         self.close()
 
     def click_no(self):
         self.result = "No"
-        self.update_check.cancel()
+        self.update_checker.cancel()
         self.close()
 
     def save_new_settings(self):
@@ -416,6 +511,7 @@ class SettingDialog(MyDialog):
         )
         Options.Update_Check_Enabled = self.update_notify_check_box.isChecked()
         Options.Update_Check_Auto = self.update_auto_check_box.isChecked()
+        Options.Update_Check_Tools_Enabled = self.update_tools_check_box.isChecked()
         Options.FavoritePresetId = self.preset_tab_comboBox.activated_preset_id
         save_options()
         invalidate_subtitle_cue_cache()
