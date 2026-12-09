@@ -61,3 +61,29 @@ que vídeos, las filas extra son `.mks` automáticos. No hay UI para crear
 un `.mks` a mano ni para elegir qué subtítulo lo nombra (siempre el del
 grupo 0). El diálogo de Fonts Analysis muestra "Episode N (no video)"
 para esas filas.
+
+## Deuda técnica aceptada (reviewer `efc6c05`, ronda `18fe425`)
+
+Hallazgos descartados a conciencia. Reabrir solo si cambian las
+circunstancias indicadas.
+
+1. **Busy-wait + cancelación parcial del warmup**
+   (`JobQueueTable._warmup_embedded_assets`): el `while isRunning +
+   processEvents + wait(100)` es reentrante y la cancelación solo se
+   chequea entre vídeos (un `mkvextract` en curso llega hasta
+   `timeout=240`). Hacerlo asíncrono exigiría reescribir
+   `add_to_queue_button_clicked` y el estado de botones. Patrón
+   estándar de `QProgressDialog`; aceptado.
+2. **Retorno triple muerto en `_get_font_data`**: siempre retorna
+   `(data, hash, None)` y los llamantes re-leen con `read_bytes()` en
+   hit. Preexistente, funciona. Refactor cuando se toque esa función.
+3. **Clave de caché solo `path`**: validación `(mtime, size)` posterior,
+   sin `resolve()`. Funcional; `a/./b` vs `a/b` duplican entrada.
+   Mejora menor para cuando se toque el LRU.
+4. **Over-invalidación en `clear_path_caches`**: cualquier cambio de
+   carpeta evicta también `_embedded_assets_cache` (re-extracción cara).
+   Correcto por exceso; limpieza selectiva por pestaña solo si el
+   profiling lo pide.
+5. **Off-by-one del progreso del warmup**: `setValue(index)` nunca
+   alcanza `total`. Cosmético del diálogo; `close()` al terminar lo
+   oculta.
