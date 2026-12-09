@@ -103,6 +103,17 @@ class SettingDialog(MyDialog):
             ", ".join(Options.Subtitle_Karaoke_Effect_Keywords)
         )
         self.karaoke_tag_filter_check_box.setChecked(Options.Subtitle_Karaoke_Tag_Filter)
+        self.window_groupBox = QGroupBox("Main Window")
+        self.remember_window_placement_check_box = QCheckBox(
+            "Remember window size and position"
+        )
+        self.remember_window_placement_check_box.setToolTip(
+            "Save the main window size, position and maximized state on exit "
+            "and restore them on next launch."
+        )
+        self.remember_window_placement_check_box.setChecked(
+            Options.Remember_Window_Placement
+        )
         self.track_names_groupBox = QGroupBox("Favorite Subtitle Track Names")
         self.track_names_label = QLabel("Favorite Subtitle Track Names:")
         self.track_names_preview_lineEdit = QLineEdit()
@@ -168,19 +179,27 @@ class SettingDialog(MyDialog):
         self.track_names_layout.setContentsMargins(5, 5, 5, 5)
         self.track_names_groupBox.setLayout(self.track_names_layout)
 
+        self.window_layout = QHBoxLayout()
+        self.window_layout.addWidget(self.remember_window_placement_check_box)
+        self.window_layout.addStretch(1)
+        self.window_layout.setContentsMargins(5, 5, 5, 5)
+        self.window_groupBox.setLayout(self.window_layout)
+
         self.main_layout = QGridLayout()
         self.main_layout.addLayout(self.preset_tab_setting_layout, 0, 0, 1, 1)
         self.main_layout.addWidget(self.karaoke_settings_groupBox, 1, 0, 1, 1)
         self.main_layout.addWidget(self.track_names_groupBox, 2, 0, 1, 1)
-        self.main_layout.addWidget(self.current_preset_tab, 3, 0, 1, 1)
-        self.main_layout.addLayout(self.setting_info_layout, 4, 0, 1, 1)
-        self.main_layout.addLayout(self.buttons_layout, 5, 0, 1, 1)
+        self.main_layout.addWidget(self.window_groupBox, 3, 0, 1, 1)
+        self.main_layout.addWidget(self.current_preset_tab, 4, 0, 1, 1)
+        self.main_layout.addLayout(self.setting_info_layout, 5, 0, 1, 1)
+        self.main_layout.addLayout(self.buttons_layout, 6, 0, 1, 1)
 
         self.main_layout.setRowStretch(1, 0)
         self.main_layout.setRowStretch(2, 0)
         self.main_layout.setRowStretch(3, 0)
         self.main_layout.setRowStretch(4, 0)
         self.main_layout.setRowStretch(5, 0)
+        self.main_layout.setRowStretch(6, 0)
         self.main_layout.setContentsMargins(10, 10, 10, 10)
         self.setLayout(self.main_layout)
 
@@ -285,6 +304,9 @@ class SettingDialog(MyDialog):
         )
         Options.Subtitle_Karaoke_Effect_Keywords = parse_keywords_text(
             self.karaoke_effect_keywords_lineEdit.text()
+        )
+        Options.Remember_Window_Placement = (
+            self.remember_window_placement_check_box.isChecked()
         )
         Options.FavoritePresetId = self.preset_tab_comboBox.activated_preset_id
         save_options()
