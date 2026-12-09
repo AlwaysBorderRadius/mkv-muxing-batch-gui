@@ -25,6 +25,13 @@
 - Rollback: en `dev`, `reset --hard` al commit bueno; en `main`, `revert`
   del merge (`reset` al tag con `--force` solo en emergencia).
 
+## Upstream
+
+- Sin merge-base con `origin/main` (historial purgado): el ahead/behind de
+  GitHub no es significativo. Tracking por rango en
+  `docs/upstream-tracking.md` (`upstream-fork-point`,
+  `upstream-last-reviewed`). PRs con base `fork/main`.
+
 ## Docs y skills
 
 - Al cambiar estructura/stack/workflow: actualizar `AGENTS.md` y `docs/`.
