@@ -81,6 +81,9 @@ class Options(QWidget):
     Attachment_Trim_Unused_Glyphs = False
     Attachment_Filter_Embedded_Fonts = False
     Choose_Preset_On_Startup = False
+    Update_Check_Enabled = True
+    Update_Check_Auto = True
+    Update_Skipped_Version = ""
     Subtitle_Karaoke_Tag_Filter = True
     Subtitle_Karaoke_Style_Keywords = DEFAULT_SUBTITLE_KARAOKE_STYLE_KEYWORDS.copy()
     Subtitle_Karaoke_Effect_Keywords = DEFAULT_SUBTITLE_KARAOKE_EFFECT_KEYWORDS.copy()
@@ -148,6 +151,9 @@ def save_options():
         "Attachment_Trim_Unused_Glyphs": Options.Attachment_Trim_Unused_Glyphs,
         "Attachment_Filter_Embedded_Fonts": Options.Attachment_Filter_Embedded_Fonts,
         "Choose_Preset_On_Startup": Options.Choose_Preset_On_Startup,
+        "Update_Check_Enabled": Options.Update_Check_Enabled,
+        "Update_Check_Auto": Options.Update_Check_Auto,
+        "Update_Skipped_Version": Options.Update_Skipped_Version,
         "Subtitle_Karaoke_Tag_Filter": Options.Subtitle_Karaoke_Tag_Filter,
         "Subtitle_Karaoke_Style_Keywords": Options.Subtitle_Karaoke_Style_Keywords,
         "Subtitle_Karaoke_Effect_Keywords": Options.Subtitle_Karaoke_Effect_Keywords,
@@ -296,6 +302,20 @@ def read_option_file(option_file):
             )
             Options.Choose_Preset_On_Startup = get_data_from_json(
                 json_data=data, attribute="Choose_Preset_On_Startup", default_value=False
+            )
+            Options.Update_Check_Enabled = get_data_from_json(
+                json_data=data, attribute="Update_Check_Enabled", default_value=True
+            )
+            Options.Update_Check_Auto = get_data_from_json(
+                json_data=data, attribute="Update_Check_Auto", default_value=True
+            )
+            Options.Update_Skipped_Version = str(
+                get_data_from_json(
+                    json_data=data,
+                    attribute="Update_Skipped_Version",
+                    default_value="",
+                )
+                or ""
             )
             Options.Subtitle_Karaoke_Tag_Filter = get_data_from_json(
                 json_data=data,

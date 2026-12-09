@@ -9,9 +9,20 @@ from packages.Startup.GlobalFiles import (
     MKVPROPEDIT_VERSION,
 )
 from packages.Startup.GlobalIcons import AboutIcon
+from packages.Startup.Options import Options
 from packages.Startup.PreDefined import GitHubRepoUrlTag, GPLV2UrlTag, GitHubIssuesUrlTag
+from packages.Startup.Updater import (
+    ReleaseInfo,
+    UpdateCheckController,
+    get_current_version,
+    should_notify,
+)
 from packages.Startup.Version import VERSION, RELEASE_SUFFIX
+from packages.Tabs.SettingTab.Widgets.UpdateAvailableDialog import (
+    UpdateAvailableDialog,
+)
 from packages.Widgets.MyDialog import MyDialog
+from packages.Widgets.WarningDialog import WarningDialog
 
 
 class AboutDialog(MyDialog):
@@ -52,9 +63,17 @@ class AboutDialog(MyDialog):
         # self.social_twitter_label = TwitterLabel()
         # self.social_telegram_label = TelegramLabel()
         self.ok_button = QPushButton("OK")
+        self.check_updates_button = QPushButton("Check for updates")
+        self.check_updates_button.setToolTip(
+            "Check fork releases now via GitHub API"
+        )
+        self.update_status_label = QLabel("")
+        self.update_check = UpdateCheckController(parent=self)
+        self.update_check.finished.connect(self.on_update_check_finished)
+        self.update_check.failed.connect(self.on_update_check_failed)
         self.buttons_layout = QHBoxLayout()
         self.buttons_layout.addStretch(0)
-        # self.buttons_layout.addWidget(self.donate_button)
+        self.buttons_layout.addWidget(self.check_updates_button)
         self.buttons_layout.addWidget(self.ok_button)
         self.buttons_layout.addStretch(0)
         # self.social_media_layout = QHBoxLayout()
@@ -91,6 +110,9 @@ class AboutDialog(MyDialog):
         # self.main_layout.addWidget(self.app_bug_report_issue_link_label, alignment=Qt.AlignmentFlag.AlignCenter)
         # self.main_layout.addWidget(self.app_follow_me_label, alignment=Qt.AlignmentFlag.AlignCenter)
         # self.main_layout.addLayout(self.social_media_layout)
+        self.main_layout.addWidget(
+            self.update_status_label, alignment=Qt.AlignmentFlag.AlignCenter
+        )
         self.main_layout.addLayout(self.buttons_layout)
         # self.main_layout.setContentsMargins(20, 20, 20, 20)
         self.setLayout(self.main_layout)
@@ -109,9 +131,44 @@ class AboutDialog(MyDialog):
 
     def signal_connect(self):
         self.ok_button.clicked.connect(self.click_yes)
+        self.check_updates_button.clicked.connect(self.check_updates_now)
 
     def click_yes(self):
+        self.update_check.cancel()
         self.close()
+
+    def check_updates_now(self):
+        if not self.update_check.start():
+            return
+        self.check_updates_button.setEnabled(False)
+        self.update_status_label.setText("Checking...")
+
+    def on_update_check_finished(self, release: ReleaseInfo):
+        self.check_updates_button.setEnabled(True)
+        current = get_current_version()
+        if should_notify(release.tag_name, current, Options.Update_Skipped_Version):
+            self.update_status_label.setText(
+                f"New version available: {release.tag_name}"
+            )
+            update_dialog = UpdateAvailableDialog(
+                current_version=current,
+                latest_tag=release.tag_name,
+                release_url=release.html_url,
+                parent=self,
+            )
+            update_dialog.execute()
+        else:
+            self.update_status_label.setText(f"You are up to date ({current})")
+
+    def on_update_check_failed(self, message: str):
+        self.check_updates_button.setEnabled(True)
+        self.update_status_label.setText("Check failed")
+        warning_dialog = WarningDialog(
+            window_title="Update check failed",
+            info_message=f"Could not check for updates:\n{message}",
+            parent=self,
+        )
+        warning_dialog.execute()
 
     def disable_question_mark_window(self):
         self.setWindowFlag(QtCore.Qt.WindowType.WindowContextHelpButtonHint, on=False)

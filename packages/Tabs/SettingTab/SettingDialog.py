@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QGroupBox,
     QLineEdit,
+    QVBoxLayout,
 )
 from packages.Startup.Options import (
     Options,
@@ -34,6 +35,16 @@ from packages.Tabs.SettingTab.Widgets.PresetTabWidget import PresetTabWidget
 from packages.Tabs.SettingTab.Widgets.TrackNamePreferenceDialog import (
     TrackNamePreferenceDialog,
 )
+from packages.Tabs.SettingTab.Widgets.UpdateAvailableDialog import (
+    UpdateAvailableDialog,
+)
+from packages.Startup.Updater import (
+    ReleaseInfo,
+    UpdateCheckController,
+    get_current_version,
+    should_notify,
+)
+from packages.Widgets.WarningDialog import WarningDialog
 from packages.Widgets.MyDialog import MyDialog
 from packages.Widgets.SingleDefaultPresetsData import SingleDefaultPresetsData
 
@@ -185,14 +196,58 @@ class SettingDialog(MyDialog):
         self.window_layout.setContentsMargins(5, 5, 5, 5)
         self.window_groupBox.setLayout(self.window_layout)
 
+        self.update_groupBox = QGroupBox("Updates")
+        self.update_notify_check_box = QCheckBox(
+            "Notify me of new versions on startup"
+        )
+        self.update_notify_check_box.setToolTip(
+            "Check fork releases on startup via GitHub API"
+        )
+        self.update_auto_check_box = QCheckBox(
+            "Check automatically (otherwise only with the button)"
+        )
+        self.update_auto_check_box.setToolTip(
+            "When off, no background check runs, use Check now"
+        )
+        self.update_check_now_button = QPushButton("Check now")
+        self.update_check_now_button.setToolTip(
+            "Check fork releases now via GitHub API"
+        )
+        self.update_status_label = QLabel("")
+        self.update_skipped_label = QLabel("")
+        self.update_clear_skipped_button = QPushButton("Clear")
+        self.update_clear_skipped_button.setToolTip(
+            "Forget the skipped version and notify again"
+        )
+        self.update_buttons_row = QHBoxLayout()
+        self.update_buttons_row.addWidget(self.update_check_now_button)
+        self.update_buttons_row.addWidget(self.update_status_label, stretch=1)
+        self.update_skipped_row = QHBoxLayout()
+        self.update_skipped_row.addWidget(self.update_skipped_label, stretch=1)
+        self.update_skipped_row.addWidget(self.update_clear_skipped_button)
+        self.update_layout = QVBoxLayout()
+        self.update_layout.addWidget(self.update_notify_check_box)
+        self.update_layout.addWidget(self.update_auto_check_box)
+        self.update_layout.addLayout(self.update_buttons_row)
+        self.update_layout.addLayout(self.update_skipped_row)
+        self.update_layout.setContentsMargins(5, 5, 5, 5)
+        self.update_groupBox.setLayout(self.update_layout)
+        self.update_notify_check_box.setChecked(Options.Update_Check_Enabled)
+        self.update_auto_check_box.setChecked(Options.Update_Check_Auto)
+        self.update_check = UpdateCheckController(parent=self)
+        self.update_check.finished.connect(self.on_update_check_finished)
+        self.update_check.failed.connect(self.on_update_check_failed)
+        self.refresh_update_skipped_label()
+
         self.main_layout = QGridLayout()
         self.main_layout.addLayout(self.preset_tab_setting_layout, 0, 0, 1, 1)
         self.main_layout.addWidget(self.karaoke_settings_groupBox, 1, 0, 1, 1)
         self.main_layout.addWidget(self.track_names_groupBox, 2, 0, 1, 1)
         self.main_layout.addWidget(self.window_groupBox, 3, 0, 1, 1)
-        self.main_layout.addWidget(self.current_preset_tab, 4, 0, 1, 1)
-        self.main_layout.addLayout(self.setting_info_layout, 5, 0, 1, 1)
-        self.main_layout.addLayout(self.buttons_layout, 6, 0, 1, 1)
+        self.main_layout.addWidget(self.update_groupBox, 4, 0, 1, 1)
+        self.main_layout.addWidget(self.current_preset_tab, 5, 0, 1, 1)
+        self.main_layout.addLayout(self.setting_info_layout, 6, 0, 1, 1)
+        self.main_layout.addLayout(self.buttons_layout, 7, 0, 1, 1)
 
         self.main_layout.setRowStretch(1, 0)
         self.main_layout.setRowStretch(2, 0)
@@ -200,6 +255,7 @@ class SettingDialog(MyDialog):
         self.main_layout.setRowStretch(4, 0)
         self.main_layout.setRowStretch(5, 0)
         self.main_layout.setRowStretch(6, 0)
+        self.main_layout.setRowStretch(7, 0)
         self.main_layout.setContentsMargins(10, 10, 10, 10)
         self.setLayout(self.main_layout)
 
@@ -246,6 +302,10 @@ class SettingDialog(MyDialog):
         self.track_names_manage_button.clicked.connect(
             self.manage_track_names_button_clicked
         )
+        self.update_check_now_button.clicked.connect(self.check_updates_now)
+        self.update_clear_skipped_button.clicked.connect(
+            self.clear_skipped_version
+        )
 
     def update_track_names_preview(self):
         self.track_names_preview_lineEdit.setText(
@@ -263,6 +323,50 @@ class SettingDialog(MyDialog):
         )
         self.update_track_names_preview()
 
+    def refresh_update_skipped_label(self) -> None:
+        skipped = (Options.Update_Skipped_Version or "").strip()
+        if skipped:
+            self.update_skipped_label.setText(f"Skipped version: {skipped}")
+        else:
+            self.update_skipped_label.setText("Skipped version: none")
+
+    def clear_skipped_version(self) -> None:
+        Options.Update_Skipped_Version = ""
+        save_options()
+        self.refresh_update_skipped_label()
+
+    def check_updates_now(self) -> None:
+        if not self.update_check.start():
+            return
+        self.update_check_now_button.setEnabled(False)
+        self.update_status_label.setText("Checking...")
+
+    def on_update_check_finished(self, release: ReleaseInfo) -> None:
+        self.update_check_now_button.setEnabled(True)
+        current = get_current_version()
+        if should_notify(release.tag_name, current, Options.Update_Skipped_Version):
+            self.update_status_label.setText(f"New version available: {release.tag_name}")
+            update_dialog = UpdateAvailableDialog(
+                current_version=current,
+                latest_tag=release.tag_name,
+                release_url=release.html_url,
+                parent=self,
+            )
+            update_dialog.execute()
+            self.refresh_update_skipped_label()
+        else:
+            self.update_status_label.setText(f"You are up to date ({current})")
+
+    def on_update_check_failed(self, message: str) -> None:
+        self.update_check_now_button.setEnabled(True)
+        self.update_status_label.setText("Check failed")
+        warning_dialog = WarningDialog(
+            window_title="Update check failed",
+            info_message=f"Could not check for updates:\n{message}",
+            parent=self,
+        )
+        warning_dialog.execute()
+
     def reset_karaoke_style_keywords(self):
         self.karaoke_style_keywords_lineEdit.setText(
             ", ".join(DEFAULT_SUBTITLE_KARAOKE_STYLE_KEYWORDS)
@@ -275,11 +379,13 @@ class SettingDialog(MyDialog):
 
     def click_yes(self):
         self.result = "Yes"
+        self.update_check.cancel()
         self.save_new_settings()
         self.close()
 
     def click_no(self):
         self.result = "No"
+        self.update_check.cancel()
         self.close()
 
     def save_new_settings(self):
@@ -308,6 +414,8 @@ class SettingDialog(MyDialog):
         Options.Remember_Window_Placement = (
             self.remember_window_placement_check_box.isChecked()
         )
+        Options.Update_Check_Enabled = self.update_notify_check_box.isChecked()
+        Options.Update_Check_Auto = self.update_auto_check_box.isChecked()
         Options.FavoritePresetId = self.preset_tab_comboBox.activated_preset_id
         save_options()
         invalidate_subtitle_cue_cache()

@@ -1,11 +1,21 @@
-from PySide6.QtGui import Qt, QCloseEvent
-from PySide6.QtWidgets import QFrame, QVBoxLayout
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QCloseEvent, Qt
+from PySide6.QtWidgets import QApplication, QFrame, QVBoxLayout
 
 from packages.Startup import GlobalIcons
+from packages.Startup.InitializeScreenResolution import height_factor, width_factor
 from packages.Startup.Options import Options, get_names_list_of_presets, save_options
-from packages.Startup.InitializeScreenResolution import width_factor, height_factor
-from packages.Startup.Version import VERSION, RELEASE_SUFFIX
+from packages.Startup.Updater import (
+    ReleaseInfo,
+    UpdateCheckController,
+    get_current_version,
+    should_notify,
+)
+from packages.Startup.Version import RELEASE_SUFFIX, VERSION
 from packages.Tabs.GlobalSetting import GlobalSetting
+from packages.Tabs.SettingTab.Widgets.UpdateAvailableDialog import (
+    UpdateAvailableDialog,
+)
 from packages.Tabs.TabsManager import TabsManager
 from packages.Widgets.ChoosePresetDialog import ChoosePresetDialog
 from packages.Widgets.CloseDialogWhileAtLeastOneOptionSelected import (
@@ -58,6 +68,10 @@ class MainWindow(MyMainWindow):
         self.task_bar_progress = TaskBarProgress(window_id=self.winId())
         self.connect_signals()
         self.update_theme()
+        self.update_check = UpdateCheckController(parent=self)
+        self.update_check.finished.connect(self.on_update_check_finished)
+        self.update_deferred = False
+        self.schedule_update_check()
 
     def connect_signals(self):
         self.tabs.currentChanged.connect(self.update_minimum_size)
@@ -90,7 +104,40 @@ class MainWindow(MyMainWindow):
     def update_minimum_size(self):
         self.setMinimumSize(self.minimumSizeHint())
 
+    def schedule_update_check(self) -> None:
+        if not Options.Update_Check_Enabled or not Options.Update_Check_Auto:
+            return
+        QTimer.singleShot(4000, self.maybe_check_for_updates)
+
+    def maybe_check_for_updates(self) -> None:
+        if not Options.Update_Check_Enabled:
+            return
+        self.update_check.start()
+
+    def on_update_check_finished(self, release: ReleaseInfo) -> None:
+        current = get_current_version()
+        if not should_notify(
+            release.tag_name, current, Options.Update_Skipped_Version
+        ):
+            return
+        if (
+            GlobalSetting.MUXING_ON
+            or QApplication.activeModalWidget() is not None
+        ):
+            if not self.update_deferred:
+                self.update_deferred = True
+                QTimer.singleShot(180000, self.maybe_check_for_updates)
+            return
+        update_dialog = UpdateAvailableDialog(
+            current_version=current,
+            latest_tag=release.tag_name,
+            release_url=release.html_url,
+            parent=self,
+        )
+        update_dialog.execute()
+
     def closeEvent(self, event: QCloseEvent):
+        self.update_check.cancel()
         muxing_on = GlobalSetting.MUXING_ON
         if muxing_on:
             want_to_exit = check_if_exit_when_muxing_on()

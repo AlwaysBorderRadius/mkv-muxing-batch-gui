@@ -18,7 +18,9 @@ Lógica en `packages/`: `Startup/`, `Tabs/`, `Widgets/`.
 - `packages/Tabs/AttachmentTab/AttachmentSelection.py` — checkboxes `FilterUnused/FilterEmbedded/Trim` + `FontsAnalysisButton`.
 - `packages/Startup/SubtitleStartTimeSync.py` — `get_subtitle_cues`, `compute_start_time_sync_delays`.
 - `packages/Tabs/MuxSetting/Widgets/JobQueueTable.py` — `set_attachments_setting_for_job`, `apply_subtitle_start_time_sync`, `setup_queue`.
-- `packages/Startup/Options.py`, `packages/Tabs/GlobalSetting.py` — flags nuevos `ATTACHMENT_FILTER_*`, `SUBTITLE_SET_AS_REFERENCE/SYNC_TO_REFERENCE/SYNC_START_OVERRIDES`.
+- `packages/Startup/Options.py`, `packages/Tabs/GlobalSetting.py` — flags nuevos `ATTACHMENT_FILTER_*`, `SUBTITLE_SET_AS_REFERENCE/SYNC_TO_REFERENCE/SYNC_START_OVERRIDES`, `Update_Check_Enabled/Auto/Skipped_Version`.
+- `packages/Startup/Updater.py` — check de releases del fork (`releases/latest`, stdlib `urllib`, `UpdaterWorker` en `QThread`); solo notifica, sin descargar.
+- `packages/Tabs/SettingTab/Widgets/UpdateAvailableDialog.py` — aviso de versión nueva (`View release` abre el navegador, `Skip this version` persiste).
 - `packages/Startup/Version.py:VERSION` (+ `RELEASE_SUFFIX`) — fuente única de versión (`setup.py` tira de aquí; `pyproject.toml:version` es espejo y debe coincidir; tags siempre `vN`).
 - `Resources/Tools/<sistema>/` — portable MKVToolNix local, nunca commiteado (ver `.gitignore`: `mkvmerge`, `mkvpropedit`, `mkvextract` y `lib/` ignorados en las tres plataformas). Orden: sistema/PATH → Program Files → portable local. Si falta una herramienta solo quedan los anteriores.
 - `docs/workflow.md` — workflow IA completo (plan → build → review, git lockstep, versión, upstream, releases draft-first, gate de compilado pre-merge).
