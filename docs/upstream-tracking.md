@@ -30,11 +30,11 @@ Los PRs de este fork usan `fork/main` como base, nunca `origin/main`.
 
 | Upstream | Contenido | Estado |
 |---|---|---|
-| `44d340c` + `afaea6c` | Fix leak icono overlay taskbar (`WindowsTaskBar.py`: `DestroyIcon`, cachea handle) | TODO |
-| `875e2b0` | Chapter delay (`ChapterDelayDoubleSpinBox` + delay en job) | TODO |
-| `71566c8` | Múltiples default/forced (quita bloqueo "solo una pista default", issue #2) | TODO |
-| `d857ea2` + `91c3309` | Audio "Original Language" (`--original-flag`), salida `.mks`, jobs sin vídeo (`has_video`) | TODO |
-| `8bd7d1c` | Recuerda posición de ventana (`MyMainWindow.py` + `Options`) | TODO opcional |
+| `44d340c` + `afaea6c` | Fix leak icono overlay taskbar (`WindowsTaskBar.py`) | Hecho: `0f3a6ad` |
+| `875e2b0` | Chapter delay (`ChapterDelayDoubleSpinBox` + delay en job) | Hecho: `fac9570` |
+| `71566c8` | Múltiples default/forced (issue #2) | Hecho: `611a67a` |
+| `d857ea2` + `91c3309` | Audio "Original Language" (`--original-flag`), salida `.mks` | Hecho: `e4433ac` (sin `has_video`, ver ideas) |
+| `8bd7d1c` | Recuerda posición de ventana (`MyMainWindow.py` + `Options`) | Hecho: `0741342` como opción `Remember_Window_Placement` |
 | `72335d9` + `f9d677b` | Fiabilidad arranque, MKVToolNix junto al exe | Revisar contra `GlobalFiles.py` actual |
 | `d18b8b4` | `normal_round` con `Decimal` | Descartado (sync ya redondea) |
 | `9a767db`, `339ca39`, `9b8515a` | Compat PySide6, Python 3.12/3.13 | Descartado (ya en 3.14) |
