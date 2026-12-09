@@ -218,7 +218,7 @@ def set_attachments_setting_for_job(new_job, new_row_id):
     ):
         subtitle_paths = get_episode_subtitle_paths(new_row_id)
         attachment_paths = new_job.attachments_absolute_path.copy()
-        if GlobalSetting.ATTACHMENT_FILTER_EMBEDDED_FONTS:
+        if GlobalSetting.ATTACHMENT_FILTER_EMBEDDED_FONTS and new_job.has_video:
             new_job.discard_old_attachments = True
             try:
                 video_to_scan = GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST[new_row_id]
@@ -431,7 +431,12 @@ class JobQueueTable(TableWidget):
         self.setVerticalHeaderItem(new_row_id, vertical_header_item)
 
     def set_row_value_size_before_muxing(self, new_job, new_row_id):
-        new_job.size_before_muxing = " " + GlobalSetting.VIDEO_FILES_SIZE_LIST[new_row_id]
+        if new_job.has_video:
+            new_job.size_before_muxing = (
+                " " + GlobalSetting.VIDEO_FILES_SIZE_LIST[new_row_id]
+            )
+        else:
+            new_job.size_before_muxing = " N/A"
         self.setCellWidget(
             new_row_id, self.column_ids["Size Before"], QLabel(new_job.size_before_muxing)
         )
@@ -648,10 +653,25 @@ class JobQueueTable(TableWidget):
         )
 
     def set_row_value_name(self, new_job, new_row_id):
-        new_job.video_name = GlobalSetting.VIDEO_FILES_LIST[new_row_id]
-        new_job.video_name_absolute = GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST[
-            new_row_id
-        ]
+        if new_row_id < len(GlobalSetting.VIDEO_FILES_LIST):
+            new_job.has_video = True
+            new_job.video_name = GlobalSetting.VIDEO_FILES_LIST[new_row_id]
+            new_job.video_name_absolute = GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST[
+                new_row_id
+            ]
+        else:
+            # No video for this row (e.g. a subtitle/attachment-only .mks
+            # job). Borrow the matching subtitle file's name purely as an
+            # output-naming template - video_name_absolute is intentionally
+            # left blank so nothing ever mistakes it for a real source file
+            # to read from or delete.
+            new_job.has_video = False
+            if (
+                len(GlobalSetting.SUBTITLE_FILES_LIST.get(0, [])) > new_row_id
+            ):
+                new_job.video_name = GlobalSetting.SUBTITLE_FILES_LIST[0][new_row_id]
+            else:
+                new_job.video_name = f"output_{new_row_id + 1}.mkv"
         new_job.video_name_with_spaces = " " + new_job.video_name + "   "
         new_job.video_name_displayed = chr(0x200E) + new_job.video_name_with_spaces
         name_label = QLabel(new_job.video_name_displayed)
@@ -981,8 +1001,13 @@ class JobQueueTable(TableWidget):
         self.clear_queue()
         self.subtitle_sync_warnings = []
         self.hide()
-        self.setRowCount(len(GlobalSetting.VIDEO_FILES_LIST))
-        for i in range(len(GlobalSetting.VIDEO_FILES_LIST)):
+        video_rows = len(GlobalSetting.VIDEO_FILES_LIST)
+        subtitle_rows = 0
+        for subtitle_list in GlobalSetting.SUBTITLE_FILES_LIST.values():
+            subtitle_rows = max(subtitle_rows, len(subtitle_list))
+        row_count = max(video_rows, subtitle_rows)
+        self.setRowCount(row_count)
+        for i in range(row_count):
             new_row_id = i
             new_job = SingleJobData()
             self.set_row_value_id(new_row_id)
@@ -1127,6 +1152,8 @@ class JobQueueTable(TableWidget):
         if (
             GlobalSetting.OVERWRITE_SOURCE_FILES
             and not self.data[job_index].used_mkvpropedit
+            and self.data[job_index].has_video
+            and self.data[job_index].video_name_absolute
         ):
             os.remove(self.data[job_index].video_name_absolute)
             folder_path = os.path.dirname(self.data[job_index].video_name_absolute)

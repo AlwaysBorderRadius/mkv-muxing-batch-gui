@@ -1,5 +1,6 @@
 class SingleJobData:
     def __init__(self):
+        self.has_video = True
         self.video_name = ""
         self.video_name_with_spaces = "  "
         self.video_name_after_elide = "..."

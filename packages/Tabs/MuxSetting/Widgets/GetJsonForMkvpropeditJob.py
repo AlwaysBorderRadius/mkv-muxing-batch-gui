@@ -95,18 +95,21 @@ class GetJsonForMkvpropeditJob:
         self.setup_final_command()
 
     def generate_info_file(self):
-        info_file_path = GlobalFiles.mkvmergeJsonInfoFilePath
-        with open(info_file_path, "w+", encoding="UTF-8") as info_file:
-            command = (
-                add_double_quotation(GlobalFiles.MKVMERGE_PATH)
-                + " -J "
-                + add_double_quotation(self.job.video_name_absolute)
-            )
-            subprocess.run(
-                command, shell=True, stdout=info_file, env=GlobalFiles.ENVIRONMENT
-            )
-        with open(info_file_path, "r", encoding="UTF-8") as info_file:
-            self.json_info = json.load(info_file)
+        if not self.job.has_video:
+            self.json_info = {"tracks": [], "attachments": []}
+        else:
+            info_file_path = GlobalFiles.mkvmergeJsonInfoFilePath
+            with open(info_file_path, "w+", encoding="UTF-8") as info_file:
+                command = (
+                    add_double_quotation(GlobalFiles.MKVMERGE_PATH)
+                    + " -J "
+                    + add_double_quotation(self.job.video_name_absolute)
+                )
+                subprocess.run(
+                    command, shell=True, stdout=info_file, env=GlobalFiles.ENVIRONMENT
+                )
+            with open(info_file_path, "r", encoding="UTF-8") as info_file:
+                self.json_info = json.load(info_file)
         self.number_of_old_attachments = len(self.json_info["attachments"])
         self.tracks_json_info = self.json_info["tracks"]
         for track in self.tracks_json_info:

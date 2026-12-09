@@ -163,10 +163,11 @@ def check_if_mkvpropedit_wanted_to_be_used(window_parent):
 
 def get_approximate_size_of_output_of_job(job):
     file_size = 0
-    try:
-        file_size += os.path.getsize(job.video_name_absolute)
-    except Exception:
-        return file_size
+    if job.has_video:
+        try:
+            file_size += os.path.getsize(job.video_name_absolute)
+        except Exception:
+            return file_size
     for subtitle_to_add in job.subtitle_name_absolute:
         file_size += os.path.getsize(subtitle_to_add)
     for audio_to_add in job.audio_name_absolute:
@@ -628,9 +629,14 @@ class MuxSettingTab(QWidget):
                     ):
                         file_size = get_approximate_size_of_output_of_job(job)
                         needed_space = file_size
-                        free_space = shutil.disk_usage(
-                            path=os.path.dirname(job.video_name_absolute)
-                        ).free
+                        if job.has_video and job.video_name_absolute:
+                            free_space = shutil.disk_usage(
+                                path=os.path.dirname(job.video_name_absolute)
+                            ).free
+                        else:
+                            free_space = shutil.disk_usage(
+                                path=GlobalSetting.DESTINATION_FOLDER_PATH
+                            ).free
                         readable_needed_space = get_readable_filesize(needed_space)
                         readable_free_space = get_readable_filesize(free_space)
                         if free_space - needed_space <= 1024:

@@ -42,7 +42,7 @@ tomadas. No contiene contadores ni fechas de trabajo local.
 | `71566c8` | Múltiples default/forced (issue #2) | Portado: `611a67a` |
 | `d857ea2` + `91c3309` | Audio "Original Language" (`--original-flag`), salida `.mks` | Portado parcial: `e4433ac` (sin `has_video`, ver `docs/backlog.md`) |
 | `8bd7d1c` | Recuerda posición de ventana (`MyMainWindow.py` + `Options`) | Portado: `0741342` como opción `Remember_Window_Placement` |
-| `72335d9` + `f9d677b` | Fiabilidad arranque, MKVToolNix junto al exe | Pendiente: comparar contra `GlobalFiles.py` actual |
+| `72335d9` + `f9d677b` | Fiabilidad arranque, MKVToolNix junto al exe | Portado: `dbd6cb2` (custom/nearby paths, sin shell, cleanup seguro) |
 | `d18b8b4` | `normal_round` con `Decimal` | Descartado (sync ya redondea) |
 | `9a767db`, `339ca39`, `9b8515a` | Compat PySide6, Python 3.12/3.13 | Descartado (ya en 3.14) |
 | resto hasta `ab065e5` | Reverts, merges testing, debug, CI, `uv.lock`, TODO, README, formateo | Descartado |
