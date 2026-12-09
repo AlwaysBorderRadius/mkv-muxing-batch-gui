@@ -8,8 +8,11 @@
 
 ## Verificación mínima en este repo
 
-- `ruff` limpio (`ruff.toml`, `line-length = 90`).
-- Arranque smoke (`main.py`) sin excepciones en log.
+- `ruff` limpio (`ruff.toml`, `line-length = 90`):
+  `.venv\Scripts\python -m ruff check .`
+- Arranque smoke sin compilar: doble clic en `Run-GUI.bat` (raíz, usa
+  `.venv\Scripts\python.exe` si existe, si no `python`) o en terminal
+  `.venv\Scripts\python main.py`. Sin excepciones en log.
 - Prueba manual de mux con 1-2 episodios cuando toque `JobQueueTable`,
   `FontAnalysis` o `SubtitleStartTimeSync`.
 
