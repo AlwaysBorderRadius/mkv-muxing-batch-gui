@@ -52,3 +52,12 @@ fichero fuente real.
    job sin vídeo.
 
 Hacer en un build propio con pruebas manuales, no mezclado con otra cosa.
+
+## Límites conocidos (tras `b1f009b`)
+
+La fila `.mks` nace del subtítulo huérfano más largo: si hay más filas
+de vídeo que de subtítulos no hay `.mks` extra; si hay más subtítulos
+que vídeos, las filas extra son `.mks` automáticos. No hay UI para crear
+un `.mks` a mano ni para elegir qué subtítulo lo nombra (siempre el del
+grupo 0). El diálogo de Fonts Analysis muestra "Episode N (no video)"
+para esas filas.
