@@ -11,7 +11,7 @@ Lógica en `packages/`: `Startup/`, `Tabs/`, `Widgets/`.
 - **Subtítulos**: `packages/Startup/SubtitleStartTimeSync.py` (parse SRT/ASS/SSA/VTT/SUB + sync por delay) + `packages/Tabs/SubtitleTab/Widgets/SubtitleStartReviewDialog.py` (overrides por archivo). Estado global en `packages/Tabs/GlobalSetting.py`, persistencia en `packages/Startup/Options.py` (`setting.json` en AppData).
 - Sin tests automatizados: verificación = `ruff` + arranque smoke + prueba manual de mux con 1-2 episodios.
 
-## Ficheros clave
+## Ficheros clave + docs
 
 - `packages/Tabs/AttachmentTab/FontAnalysis.py` — familias por hash, dedupe por identidad (PostScript), trim de glifos, extracción de embebidos (`extract_embedded_assets`).
 - `packages/Tabs/AttachmentTab/Widgets/FontsAnalysisDialog.py` — `SeriesSummaryWorker` + tabla por grupo de subtítulos.
@@ -19,7 +19,13 @@ Lógica en `packages/`: `Startup/`, `Tabs/`, `Widgets/`.
 - `packages/Startup/SubtitleStartTimeSync.py` — `get_subtitle_cues`, `compute_start_time_sync_delays`.
 - `packages/Tabs/MuxSetting/Widgets/JobQueueTable.py` — `set_attachments_setting_for_job`, `apply_subtitle_start_time_sync`, `setup_queue`.
 - `packages/Startup/Options.py`, `packages/Tabs/GlobalSetting.py` — flags nuevos `ATTACHMENT_FILTER_*`, `SUBTITLE_SET_AS_REFERENCE/SYNC_TO_REFERENCE/SYNC_START_OVERRIDES`.
-- `Resources/Tools/<sistema>/` — portable MKVToolNix local, nunca commiteado (ver `.gitignore`: `mkvmerge`, `mkvpropedit`, `mkvextract` y `lib/` ignorados en las tres plataformas). Si falta una herramienta solo queda el sistema/PATH.
+- `packages/Startup/Version.py:VERSION` (+ `RELEASE_SUFFIX`) — fuente única de versión (`setup.py` tira de aquí; `pyproject.toml:version` es espejo y debe coincidir; tags siempre `vN`).
+- `Resources/Tools/<sistema>/` — portable MKVToolNix local, nunca commiteado (ver `.gitignore`: `mkvmerge`, `mkvpropedit`, `mkvextract` y `lib/` ignorados en las tres plataformas). Orden: sistema/PATH → Program Files → portable local. Si falta una herramienta solo quedan los anteriores.
+- `docs/workflow.md` — workflow IA completo (plan → build → review, git lockstep, versión, upstream, releases draft-first).
+- `docs/ROADMAP.md` — scratchpad de ideas (nada garantizado); la sección `Inferred by AI` son huecos inferidos, descartables sin romper nada.
+- `docs/diagnostic-kit.md` — kit de diagnóstico (recetas por clase de fallo, no log dumps).
+- `docs/upstream-tracking.md` — tracking por rango contra `origin` (sin merge-base, sin PRs; `origin` solo lectura, `fork` trabajo).
+- `docs/backlog.md` — aparcado/descartado, no es plan de trabajo.
 
 ## Convenciones
 
@@ -36,4 +42,4 @@ Lógica en `packages/`: `Startup/`, `Tabs/`, `Widgets/`.
 
 ## Workflow (resumen; detalle en docs/workflow.md)
 
-Ciclo por tarea: **plan → build → review**. Tras cada build: verificación + `/review` (subagente `reviewer`, read-only). Ramas: `main` estable, `dev` trabajo diario. Tras build verificado: commit + push a `dev` automático. A `main` solo por merge explícito + tag anotado `vN`.
+Ciclo por tarea: **plan → build → review**. Tras cada build: verificación + `/review` (subagente `reviewer`, read-only). Ramas: `main` estable, `dev` trabajo diario. Tras build verificado: commit + push a `dev` (a `fork`) automático. A `main` solo por merge explícito `[vN] merge dev` + tag anotado `vN` en lockstep + sync de vuelta `dev == main`; excepción `docs sync` sin tag. Versión única: `Version.py` manda, `pyproject.toml` espejo. Upstream: `origin` solo lectura, tracking por rango en `docs/upstream-tracking.md`, nunca PRs. Releases: `/changelog-preview` → README ES → `/translate` → merge+tag → `/release` (solo `--draft`, publish manual).
