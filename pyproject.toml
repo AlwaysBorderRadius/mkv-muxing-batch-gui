@@ -5,6 +5,7 @@ description = "Batch gui program to mux mkv files"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
+    "certifi>=2025.1.31",
     "comtypes>=1.4.11",
     "fonttools>=4.54.0",
     "psutil>=7.0.0",

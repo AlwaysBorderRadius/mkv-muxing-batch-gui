@@ -5,7 +5,7 @@ Lógica en `packages/`: `Startup/`, `Tabs/`, `Widgets/`.
 
 ## Stack
 
-- **Python >=3.10**, **PySide6 >=6.9.2**, `psutil`, `comtypes` (win32), `fonttools>=4.54.0`.
+- **Python >=3.10**, **PySide6 >=6.9.2**, `psutil`, `comtypes` (win32), `fonttools>=4.54.0`, `certifi` (TLS de los checks de update con bundle propio).
 - **MKVToolNix** vía `packages/Startup/GlobalFiles.py`: `MKVMERGE_PATH`, `MKVPROPEDIT_PATH`, `MKVEXTRACT_PATH` (sistema, Program Files o portable en `Resources/Tools/<sistema>/`).
 - **Fuentes**: `packages/Tabs/AttachmentTab/FontAnalysis.py` (`TTFont`/`TTCollection`, `fontTools.subset`) + `packages/Tabs/AttachmentTab/Widgets/FontsAnalysisDialog.py` (preview por episodio en worker `QThread`).
 - **Subtítulos**: `packages/Startup/SubtitleStartTimeSync.py` (parse SRT/ASS/SSA/VTT/SUB + sync por delay) + `packages/Tabs/SubtitleTab/Widgets/SubtitleStartReviewDialog.py` (overrides por archivo). Estado global en `packages/Tabs/GlobalSetting.py`, persistencia en `packages/Startup/Options.py` (`setting.json` en AppData).

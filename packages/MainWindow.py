@@ -133,11 +133,10 @@ class MainWindow(MyMainWindow):
 
     def on_updates_done(self, result: CombinedResult) -> None:
         needs_save = False
-        if result.tools_info is not None:
-            today = today_iso()
-            if Options.Update_Tools_Last_Check != today:
-                Options.Update_Tools_Last_Check = today
-                needs_save = True
+        today = today_iso()
+        if result.tools_info is not None and Options.Update_Tools_Last_Check != today:
+            Options.Update_Tools_Last_Check = today
+            needs_save = True
         items = build_update_items(
             app_release=result.app_release,
             app_skipped=Options.Update_Skipped_Version,
@@ -146,29 +145,23 @@ class MainWindow(MyMainWindow):
             tools_title=self.tools_title(),
             current_version=get_current_version(),
         )
-        if not items:
-            if needs_save:
-                save_options()
-            return
-        if (
+        if items and not (
             GlobalSetting.MUXING_ON
             or QApplication.activeModalWidget() is not None
         ):
-            if needs_save:
-                save_options()
+            self.update_retries = 0
+            update_dialog = UpdateAvailableDialog(items, parent=self)
+            skipped_keys = update_dialog.execute()
+            if "app" in skipped_keys and result.app_release is not None:
+                Options.Update_Skipped_Version = result.app_release.tag_name
+                needs_save = True
+            if "tools" in skipped_keys and result.tools_info is not None:
+                Options.Update_Tools_Skipped_Version = result.tools_info.available
+                needs_save = True
+        elif items:
             if self.update_retries < 3:
                 self.update_retries += 1
                 QTimer.singleShot(180000, self.maybe_check_for_updates)
-            return
-        self.update_retries = 0
-        update_dialog = UpdateAvailableDialog(items, parent=self)
-        skipped_keys = update_dialog.execute()
-        if "app" in skipped_keys and result.app_release is not None:
-            Options.Update_Skipped_Version = result.app_release.tag_name
-            needs_save = True
-        if "tools" in skipped_keys and result.tools_info is not None:
-            Options.Update_Tools_Skipped_Version = result.tools_info.available
-            needs_save = True
         if needs_save:
             save_options()
 

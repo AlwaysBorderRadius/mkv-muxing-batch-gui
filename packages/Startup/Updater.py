@@ -1,6 +1,9 @@
 import json
 import logging
+import os
 import re
+import ssl
+import threading
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -8,6 +11,10 @@ from datetime import date, datetime, timezone
 from typing import Protocol
 from xml.etree import ElementTree
 
+try:
+    import certifi
+except ImportError:
+    certifi = None  # type: ignore[no-redef]
 from PySide6.QtCore import QObject, QThread, Signal
 
 UPDATE_OWNER = "AlwaysBorderRadius"
@@ -23,7 +30,42 @@ TOOLS_CHECK_INTERVAL_DAYS = 7
 
 _VERSION_PART_RE = re.compile(r"\d+")
 
+def _certifi_bundle() -> str:
+    if certifi is None:
+        return ""
+    try:
+        bundle_path = certifi.where()
+    except Exception:  # noqa: BLE001 - any certifi issue means fallback below
+        return ""
+    if not os.path.isfile(bundle_path):
+        return ""
+    return bundle_path
+
+
+_CERTIFI_BUNDLE = _certifi_bundle()
+
 _log = logging.getLogger(__name__)
+_ssl_context: ssl.SSLContext | None = None
+_ssl_context_lock = threading.Lock()
+
+
+def get_ssl_context() -> ssl.SSLContext:
+    """Shared context, certifi bundle when available, system store fallback.
+
+    The default OpenSSL store on some machines cannot build a path for
+    hosts using the new ISRG hierarchy (e.g. mkvtoolnix.download), while
+    browsers succeed. Pinning certifi keeps all update checks consistent.
+    Never disables verification: worst case is the system default context.
+    """
+    global _ssl_context
+    with _ssl_context_lock:
+        if _ssl_context is None:
+            if _CERTIFI_BUNDLE:
+                _ssl_context = ssl.create_default_context(cafile=_CERTIFI_BUNDLE)
+            else:
+                _log.warning("certifi bundle missing, using system TLS store")
+                _ssl_context = ssl.create_default_context()
+        return _ssl_context
 
 
 class UpdaterError(Exception):
@@ -89,7 +131,9 @@ def fetch_latest_release(
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urllib.request.urlopen(
+            request, timeout=timeout, context=get_ssl_context()
+        ) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         if e.code in (403, 429):
@@ -159,7 +203,9 @@ def fetch_tool_info(
         headers={"User-Agent": "mkv-muxing-batch-gui-updater"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urllib.request.urlopen(
+            request, timeout=timeout, context=get_ssl_context()
+        ) as response:
             payload = response.read().decode("utf-8")
     except urllib.error.HTTPError as e:
         raise UpdaterError(f"MKVToolNix check HTTP error: {e.code}")
