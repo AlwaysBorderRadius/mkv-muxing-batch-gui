@@ -76,6 +76,7 @@ def generate_tool_tip_for_audio_file(
     audio_track_name="Test",
     audio_set_default=False,
     audio_set_forced=False,
+    audio_set_original_language=False,
     show_full_path=False,
 ):
     if show_full_path:
@@ -95,6 +96,8 @@ def generate_tool_tip_for_audio_file(
             + str(audio_set_default)
             + "\nSet Forced: "
             + str(audio_set_forced)
+            + "\nOriginal Language: "
+            + str(audio_set_original_language)
             + "\nDouble click for more details"
         )
     else:
@@ -112,6 +115,8 @@ def generate_tool_tip_for_audio_file(
             + str(audio_set_default)
             + "\nSet Forced: "
             + str(audio_set_forced)
+            + "\nOriginal Language: "
+            + str(audio_set_original_language)
             + "\nDouble click for more details"
         )
 
@@ -166,7 +171,11 @@ def generate_tool_tip_for_subtitle_file(
 
 def get_file_name_with_mkv_extension(file_name):
     file_extension_start_index = file_name.rfind(".")
-    new_file_name_with_mkv_extension = file_name[:file_extension_start_index] + ".mkv"
+    new_file_name_with_mkv_extension = (
+        file_name[:file_extension_start_index]
+        + "."
+        + GlobalSetting.MUX_SETTING_OUTPUT_EXTENSION
+    )
     return new_file_name_with_mkv_extension
 
 
@@ -177,7 +186,9 @@ def change_file_extension_to_mkv_with_random_suffix(file_name):
         file_name[:file_extension_start_index]
         + "#"
         + GlobalSetting.RANDOM_OUTPUT_SUFFIX
-        + ".mkv "
+        + "."
+        + GlobalSetting.MUX_SETTING_OUTPUT_EXTENSION
+        + " "
     )
     return new_file_name_with_mkv_extension
 
@@ -588,6 +599,9 @@ class JobQueueTable(TableWidget):
                 new_job.audio_track_name.append(GlobalSetting.AUDIO_TRACK_NAME[i])
                 new_job.audio_set_default.append(GlobalSetting.AUDIO_SET_DEFAULT[i])
                 new_job.audio_set_forced.append(GlobalSetting.AUDIO_SET_FORCED[i])
+                new_job.audio_set_original_language.append(
+                    GlobalSetting.AUDIO_SET_ORIGINAL_LANGUAGE[i]
+                )
                 new_job.audio_set_at_top.append(GlobalSetting.AUDIO_SET_ORDER[i])
                 audios_count += 1
         if audios_count == 1:
@@ -604,6 +618,9 @@ class JobQueueTable(TableWidget):
                         audio_track_name=new_job.audio_track_name[0],
                         audio_set_default=new_job.audio_set_default[0],
                         audio_set_forced=new_job.audio_set_forced[0],
+                        audio_set_original_language=new_job.audio_set_original_language[
+                            0
+                        ],
                         show_full_path=False,
                     )
                 ),
@@ -798,6 +815,7 @@ class JobQueueTable(TableWidget):
                 audios_default_value_track_name = []
                 audios_default_value_set_default = []
                 audios_default_value_set_forced = []
+                audios_default_value_set_original_language = []
                 for i in GlobalSetting.AUDIO_FILES_LIST.keys():
                     if len(GlobalSetting.AUDIO_FILES_LIST[i]) > row_index:
                         audios_default_value_delay_list.append(
@@ -815,6 +833,9 @@ class JobQueueTable(TableWidget):
                         audios_default_value_set_forced.append(
                             GlobalSetting.AUDIO_SET_FORCED[i]
                         )
+                        audios_default_value_set_original_language.append(
+                            GlobalSetting.AUDIO_SET_ORIGINAL_LANGUAGE[i]
+                        )
                 audio_info_dialog = AudioInfoDialog(
                     audios_name=self.data[row_index].audio_name.copy(),
                     audios_delay=self.data[row_index].audio_delay.copy(),
@@ -822,11 +843,15 @@ class JobQueueTable(TableWidget):
                     audios_track_name=self.data[row_index].audio_track_name.copy(),
                     audios_set_default=self.data[row_index].audio_set_default.copy(),
                     audios_set_forced=self.data[row_index].audio_set_forced.copy(),
+                    audios_set_original_language=self.data[
+                        row_index
+                    ].audio_set_original_language.copy(),
                     audios_default_value_delay=audios_default_value_delay_list,
                     audios_default_value_language=audios_default_value_language,
                     audios_default_value_track_name=audios_default_value_track_name,
                     audios_default_value_set_default=audios_default_value_set_default,
                     audios_default_value_set_forced=audios_default_value_set_forced,
+                    audios_default_value_set_original_language=audios_default_value_set_original_language,
                     audio_set_default_disabled=GlobalSetting.AUDIO_SET_DEFAULT_DISABLED,
                     audio_set_forced_disabled=GlobalSetting.AUDIO_SET_FORCED_DISABLED,
                     disable_edit=GlobalSetting.MUXING_ON,
@@ -849,6 +874,9 @@ class JobQueueTable(TableWidget):
                     self.data[row_index].audio_set_forced = (
                         audio_info_dialog.current_audio_set_forced
                     )
+                    self.data[row_index].audio_set_original_language = (
+                        audio_info_dialog.current_audio_set_original_language
+                    )
                     current_cell_widget = self.cellWidget(
                         row_index, self.column_ids["Audio"]
                     )
@@ -868,6 +896,9 @@ class JobQueueTable(TableWidget):
                                     0
                                 ],
                                 audio_set_forced=self.data[row_index].audio_set_forced[0],
+                                audio_set_original_language=self.data[
+                                    row_index
+                                ].audio_set_original_language[0],
                                 show_full_path=False,
                             )
                         )

@@ -29,7 +29,11 @@ from packages.Tabs.MuxSetting.Widgets.StartMuxingProcessWorker import (
 
 def change_file_extension_to_mkv(file_name):
     file_extension_start_index = file_name.rfind(".")
-    new_file_name_with_mkv_extension = file_name[:file_extension_start_index] + ".mkv"
+    new_file_name_with_mkv_extension = (
+        file_name[:file_extension_start_index]
+        + "."
+        + GlobalSetting.MUX_SETTING_OUTPUT_EXTENSION
+    )
     return new_file_name_with_mkv_extension
 
 

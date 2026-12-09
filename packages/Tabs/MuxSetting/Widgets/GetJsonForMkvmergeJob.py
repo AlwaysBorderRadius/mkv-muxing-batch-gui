@@ -549,6 +549,12 @@ class GetJsonForMkvmergeJob:
                     else:
                         audio_command_list.append(add_json_line("--forced-track"))
                         audio_command_list.append(add_json_line("0:no"))
+                    # add audio original language flag
+                    audio_command_list.append(add_json_line("--original-flag"))
+                    if self.job.audio_set_original_language[i]:
+                        audio_command_list.append(add_json_line("0:yes"))
+                    else:
+                        audio_command_list.append(add_json_line("0:no"))
                     # add audio delay
                     audio_delay_in_millisecond = int(
                         1000 * float(self.job.audio_delay[i])
