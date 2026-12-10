@@ -14,7 +14,11 @@ from packages.Widgets.TableWidget import TableWidget
 
 
 def format_audio_channels(channels: str) -> str:
-    """Format a raw audio channel count (from mkvmerge -J) for display."""
+    """Format a raw audio channel count (from mkvmerge -J) for display.
+
+    Conventional layouts: 6 channels is usually 5.1, 8 is usually 7.1.
+    Unusual counts fall through as-is.
+    """
     friendly_names = {
         "1": "1.0",
         "2": "2.0",
@@ -96,7 +100,7 @@ class TrackInfoTable(TableWidget):
             self.column_ids.Channels, QHeaderView.ResizeMode.Stretch
         )
 
-    def set_row_value_video_name(self, row_id: int, video_name: Path):
+    def set_row_value_video_name(self, row_id: int, video_name: str | Path):
         item = QTableWidgetItem(str(video_name))
         item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
         self.setItem(row_id, self.column_ids.Video_Name, item)
@@ -144,7 +148,7 @@ class TrackInfoTable(TableWidget):
             self.setCellWidget(
                 row_id,
                 self.column_ids.Is_Forced,
-                RedCrossCell(tool_tip="The track is not default"),
+                RedCrossCell(tool_tip="The track is not forced"),
             )
 
     def set_row_value_track_name(self, new_row_id, track_name):
@@ -244,7 +248,7 @@ class TrackInfoTable(TableWidget):
         self.check_if_video_name_need_resize_column_to_fit_content()
         self.check_if_track_name_need_resize_column_to_fit_content()
 
-    def update_video_name(self, new_video_names_list: list[Path]):
+    def update_video_name(self, new_video_names_list: list[str | Path]):
         self.video_names = new_video_names_list.copy()
         self.setup_video_names()
 

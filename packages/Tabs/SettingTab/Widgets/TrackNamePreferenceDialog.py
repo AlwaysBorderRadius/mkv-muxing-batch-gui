@@ -16,10 +16,10 @@ from packages.Widgets.MyDialog import MyDialog
 class TrackNamePreferenceDialog(MyDialog):
     def __init__(
         self,
-        old_favorite,
+        old_favorite: list[str],
         parent=None,
-        title="Subtitle Track Names Preference",
-        label="Favorite Subtitle Track Names:",
+        title: str = "Subtitle Track Names Preference",
+        label: str = "Favorite Subtitle Track Names:",
     ):
         super().__init__(parent)
         self.old_favorite = old_favorite

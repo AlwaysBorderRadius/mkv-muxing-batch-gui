@@ -7,6 +7,7 @@ from pathlib import Path
 from packages.Startup import GlobalFiles
 from packages.Startup.PreDefined import (
     effective_track_language,
+    language_codes_match,
     language_display_to_code,
 )
 from packages.Tabs.GlobalSetting import GlobalSetting
@@ -59,7 +60,7 @@ def get_attribute(data, attribute, default_value):
     return data.get(attribute) or default_value
 
 
-def resolve_old_track_language_code(bulk_track) -> str:
+def resolve_old_track_language_code(bulk_track: SingleTrackData) -> str:
     """Return the language code to write for an old track.
 
     Prefers the preserved raw/BCP 47 code so variants like es-419/es-ES
@@ -73,7 +74,17 @@ def resolve_old_track_language_code(bulk_track) -> str:
     )
 
 
-def is_old_track_language_changed(bulk_track, original_track) -> bool:
+def track_language_matches(track: SingleTrackData, chosen_code: str) -> bool:
+    """Check a file track against a chosen language code on either the legacy
+    or the IETF element, so BCP 47 variants (en vs eng, es-419 vs spa) match."""
+    return language_codes_match(track.language, chosen_code) or language_codes_match(
+        track.language_code, chosen_code
+    )
+
+
+def is_old_track_language_changed(
+    bulk_track: SingleTrackData, original_track: SingleTrackData | None
+) -> bool:
     if bulk_track.language == "[Old]":
         return False
     if original_track is None:
@@ -85,7 +96,9 @@ def is_old_track_language_changed(bulk_track, original_track) -> bool:
     ).lower()
 
 
-def is_old_track_name_changed(bulk_track, original_track) -> bool:
+def is_old_track_name_changed(
+    bulk_track: SingleTrackData, original_track: SingleTrackData | None
+) -> bool:
     if bulk_track.track_name == "[Old]":
         return False
     if original_track is None:
@@ -93,7 +106,7 @@ def is_old_track_name_changed(bulk_track, original_track) -> bool:
     return bulk_track.track_name != original_track.track_name
 
 
-def is_old_track_flag_changed(new_value, original_value) -> bool:
+def is_old_track_flag_changed(new_value: bool | int, original_value: bool | int) -> bool:
     return new_value != original_value
 
 
@@ -169,6 +182,11 @@ class GetJsonForMkvpropeditJob:
                 )
             )
             new_track_info.language = str(
+                get_attribute(
+                    data=track["properties"], attribute="language", default_value="eng"
+                )
+            )
+            new_track_info.language_code = str(
                 effective_track_language(track["properties"])
             )
             new_track_info.track_name = str(
@@ -592,7 +610,7 @@ class GetJsonForMkvpropeditJob:
                             track_value, fallback_raw=track_value
                         )
                         for subtitle in self.subtitles_track_json_info:
-                            if subtitle.language == subtitle_track_language:
+                            if track_language_matches(subtitle, subtitle_track_language):
                                 subtitle_track_id = subtitle.id
                                 break
                         if subtitle_track_id != "":
@@ -758,7 +776,7 @@ class GetJsonForMkvpropeditJob:
                             track_value, fallback_raw=track_value
                         )
                         for subtitle in self.subtitles_track_json_info:
-                            if subtitle.language == subtitle_track_language:
+                            if track_language_matches(subtitle, subtitle_track_language):
                                 subtitle_track_id = subtitle.id
                                 break
                         if subtitle_track_id != "":
@@ -927,7 +945,7 @@ class GetJsonForMkvpropeditJob:
                             track_value, fallback_raw=track_value
                         )
                         for audio in self.audios_track_json_info:
-                            if audio.language == audio_track_language:
+                            if track_language_matches(audio, audio_track_language):
                                 audio_track_id = audio.id
                                 break
                         if audio_track_id != "":
@@ -1087,7 +1105,7 @@ class GetJsonForMkvpropeditJob:
                             track_value, fallback_raw=track_value
                         )
                         for audio in self.audios_track_json_info:
-                            if audio.language == audio_track_language:
+                            if track_language_matches(audio, audio_track_language):
                                 audio_track_id = audio.id
                                 break
                         if audio_track_id != "":

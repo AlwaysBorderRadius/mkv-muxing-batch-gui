@@ -1,4 +1,3 @@
-import typing
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFontMetrics, QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import QAbstractItemView, QTableWidgetItem, QHeaderView, QComboBox
@@ -24,8 +23,12 @@ class OldTracksTable(TableWidget):
     selected_track_changed = Signal(int)
 
     def __init__(
-        self, original_setting, current_setting, tracks_info, all_languages,
-        all_track_names,
+        self,
+        original_setting: dict[str, SingleOldTrackData],
+        current_setting: dict[str, SingleOldTrackData],
+        tracks_info: list[list[SingleOldTrackData]],
+        all_languages: list[str],
+        all_track_names: list[str],
     ):
         super().__init__()
         self.text_color = {
@@ -33,8 +36,8 @@ class OldTracksTable(TableWidget):
             "dark": {"activate": "#FFFFFF", "disable": "#878787"},
         }
         self.column_ids = ModifyOldTracksTableColumnsID()
-        self.original_setting: typing.Dict[str, SingleOldTrackData] = original_setting
-        self.current_setting: typing.Dict[str, SingleOldTrackData] = current_setting
+        self.original_setting: dict[str, SingleOldTrackData] = original_setting
+        self.current_setting: dict[str, SingleOldTrackData] = current_setting
         self.all_languages = all_languages
         self.all_track_names = list(all_track_names)
         self.tracks_info = tracks_info

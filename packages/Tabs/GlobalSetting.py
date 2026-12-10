@@ -12,8 +12,8 @@ from PySide6.QtWidgets import QWidget
 
 from packages.Startup import GlobalFiles
 from packages.Startup.PreDefined import (
+    display_or_raw,
     effective_track_language,
-    language_code_to_display,
     language_display_to_code,
 )
 from packages.Widgets.PathData import PathData
@@ -116,10 +116,7 @@ def refresh_tracks(track_type):
             if track["type"] == track_type:
                 audios_track_ids.append(str(track["id"]))
                 raw_code = str(effective_track_language(track["properties"]))
-                display = language_code_to_display(raw_code)
-                if display == "Undetermined":
-                    display = raw_code
-                audios_track_languages.append(display)
+                audios_track_languages.append(display_or_raw(raw_code))
                 name = str(
                     get_attribute(
                         data=track["properties"],
@@ -193,12 +190,14 @@ def refresh_old_tracks_info_as_bulk(tracks_info: list[list[SingleOldTrackData]])
                 temp_old_track_data.is_default
                 != other_track.is_default
             ):
-                temp_old_track_data.is_default = False
+                # None -> partially checked: mixed across videos, keep visible
+                temp_old_track_data.is_default = None
             if (
                 temp_old_track_data.is_forced
                 != other_track.is_forced
             ):
-                temp_old_track_data.is_forced = False
+                # None -> partially checked: mixed across videos, keep visible
+                temp_old_track_data.is_forced = None
         tracks_bulk_data[track_id] = temp_old_track_data
         tracks_bulk_data[track_id].is_enabled = convert_boolean_to_checked_value(
             tracks_bulk_data[track_id].is_enabled
@@ -230,9 +229,7 @@ def refresh_old_tracks_info(track_type):
             if track["type"] == track_type:
                 new_track.id = str(track["id"])
                 raw_code = str(effective_track_language(track["properties"]))
-                display = language_code_to_display(raw_code)
-                if display == "Undetermined":
-                    display = raw_code
+                display = display_or_raw(raw_code)
                 new_track.language = display
                 new_track.language_code = language_display_to_code(
                     display, fallback_raw=raw_code

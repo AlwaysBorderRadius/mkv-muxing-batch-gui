@@ -143,7 +143,8 @@ class SettingDialog(MyDialog):
         self.video_track_names_manage_button.setIcon(SettingIcon)
         self.video_track_names_manage_button.setText("Manage...")
         self.video_track_names_manage_button.setToolTip(
-            "Manage the video track names shown in the Modify Old Tracks Track Name dropdown"
+            "Manage the video track names shown in the Modify Old Tracks "
+            "Track Name dropdown"
         )
         self.update_track_names_preview()
         self.preset_tab_setting_layout = QHBoxLayout()

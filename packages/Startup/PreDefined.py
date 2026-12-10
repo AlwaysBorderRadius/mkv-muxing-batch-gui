@@ -1,5 +1,6 @@
 # ALL CONSTANTS HERE
 import json
+from typing import Any
 
 from packages.Startup.GlobalFiles import LanguagesFilePath
 
@@ -31,12 +32,71 @@ ISO_639_2_SYMBOLS = {v: k for k, v in ISO_639_2_LANGUAGES.items()}
 
 # Aliases for language codes reported by mkvmerge in `language` / `language_ietf`
 # (mkvmerge >= 40 defaults to IETF BCP 47 like es-ES/es-419 while keeping
-# backward compatibility with ISO 639-2 like spa). Keys and values are codes
-# as stored in the JSON above; lookup is case-insensitive.
+# backward compatibility with ISO 639-2/B like spa/fre/ger). Keys are alias
+# codes, values are codes as stored in the JSON above; lookup is
+# case-insensitive. Targets must exist in the JSON (missing ones are skipped).
 LANGUAGE_CODE_ALIASES = {
     "es": "spa",  # generic Spanish (ISO 639-1) -> Spanish
     "spa-es": "es-ES",  # extended-subtag form -> canonical BCP 47
     "spa-419": "es-419",  # form written by previous versions -> canonical
+    "en": "eng",
+    "fr": "fre",
+    "de": "ger",
+    "it": "ita",
+    "pt": "por",
+    "nl": "dut",
+    "ru": "rus",
+    "ja": "jpn",
+    "zh": "chi",
+    "ar": "ara",
+    "hi": "hin",
+    "ko": "kor",
+    "tr": "tur",
+    "pl": "pol",
+    "cs": "cze",
+    "sk": "slo",
+    "hu": "hun",
+    "el": "gre",
+    "he": "heb",
+    "th": "tha",
+    "vi": "vie",
+    "sv": "swe",
+    "da": "dan",
+    "no": "nor",
+    "fi": "fin",
+    "ro": "rum",
+    "uk": "ukr",
+    "ca": "cat",
+    "eu": "baq",
+    "gl": "glg",
+    "hr": "hrv",
+    "sr": "srp",
+    "sl": "slv",
+    "bg": "bul",
+    "sq": "alb",
+    "fa": "per",
+    "ur": "urd",
+    "bn": "ben",
+    "ta": "tam",
+    "te": "tel",
+    "id": "ind",
+    "ms": "may",
+    "tl": "tgl",
+    "sw": "swa",
+    "am": "amh",
+    "ha": "hau",
+    "yo": "yor",
+    "ig": "ibo",
+    "zu": "zul",
+    "af": "afr",
+    "et": "est",
+    "lv": "lav",
+    "lt": "lit",
+    "mt": "mlt",
+    "ga": "gle",
+    "cy": "wel",
+    "br": "bre",
+    "yi": "yid",
 }
 
 
@@ -65,6 +125,27 @@ def language_code_to_display(code: str) -> str:
     return LANGUAGE_CODE_LOOKUP.get(str(code).lower(), "Undetermined")
 
 
+def display_or_raw(code: str) -> str:
+    """Return the display name for a raw code, or the raw code itself when
+    unknown. The known "Undetermined"/und code keeps its display name."""
+    display = language_code_to_display(code)
+    if display == "Undetermined" and str(code or "").lower() != "und":
+        return str(code)
+    return display
+
+
+def canonical_language_code(code: str) -> str:
+    """Return the canonical (lowercased, alias-resolved) form of a code so
+    equivalent codes (es/spa, es-ES/spa-ES, en/eng) compare equal."""
+    lowered = str(code or "").lower()
+    return str(LANGUAGE_CODE_ALIASES.get(lowered, lowered)).lower()
+
+
+def language_codes_match(first: str, second: str) -> bool:
+    """Check two language codes for equality after canonicalization."""
+    return canonical_language_code(first) == canonical_language_code(second)
+
+
 def language_display_to_code(display: str, fallback_raw: str = "") -> str:
     """Map a display name back to its language code.
 
@@ -78,7 +159,7 @@ def language_display_to_code(display: str, fallback_raw: str = "") -> str:
     return str(display)
 
 
-def effective_track_language(properties: dict) -> str:
+def effective_track_language(properties: dict[str, Any]) -> str:
     """Return the effective language code of a mkvmerge -J track.
 
     Prefers the IETF BCP 47 `language_ietf` element when present, falling
