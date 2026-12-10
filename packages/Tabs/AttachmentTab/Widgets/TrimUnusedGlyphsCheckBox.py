@@ -16,6 +16,7 @@ class TrimUnusedGlyphsCheckBox(HintCheckBox):
         self.hint_extra = (
             "<br>Requires '<b>Attach Only Fonts Used by Subtitles</b>' to be enabled"
         )
+        self.setText("Trim non-Latin Letters")
         self.trim_available = False
         # Starts gated until the attachment tab reports the queue/filter state.
         self.queue_enabled = False

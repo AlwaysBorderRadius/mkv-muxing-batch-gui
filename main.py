@@ -107,8 +107,20 @@ def setup_logger():
     sys.excepthook = logger_exception
 
 
+def cleanup_font_caches_at_startup() -> None:
+    try:
+        from packages.Tabs.AttachmentTab.FontAnalysis import (
+            cleanup_old_font_caches,
+        )
+
+        cleanup_old_font_caches()
+    except Exception as error:
+        logging.warning("Font cache startup cleanup failed: %s", error)
+
+
 if __name__ == "__main__":
     setup_logger()
+    cleanup_font_caches_at_startup()
     create_application()
     setup_application_font()
     create_window()
