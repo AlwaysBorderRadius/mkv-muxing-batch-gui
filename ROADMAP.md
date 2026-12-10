@@ -55,8 +55,8 @@ Orígenes: `TODO.txt` (absorbido y eliminado: bug + pestaña de metadatos),
   de `/release`.
 - Empaquetado: `setup.py` (cx-Freeze) se mantiene; los zips finales van a
   `.dist/` (gitignored), `build/` queda como scratch local de cx-Freeze
-  (gitignored). `Prepare Exe.rar` es legado a eliminar cuando su contenido
-  único esté migrado.
+  (gitignored). `Prepare Exe.rar` era pyinstaller legado (2021, superado por
+  `setup.py` + `Resources/Icons/App.ico`) y se eliminó del repo.
 - Docs bilingües: `README.es.md` = fuente, `README.md` = espejo EN vía
   `/translate`. Flujo `/changelog-preview` (ES en `dev`) →
   README ES → `/translate` → compilado de prueba en `dev` →
