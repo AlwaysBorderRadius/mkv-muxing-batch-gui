@@ -393,6 +393,11 @@ class JobQueueTable(TableWidget):
         self.total_progress = 0
         self.number_of_jobs = 0
         self.number_of_done_jobs = 0
+        # Row index whose Status cell currently holds the loading spinner.
+        # Late progress for any other row (or after Ok/Error replaces it)
+        # must be dropped instead of painting on a deleted widget.
+        self.current_status_job_index = -1
+        self.job_status_widget = None
         self.need_column_width_set = True
         self.column_ids = {
             "Name": 0,
@@ -1192,6 +1197,8 @@ class JobQueueTable(TableWidget):
         self.total_progress = 0
         self.number_of_jobs = 0
         self.number_of_done_jobs = 0
+        self.current_status_job_index = -1
+        self.job_status_widget = None
         GlobalSetting.JOB_QUEUE_EMPTY = True
 
     def show_confirm_using_mkvpropedit(self):
@@ -1217,6 +1224,9 @@ class JobQueueTable(TableWidget):
     def update_progress(self, params: MuxingParams):
         job_index = params.index
         new_progress = params.progress
+        if job_index < 0 or job_index >= len(self.data):
+            logging.debug("Dropping progress for out-of-range job %s", job_index)
+            return
         if params.error:
             self.data[job_index].done = True
             self.data[job_index].error_occurred = True
@@ -1228,8 +1238,17 @@ class JobQueueTable(TableWidget):
         else:
             self.update_muxing_progress(job_index, new_progress, params)
 
-    def update_crc_progress(self, progress):
-        self.update_status_job_widget("CRC: " + str(progress))
+    def update_crc_progress(self, progress: int):
+        # CRC progress carries no job index; it always belongs to the job
+        # whose status cell is currently showing the spinner. Guard with
+        # the CRC-required flag so a queued late signal cannot paint
+        # "CRC: …" on the next job's spinner.
+        job_index: int = self.current_status_job_index
+        if job_index < 0 or job_index >= len(self.data):
+            return
+        if not self.data[job_index].is_crc_calculating_required:
+            return
+        self.update_status_job_widget(job_index, "CRC: " + str(progress))
 
     def get_output_file_name_absolute(self, job_index):
         if self.data[job_index].used_mkvpropedit:
@@ -1248,19 +1267,48 @@ class JobQueueTable(TableWidget):
         else:
             return Path(GlobalSetting.DESTINATION_FOLDER_PATH)
 
-    def update_muxing_progress(self, job_index, new_progress, params):
+    def update_muxing_progress(
+        self, job_index: int, new_progress: int, params: MuxingParams
+    ):
+        if job_index < 0 or job_index >= len(self.data):
+            logging.debug("Dropping progress for out-of-range job %s", job_index)
+            return
         self.total_progress -= self.data[job_index].progress
         self.data[job_index].progress = new_progress
-        self.update_status_job_widget(new_progress)
+        self.update_status_job_widget(job_index, new_progress)
         self.total_progress += self.data[job_index].progress
-        self.cellWidget(params.index, self.column_ids["Progress"]).setValue(new_progress)
-        self.update_total_progress_signal.emit(self.total_progress // self.number_of_jobs)
-
-    def update_status_job_widget(self, new_progress):
+        if self.number_of_jobs > 0:
+            self.update_total_progress_signal.emit(
+                self.total_progress // self.number_of_jobs
+            )
         try:
-            self.job_status_widget.update_progress(new_progress=new_progress)
+            progress_cell = self.cellWidget(
+                params.index, self.column_ids["Progress"]
+            )
+            if progress_cell is not None:
+                progress_cell.setValue(new_progress)
         except (AttributeError, RuntimeError) as error:
-            logging.warning("Could not update job status widget: %s", error)
+            logging.debug(
+                "Skipping late progress-bar update for job %s: %s",
+                job_index,
+                error,
+            )
+
+    def update_status_job_widget(self, job_index: int, new_progress: int | str):
+        # Late progress arriving after the row already shows Ok/Error (or
+        # after the queue moved to another job) must not touch the old
+        # spinner: its C++ object is already deleted.
+        if job_index != self.current_status_job_index:
+            return
+        try:
+            cell = self.cellWidget(job_index, self.column_ids["Status"])
+            if not isinstance(cell, StatusWidget):
+                return
+            cell.update_progress(new_progress=new_progress)
+        except (AttributeError, RuntimeError) as error:
+            logging.debug(
+                "Skipping late status update for job %s: %s", job_index, error
+            )
 
     def delete_source_file_if_overwritten_enabled(self, job_index):
         if (
@@ -1362,20 +1410,28 @@ class JobQueueTable(TableWidget):
         self.set_row_value_size_after_muxing(self.data[job_index], job_index)
 
     def set_job_status_ok(self, row_index):
+        if row_index == self.current_status_job_index:
+            self.current_status_job_index = -1
         try:
-            self.job_status_widget.stop_loading()
-        except (AttributeError, RuntimeError):
-            pass
+            status_cell = self.cellWidget(row_index, self.column_ids["Status"])
+            if isinstance(status_cell, StatusWidget):
+                status_cell.stop_loading()
+        except (AttributeError, RuntimeError) as error:
+            logging.debug("Could not stop status spinner: %s", error)
         status_cell = self.cellWidget(row_index, self.column_ids["Status"])
         if status_cell is not None:
             status_cell.deleteLater()
         self.setCellWidget(row_index, self.column_ids["Status"], OkCell(tool_tip="Done"))
 
     def set_job_status_bad(self, row_index):
+        if row_index == self.current_status_job_index:
+            self.current_status_job_index = -1
         try:
-            self.job_status_widget.stop_loading()
-        except (AttributeError, RuntimeError):
-            pass
+            status_cell = self.cellWidget(row_index, self.column_ids["Status"])
+            if isinstance(status_cell, StatusWidget):
+                status_cell.stop_loading()
+        except (AttributeError, RuntimeError) as error:
+            logging.debug("Could not stop status spinner: %s", error)
         status_cell = self.cellWidget(row_index, self.column_ids["Status"])
         if status_cell is not None:
             status_cell.deleteLater()
@@ -1387,6 +1443,7 @@ class JobQueueTable(TableWidget):
 
     # noinspection PyAttributeOutsideInit
     def new_job_started(self, row_index):
+        self.current_status_job_index = row_index
         self.job_status_widget = StatusWidget()
         self.setCellWidget(row_index, self.column_ids["Status"], self.job_status_widget)
         self.job_status_widget.start_loading()
