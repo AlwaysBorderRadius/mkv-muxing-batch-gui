@@ -18,9 +18,6 @@ Flujo /release (el agente principal lo ejecuta paso a paso, nada es automatico):
    del merge (un commit web salta la verificacion local).
    Si el ES del draft se pulio en la web, esa es la version buena. Hacer `git fetch origin`
    y anotar si `upstream-last-reviewed` avanzo (no bloquea, ver `docs/upstream-tracking.md`).
-   Nota: `README.md` aun apunta a `origin` (Khaoklong51) en badge/releases/clone;
-   en la primera release bilingue migrar `Descargas/Downloads` a `fork`
-   (AlwaysBorderRadius), como ya hace el `releaser`.
 3. Compilado de prueba en `dev` (gate pre-merge, obligatorio salvo docs-only):
    `python setup.py build_exe` con `FINAL_VERSION` ya fijada y probar el `.exe`
    en `build/exe.win-amd64-*/`: arranque smoke sin excepciones + mux manual de

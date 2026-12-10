@@ -32,9 +32,6 @@ filtrados del LOG: no los menciones.
 | Archivo | [FULL_NAME](https://github.com/AlwaysBorderRadius/mkv-muxing-batch-gui/releases/download/vFINAL_VERSION/FULL_NAME) |
 | Requiere | MKVToolNix (sistema/PATH o portable en `Resources/Tools/<sistema>/`; ver README) |
 
-> Nota: `README.md` aun apunta a `origin` (Khaoklong51) en badge/releases; el draft ya
-> apunta a `fork` (AlwaysBorderRadius). En la primera release bilingue migrar el README.
-
 ---
 
 ## What's new

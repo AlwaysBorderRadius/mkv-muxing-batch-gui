@@ -120,9 +120,8 @@ git push fork upstream-last-reviewed --force
 - Publish manual en la web. Beta privada = ficheros de `.dist/` a mano,
   sin tag/draft/merge.
 - `README.es.md` = fuente, `README.md` = espejo EN vía `/translate`.
-  Hasta ejecutar `/translate` por primera vez, no auditar el EN.
-  `README.md` actual aún apunta a `origin`; migrar a `fork` en la primera
-  release bilingüe.
+  Ambos apuntan ya a `fork` (badge, releases, clone, issues, licencia).
+  Si cambia el ES, regenerar el EN con `/translate`, no editarlo a mano.
 - Artefactos: `mkv-muxing-batch-gui-vFINAL_VERSION-win64.zip` (portable; incluye
   `Resources/Tools/<sistema>/` solo si existe en local, como ya hace
   `setup.py`). Salida en `.dist/vN/` (gitignored). `build/` sigue como

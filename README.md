@@ -1,5 +1,7 @@
 # MKV Muxing Batch GUI
 
+🇬🇧 English | [🇪🇸 Español](README.es.md)
+
 A robust application for muxing(merging) videos with subtitles, audios, chapters, attachments alongside many customization options.
 
 ## What's different in this fork?
@@ -7,14 +9,15 @@ A robust application for muxing(merging) videos with subtitles, audios, chapters
 - Sync subtitle start times: fix subtitle batches that don't start at the correct time by auto-calculating the delay based on a correctly timed subtitle batch.
 - Save frequently used subtitle track names in an editable dropdown.
 - Added Latin American Spanish as a subtitle language.
+- Update notifier (notify-only, never downloads): app against the fork's `releases/latest` plus MKVToolNix against its official `latest-release.xml`. `Check for updates` button in About and settings in Settings (enabled, auto/manual, skipped version).
 - Removed unused and obsolete files and dependencies, and reorganized portable installation folder.
 - Windows only, portable only.
 
 > [!WARNING]
-> Issue reports and feature feedback are welcome, but my priority is to add or improve features that I use or need.  
+> Issue reports and feature feedback are welcome, but my priority is to add or improve features that I use or need.
 > Also, heavily vibe-coded, but heavily tested.
 
-[![Github All Releases](https://img.shields.io/github/downloads/Khaoklong51/mkv-muxing-batch-gui/total.svg?color=4DC71F&label=Downloads&logo=github")](https://github.com/Khaoklong51/mkv-muxing-batch-gui/releases/latest)
+[![Github All Releases](https://img.shields.io/github/downloads/AlwaysBorderRadius/mkv-muxing-batch-gui/total.svg?color=4DC71F&label=Downloads&logo=github)](https://github.com/AlwaysBorderRadius/mkv-muxing-batch-gui/releases/latest)
 
 - [MKV Muxing Batch GUI](#mkv-muxing-batch-gui)
   - [✨App Preview](#app-preview)
@@ -26,12 +29,14 @@ A robust application for muxing(merging) videos with subtitles, audios, chapters
     - [Attachment Options](#attachment-options)
     - [Source Files Options](#source-files-options)
     - [Muxing Options](#muxing-options)
+  - [🔔Updates](#updates)
   - [📝Notes](#notes)
   - [📁Supported Extensions](#supported-extensions)
   - [⬇Downloads](#downloads)
     - [For Linux Users](#for-linux-users)
     - [Using Python Code Version](#using-python-code-version)
     - [Updating The MKVmerge version](#updating-the-mkvmerge-version)
+  - [🗺Roadmap](#roadmap)
   - [🙏Attribution](#attribution)
   - [🦟Report a Bug](#report-a-bug)
   - [🏷License](#license)
@@ -102,6 +107,12 @@ _A preview of the application in action:_
 - Set your default directories, languages, and file extensions to be remembered for future runs
 - Optimize your muxing by modifying the source file when feasible. A prompt will appear when this option is available
 
+## 🔔Updates
+
+- The app checks at startup (delayed, non-blocking) for a new fork release, plus MKVToolNix against its official `latest-release.xml` (the tool in use, system or portable). Notify-only, it never downloads anything.
+- When something is new, a combined dialog (app + tools) shows up with `View` and independent skip per component.
+- Manual check in About (`Check for updates`) and settings in Settings (notifier enabled, auto/manual, skipped version with Clear). Offline or on failure, it warns and keeps working.
+
 ## 📝Notes
 
 > [!NOTE]
@@ -124,8 +135,7 @@ _A preview of the application in action:_
 
 ## ⬇Downloads
 
-The MKV Muxing Batch GUI is compatible with Windows 10/11 64-bit and most Linux distributions.
-You can download it from the project's [releases&nbsp;page](https://github.com/Khaoklong51/mkv-muxing-batch-gui/releases/).
+The app is a portable Windows 10/11 64-bit build (this fork). You can download it from the project's [releases page](https://github.com/AlwaysBorderRadius/mkv-muxing-batch-gui/releases/).
 
 ### For Linux Users
 
@@ -140,14 +150,13 @@ sudo apt install libxcb-cursor0
 
 ### Using Python Code Version
 
-1. Clone the repository :`git clone https://github.com/Khaoklong51/mkv-muxing-batch-gui.git`.
-2. The main branch use ``PySide6`` library on version `6.10.0` which is tested on `python 3.13.3` working good and only supporting x64 systems.
-3. After selecting the branch just make sure to use the mentioned python version as it's guaranteed to work perfect.
-4. Just run `pip install -r requirements.txt`.
-5. Then run `python main.py` and you are all good :D.
-6. You may use `python3/pip3` instead of `python/pip` depending on your system.
-7. For linux users if you want to use another python version from the one that is already on your system it's recommended to use `uv`,if you didn't hear about it, you may read [this](https://github.com/astral-sh/uv).
-8. Also, for linux users: as this app depends on mkvtoolnix it's very recommended to install it on your system before run the app from your distro repository.
+1. Clone the repository: `git clone https://github.com/AlwaysBorderRadius/mkv-muxing-batch-gui.git`.
+2. Requires `python >= 3.10` and `PySide6 >= 6.9.2` (see `pyproject.toml`), x64 systems only.
+3. Create and activate a `.venv` with your Python, then run `pip install -r requirements.txt`.
+4. Start without compiling with a double-click on `Run-GUI.bat` (uses `.venv\Scripts\python.exe` when present) or with `.venv\Scripts\python main.py`.
+5. You may use `python3/pip3` instead of `python/pip` depending on your system.
+6. For linux users if you want to use another python version from the one that is already on your system it's recommended to use `uv`, if you didn't hear about it, you may read [this](https://github.com/astral-sh/uv).
+7. Also, for linux users: as this app depends on mkvtoolnix it's very recommended to install it on your system before run the app from your distro repository.
 
 ### Updating The MKVmerge version
 
@@ -161,7 +170,12 @@ You can manually update the mkvmerge version for portable version, but do this o
 # Go to Resources\\Tools\\ [your operating system], and replace mkvmerge.exe and mkvpropedit.exe with the newer version you have
 ```
 
-> For linux users it's recommended to install mkvtoolnix from your distro repository and the app will automatically detect it.
+> For linux users it's recommended to install mkvtoolnix from your distro repository and the app will automatically detect it. The tools notifier tells you the running version and the latest one.
+
+## 🗺Roadmap
+
+Future ideas (no guarantees): [ROADMAP.md](ROADMAP.md).
+Have an idea to keep improving it? Tell me in an issue.
 
 ## 🙏Attribution
 
@@ -170,8 +184,8 @@ You can manually update the mkvmerge version for portable version, but do this o
 
 ## 🦟Report a Bug
 
-Any software bugs can be reported on the project's [issues page](https://github.com/Khaoklong51/mkv-muxing-batch-gui/blob/main/LICENSE). Suggestions for future updates are also welcome.
+Any software bugs can be reported on the project's [issues page](https://github.com/AlwaysBorderRadius/mkv-muxing-batch-gui/issues). Suggestions for future updates are also welcome.
 
 ## 🏷License
 
-[![GitHub](https://img.shields.io/github/license/Khaoklong51/mkv-muxing-batch-gui?style=for-the-badge)](https://github.com/Khaoklong51/mkv-muxing-batch-gui/blob/main/LICENSE)
+[![GitHub](https://img.shields.io/github/license/AlwaysBorderRadius/mkv-muxing-batch-gui?style=for-the-badge)](https://github.com/AlwaysBorderRadius/mkv-muxing-batch-gui/blob/main/LICENSE)
