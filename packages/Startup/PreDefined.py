@@ -128,6 +128,8 @@ def language_code_to_display(code: str) -> str:
 def display_or_raw(code: str) -> str:
     """Return the display name for a raw code, or the raw code itself when
     unknown. The known "Undetermined"/und code keeps its display name."""
+    if code is None or str(code) == "":
+        return "Undetermined"
     display = language_code_to_display(code)
     if display == "Undetermined" and str(code or "").lower() != "und":
         return str(code)
