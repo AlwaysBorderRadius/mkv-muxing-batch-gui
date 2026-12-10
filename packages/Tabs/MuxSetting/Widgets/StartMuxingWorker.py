@@ -138,7 +138,21 @@ class StartMuxingWorker(QObject):
             job.error_occurred
             and job.muxing_message.find("There is not enough space") != -1
         ):
-            GetJsonForMkvmergeJob(job)
+            merge_job = GetJsonForMkvmergeJob(job)
+            if merge_job.is_effectively_empty():
+                job.done = True
+                job.error_occurred = True
+                job.muxing_message = (
+                    "Nothing to mux for this job: no new tracks to add and "
+                    "no changes to the existing ones. Check that the video, "
+                    "subtitle, audio or attachment rows still match after "
+                    "removing/re-adding files."
+                )
+                self.job_failed_signal.emit(self.current_job)
+                if GlobalSetting.MUX_SETTING_ABORT_ON_ERRORS:
+                    self.pause = True
+                self.next_job()
+                return
             if GlobalSetting.VIDEO_SOURCE_MKV_ONLY and job.has_video:
                 GetJsonForMkvpropeditJob(job)
             else:

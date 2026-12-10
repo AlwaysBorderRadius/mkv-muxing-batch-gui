@@ -1,4 +1,4 @@
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QVBoxLayout, QHBoxLayout
 
 from packages.Tabs.GlobalSetting import GlobalSetting
@@ -52,14 +52,8 @@ class SubtitleTabManager(GlobalSetting):
         self.subtitle_tab_delete_button.remove_tab_signal.connect(self.delete_current_tab)
         self.tab_clicked_signal.connect(self.tab_clicked)
         for subtitle_tab in self.subtitle_tabs:
-            try:
-                subtitle_tab.reference_selected_signal.disconnect(
-                    self.sync_reference_checkboxes
-                )
-            except (RuntimeError, TypeError):
-                pass
             subtitle_tab.reference_selected_signal.connect(
-                self.sync_reference_checkboxes
+                self.sync_reference_checkboxes, Qt.ConnectionType.UniqueConnection
             )
 
     def sync_reference_checkboxes(self, reference_tab_index):
@@ -104,14 +98,8 @@ class SubtitleTabManager(GlobalSetting):
         )
         self.subtitle_tab_delete_button.show()
         self.current_subtitle_tab.tab_clicked_signal.emit()
-        try:
-            self.current_subtitle_tab.reference_selected_signal.disconnect(
-                self.sync_reference_checkboxes
-            )
-        except (RuntimeError, TypeError):
-            pass
         self.current_subtitle_tab.reference_selected_signal.connect(
-            self.sync_reference_checkboxes
+            self.sync_reference_checkboxes, Qt.ConnectionType.UniqueConnection
         )
 
     def delete_current_tab(self):

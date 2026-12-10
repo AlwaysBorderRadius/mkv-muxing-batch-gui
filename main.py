@@ -75,6 +75,8 @@ def logger_exception(exception_type, exception_value, exception_trace_back):
 
 
 def setup_logger():
+    # force=True: GlobalFiles already called basicConfig at import time;
+    # without it our handlers would never attach and app_log.txt stays empty.
     logging.basicConfig(
         format="(%(asctime)s): %(name)s [%(levelname)s]: %(message)s",
         datefmt="%m/%d/%Y %I:%M:%S %p",
@@ -85,6 +87,7 @@ def setup_logger():
             ),
             logging.StreamHandler(),
         ],
+        force=True,
     )
     sys.excepthook = logger_exception
 

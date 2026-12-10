@@ -943,12 +943,23 @@ class MuxSettingTab(QWidget):
     def check_if_want_to_keep_log_file(self):
         if GlobalSetting.MUX_SETTING_KEEP_LOG_FILE:
             if not GlobalSetting.OVERWRITE_SOURCE_FILES:
+                destination = GlobalSetting.DESTINATION_FOLDER_PATH
+                if not destination or not os.path.isdir(destination):
+                    error_dialog = ErrorMuxingDialog(
+                        window_title="Log File Not Saved",
+                        info_message="Can't save log file: the destination folder does "
+                        "not exist or is not set.\nThe muxing log is still available at:\n"
+                        + str(GlobalFiles.MuxingLogFilePath),
+                        parent=self,
+                    )
+                    error_dialog.execute()
+                    return
                 try:
                     copy2(
                         GlobalFiles.MuxingLogFilePath,
-                        GlobalSetting.DESTINATION_FOLDER_PATH,
+                        destination,
                     )
-                except Exception as e:
+                except OSError as e:
                     write_to_log_file(e)
                     error_dialog = ErrorMuxingDialog(
                         window_title="Permission Denied",

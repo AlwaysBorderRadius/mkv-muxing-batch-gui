@@ -1303,6 +1303,36 @@ class GetJsonForMkvmergeJob:
         input_video_commands_list.append(add_json_line(")"))
         self.input_video_command = "".join(input_video_commands_list)
 
+    def is_effectively_empty(self) -> bool:
+        """True when the job would make mkvmerge say 'Nothing to do'.
+
+        That happens when no new tracks are added and nothing about the
+        old ones is changed (no keep/reorder/discard/default/forced,
+        no chapters, no attachments, no track order, no default
+        duration): only ui-language + output + bare input remain.
+        Launching it wastes a run and reports a confusing success, so
+        the caller must refuse it with a clear message instead."""
+        has_new_content = bool(
+            self.new_audio_append_command
+            or self.new_subtitle_append_command
+            or self.attachments_attach_command
+            or self.chapter_attach_command
+        )
+        has_old_changes = bool(
+            self.old_video_append_command
+            or self.old_audio_append_command
+            or self.old_subtitle_append_command
+            or self.discard_old_attachments_command
+            or self.change_default_forced_subtitle_track_setting_source_video_command
+            or self.change_default_forced_audio_track_setting_source_video_command
+            or self.specify_video_track_source_video_command
+            or self.specify_subtitle_track_source_video_command
+            or self.specify_audio_track_source_video_command
+            or self.video_default_duration_fps_command
+            or self.track_order_command
+        )
+        return not has_new_content and not has_old_changes
+
     def setup_final_command(self):
         self.final_command = "["
         self.final_command += "\n"
