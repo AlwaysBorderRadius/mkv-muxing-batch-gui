@@ -74,16 +74,24 @@ circunstancias indicadas.
    `timeout=240`). Hacerlo asíncrono exigiría reescribir
    `add_to_queue_button_clicked` y el estado de botones. Patrón
    estándar de `QProgressDialog`; aceptado.
+   Reabrir solo si: hay quejas reales de congelamiento en warmup.
 2. **Retorno triple muerto en `_get_font_data`**: siempre retorna
    `(data, hash, None)` y los llamantes re-leen con `read_bytes()` en
    hit. Preexistente, funciona. Refactor cuando se toque esa función.
+   Reabrir solo si: se toca `FontAnalysis` por otro motivo (limpieza
+   de paso, nunca un commit solo para esto).
 3. **Clave de caché solo `path`**: validación `(mtime, size)` posterior,
    sin `resolve()`. Funcional; `a/./b` vs `a/b` duplican entrada.
    Mejora menor para cuando se toque el LRU.
+   Reabrir solo si: se toca el LRU/warmup por otro motivo (limpieza
+   de paso, nunca un commit solo para esto).
 4. **Over-invalidación en `clear_path_caches`**: cualquier cambio de
    carpeta evicta también `_embedded_assets_cache` (re-extracción cara).
    Correcto por exceso; limpieza selectiva por pestaña solo si el
    profiling lo pide.
+   Reabrir solo si: cambias de carpeta a menudo con los mismos vídeos
+   y se nota la re-extracción.
 5. **Off-by-one del progreso del warmup**: `setValue(index)` nunca
    alcanza `total`. Cosmético del diálogo; `close()` al terminar lo
    oculta.
+   Reabrir solo si: se rediseña el diálogo de progreso.
