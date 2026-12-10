@@ -24,7 +24,7 @@ Lógica en `packages/`: `Startup/`, `Tabs/`, `Widgets/`.
 - `packages/Startup/Version.py:VERSION` (+ `RELEASE_SUFFIX`) — fuente única de versión (`setup.py` tira de aquí; `pyproject.toml:version` es espejo y debe coincidir; tags siempre `vN`).
 - `Resources/Tools/<sistema>/` — portable MKVToolNix local, nunca commiteado (ver `.gitignore`: `mkvmerge`, `mkvpropedit`, `mkvextract` y `lib/` ignorados en las tres plataformas). Orden: sistema/PATH → Program Files → portable local. Si falta una herramienta solo quedan los anteriores.
 - `docs/workflow.md` — workflow IA completo (plan → build → review, git lockstep, versión, upstream, releases draft-first, gate de compilado pre-merge).
-- `ROADMAP.md` (raíz) — cuaderno de ideas en español (nada garantizado); la sección `Inferida por la IA` son huecos inferidos, descartables sin romper nada.
+- `ROADMAP.md` (raíz) — cuaderno de ideas en español (cabecera + pendientes reales).
 - `docs/diagnostic-kit.md` — kit de diagnóstico (recetas por clase de fallo, no volcados de logs).
 - `docs/upstream-tracking.md` — tracking por rango contra `origin` (sin merge-base, sin PRs; `origin` solo lectura, `fork` trabajo).
 - `docs/backlog.md` — aparcado/descartado, no es plan de trabajo.

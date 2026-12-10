@@ -24,6 +24,13 @@ Decisión: esperar hasta que el banner moleste de verdad.
 
 ## Features
 
+### Inferidas por IA, descartadas por el dueño (sin rastro en roadmap)
+
+- Vista de ahorro antes/después en `FontsAnalysisDialog`: hecha
+  (muestra por episodio lo conservado vs total y trimado).
+- Revisión de subtítulos en lote + diff: descartada, basta el flujo actual
+  por fichero.
+
 ### Jobs sin vídeo (`has_video`, backport de `d857ea2` + `91c3309`)
 
 Hecho y publicado en v3.2.0: portado parcial en `e4433ac`
