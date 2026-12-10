@@ -6,15 +6,27 @@ repro mínima, qué se sabe vs qué está abierto, contención y estado
 final. Los tripwires retirados van abajo para que no se acumulen en
 el código.
 
-## 1. Incidente abierto: cambio `fast ↔ normal` exige reinicio
+## 1. Incidente cerrado: cambio `fast ↔ normal` exigía reinicio
 
 - **Origen:** `ROADMAP.md` (bug absorbido de `TODO.txt`, ya eliminado).
-  Único bug abierto con repro conocida.
+  Cerrado y verificado en `dev` (`9439fc3` → `4cd1bc9` → `804e404`);
+  la entrada sale de `ROADMAP.md` y la deuda residual queda en
+  `docs/backlog.md` (puntos 6-9).
 - Síntoma (reportado): muxear en modo fast o normal en una
-  sesión, y al cambiar de modo sin cerrar + relanzar falla.
-- Lo que aún NO se sabe: fallo exacto (¿botones, reutilización del
-  worker, estado de `MuxSetting`?), sin firma en log capturada, sin bisect.
-- Cómo re-armar el kit al abordarlo:
+  sesión, y al cambiar de modo sin cerrar + relanzar fallaba.
+- Causas encontradas: flag `USE_MKVPROPEDIT` pegado entre muxes (el
+  diálogo fast no aparecía y el subtítulo quedaba fuera); lo mismo
+  para `OVERWRITE_SOURCE_FILES` (un overwrite previo suprimía la
+  copia del keep-log); `DESTINATION_FOLDER_PATH` vacío en fast (ese
+  modo salta `check_destination_path`); progreso tardío pintando
+  sobre la celda de estado ya reemplazada (`QLabel already deleted`).
+- Fixes: reset de ambos flags al iniciar cada mux; fallback al texto
+  del lineEdit + log híbrido (solo-fast → carpeta source, resto →
+  destino); guard por fila (`current_status_job_index` +
+  `isinstance(cell, StatusWidget)`), lo tardío se ignora en silencio.
+- Verificación: casos B (fast→normal) y C (quitar/re-añadir +
+  subtítulo) con output, log en su sitio y terminal limpia.
+- Cómo re-armar el kit si regresa:
   - Arranque limpio → muxear 1 episodio en fast → cambiar a normal →
     capturar log completo (`main.py`, nivel DEBUG en `GlobalFiles.py`).
   - Buscar `mode`, `worker`, `mkvmerge` y excepciones en
