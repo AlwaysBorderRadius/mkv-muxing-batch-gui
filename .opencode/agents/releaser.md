@@ -16,7 +16,11 @@ Si el rango del LOG no sirve, dilo y pide otro en vez de inventar.
 
 Devuelve SOLO el cuerpo markdown del draft, con esta estructura exacta:
 
+<div align="center">
+
 [🇪🇸 Español](#novedades) | [🇬🇧 English](#whats-new)
+
+</div>
 
 ## Novedades
 Secciones por pestaña, en este orden (igual que el README): Video, Subtitle,
@@ -30,7 +34,6 @@ filtrados del LOG: no los menciones.
 | | Portable Windows 10/11 64-bit |
 |-|-|
 | Archivo | [FULL_NAME](https://github.com/AlwaysBorderRadius/mkv-muxing-batch-gui/releases/download/vFINAL_VERSION/FULL_NAME) |
-| Requiere | MKVToolNix (sistema/PATH o portable en `Resources/Tools/<sistema>/`; ver README) |
 
 ---
 

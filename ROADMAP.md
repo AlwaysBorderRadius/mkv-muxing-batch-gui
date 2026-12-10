@@ -26,20 +26,11 @@ Orígenes: `TODO.txt` (absorbido y eliminado: bug + pestaña de metadatos),
 - Diseño abierto: vía `mkvpropedit` (fast-path) o re-mux, por fichero
   o en lote. Build propio con pruebas manuales, sin mezclar con nada más.
 
-## Upstream pendiente (un solo upstream, sin marcadores)
+## Upstream revisado (un solo upstream, sin marcadores)
 
-### `72335d9` + `f9d677b`: fiabilidad de arranque, MKVToolNix junto al exe
-
-- **Origen:** fila `Pendiente` de `docs/upstream-tracking.md`.
-- Comparar contra `packages/Startup/GlobalFiles.py` actual
-  (`MKVMERGE_PATH` / `MKVPROPEDIT_PATH` / `MKVEXTRACT_PATH`,
-  orden PATH → Program Files → `Resources/Tools/<sistema>/`).
-- Portar adaptado, nunca cherry-pick (historial purgado, sin merge-base;
-  `JobQueueTable` / `GetJsonForMkvmergeJob` divergieron). La fila va a
-  la tabla de decisiones en el mismo commit y el tag
-  `upstream-last-reviewed` avanza.
-- Nunca PRs ni merges contra `origin` (`origin` = Khaoklong51 solo lectura,
-  `fork` = trabajo). Ver `docs/workflow.md` y `docs/upstream-tracking.md`.
+- `72335d9` + `f9d677b` (fiabilidad de arranque, MKVToolNix junto al exe):
+  ya portado como `dbd6cb2` (ver fila en `docs/upstream-tracking.md`).
+  Nada pendiente en este apartado.
 
 ### `has_video` / jobs sin vídeo: NO es roadmap, sigue aparcado
 
