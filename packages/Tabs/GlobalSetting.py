@@ -11,7 +11,11 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
 
 from packages.Startup import GlobalFiles
-from packages.Startup.PreDefined import ISO_639_2_SYMBOLS
+from packages.Startup.PreDefined import (
+    effective_track_language,
+    language_code_to_display,
+    language_display_to_code,
+)
 from packages.Widgets.PathData import PathData
 from packages.Widgets.SingleOldTrackData import SingleOldTrackData
 
@@ -111,17 +115,11 @@ def refresh_tracks(track_type):
         for track in tracks_json_info:
             if track["type"] == track_type:
                 audios_track_ids.append(str(track["id"]))
-                language = str(
-                    get_attribute(
-                        data=track["properties"],
-                        attribute="language",
-                        default_value="UND",
-                    )
-                )
-                language_symbol = language.lower()
-                audios_track_languages.append(
-                    ISO_639_2_SYMBOLS.get(language_symbol, "Undetermined")
-                )
+                raw_code = str(effective_track_language(track["properties"]))
+                display = language_code_to_display(raw_code)
+                if display == "Undetermined":
+                    display = raw_code
+                audios_track_languages.append(display)
                 name = str(
                     get_attribute(
                         data=track["properties"],
@@ -166,49 +164,42 @@ def refresh_old_tracks_info_as_bulk(tracks_info: list[list[SingleOldTrackData]])
             single_old_track_data.id = track_id
             single_old_track_data.track_name = track.track_name
             single_old_track_data.language = track.language
+            single_old_track_data.language_code = track.language_code
             single_old_track_data.is_default = track.is_default
             single_old_track_data.is_forced = track.is_forced
             single_old_track_data.is_enabled = track.is_enabled
             track_dict[track_id][video_id] = single_old_track_data
 
     for order_id, track_id in enumerate(track_dict.keys()):
-        temp_old_track_data = SingleOldTrackData()
-        all_same = True
+        first_video_id = next(iter(track_dict[track_id]))
+        # copy so merging "[Old]" sentinels never mutates per-video info
+        temp_old_track_data = copy.copy(track_dict[track_id][first_video_id])
         for video_id in track_dict[track_id]:
-            if temp_old_track_data.id == "":
-                temp_old_track_data = track_dict[track_id][video_id]
-            else:
-                if (
-                    temp_old_track_data.track_name
-                    != track_dict[track_id][video_id].track_name
-                ):
-                    temp_old_track_data.track_name = "[Old]"
-                if (
-                    temp_old_track_data.language
-                    != track_dict[track_id][video_id].language
-                ):
-                    temp_old_track_data.language = "[Old]"
-                if (
-                    temp_old_track_data.is_enabled
-                    != track_dict[track_id][video_id].is_enabled
-                ):
-                    temp_old_track_data.is_enabled = False
-                if (
-                    temp_old_track_data.is_default
-                    != track_dict[track_id][video_id].is_default
-                ):
-                    temp_old_track_data.is_default = False
-                if (
-                    temp_old_track_data.is_forced
-                    != track_dict[track_id][video_id].is_forced
-                ):
-                    temp_old_track_data.is_forced = False
-        if all_same:
-            tracks_bulk_data[track_id] = temp_old_track_data
-        else:
-            temp_old_track_data.track_name = "[Old]"
-            temp_old_track_data.language = "[Old]"
-            tracks_bulk_data[track_id] = temp_old_track_data
+            other_track = track_dict[track_id][video_id]
+            if temp_old_track_data.track_name != other_track.track_name:
+                temp_old_track_data.track_name = "[Old]"
+            if (
+                temp_old_track_data.language != other_track.language
+                or temp_old_track_data.language_code != other_track.language_code
+            ):
+                temp_old_track_data.language = "[Old]"
+                temp_old_track_data.language_code = "[Old]"
+            if (
+                temp_old_track_data.is_enabled
+                != other_track.is_enabled
+            ):
+                temp_old_track_data.is_enabled = False
+            if (
+                temp_old_track_data.is_default
+                != other_track.is_default
+            ):
+                temp_old_track_data.is_default = False
+            if (
+                temp_old_track_data.is_forced
+                != other_track.is_forced
+            ):
+                temp_old_track_data.is_forced = False
+        tracks_bulk_data[track_id] = temp_old_track_data
         tracks_bulk_data[track_id].is_enabled = convert_boolean_to_checked_value(
             tracks_bulk_data[track_id].is_enabled
         )
@@ -238,16 +229,17 @@ def refresh_old_tracks_info(track_type):
             new_track: SingleOldTrackData = SingleOldTrackData()
             if track["type"] == track_type:
                 new_track.id = str(track["id"])
-                language = str(
-                    get_attribute(
-                        data=track["properties"],
-                        attribute="language",
-                        default_value="UND",
-                    )
+                raw_code = str(effective_track_language(track["properties"]))
+                display = language_code_to_display(raw_code)
+                if display == "Undetermined":
+                    display = raw_code
+                new_track.language = display
+                new_track.language_code = language_display_to_code(
+                    display, fallback_raw=raw_code
                 )
-                language_symbol = language.lower()
-                new_track.language = ISO_639_2_SYMBOLS.get(
-                    language_symbol, "Undetermined"
+                new_track.codec = str(track.get("codec") or "")
+                new_track.channels = str(
+                    track["properties"].get("audio_channels") or ""
                 )
                 name = str(
                     get_attribute(

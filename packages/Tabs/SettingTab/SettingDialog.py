@@ -125,6 +125,26 @@ class SettingDialog(MyDialog):
         self.track_names_manage_button.setToolTip(
             "Manage the subtitle track names shown in the Subtitle tab Track Name dropdown"
         )
+        self.audio_track_names_groupBox = QGroupBox("Favorite Audio Track Names")
+        self.audio_track_names_label = QLabel("Favorite Audio Track Names:")
+        self.audio_track_names_preview_lineEdit = QLineEdit()
+        self.audio_track_names_preview_lineEdit.setReadOnly(True)
+        self.audio_track_names_manage_button = QPushButton()
+        self.audio_track_names_manage_button.setIcon(SettingIcon)
+        self.audio_track_names_manage_button.setText("Manage...")
+        self.audio_track_names_manage_button.setToolTip(
+            "Manage the audio track names shown in the Audio tab Track Name dropdown"
+        )
+        self.video_track_names_groupBox = QGroupBox("Favorite Video Track Names")
+        self.video_track_names_label = QLabel("Favorite Video Track Names:")
+        self.video_track_names_preview_lineEdit = QLineEdit()
+        self.video_track_names_preview_lineEdit.setReadOnly(True)
+        self.video_track_names_manage_button = QPushButton()
+        self.video_track_names_manage_button.setIcon(SettingIcon)
+        self.video_track_names_manage_button.setText("Manage...")
+        self.video_track_names_manage_button.setToolTip(
+            "Manage the video track names shown in the Modify Old Tracks Track Name dropdown"
+        )
         self.update_track_names_preview()
         self.preset_tab_setting_layout = QHBoxLayout()
         self.current_tab_index = 0
@@ -179,6 +199,32 @@ class SettingDialog(MyDialog):
         self.track_names_layout.addWidget(self.track_names_manage_button, stretch=0)
         self.track_names_layout.setContentsMargins(5, 5, 5, 5)
         self.track_names_groupBox.setLayout(self.track_names_layout)
+
+        self.audio_track_names_layout = QHBoxLayout()
+        self.audio_track_names_layout.addWidget(
+            self.audio_track_names_label, stretch=0
+        )
+        self.audio_track_names_layout.addWidget(
+            self.audio_track_names_preview_lineEdit, stretch=1
+        )
+        self.audio_track_names_layout.addWidget(
+            self.audio_track_names_manage_button, stretch=0
+        )
+        self.audio_track_names_layout.setContentsMargins(5, 5, 5, 5)
+        self.audio_track_names_groupBox.setLayout(self.audio_track_names_layout)
+
+        self.video_track_names_layout = QHBoxLayout()
+        self.video_track_names_layout.addWidget(
+            self.video_track_names_label, stretch=0
+        )
+        self.video_track_names_layout.addWidget(
+            self.video_track_names_preview_lineEdit, stretch=1
+        )
+        self.video_track_names_layout.addWidget(
+            self.video_track_names_manage_button, stretch=0
+        )
+        self.video_track_names_layout.setContentsMargins(5, 5, 5, 5)
+        self.video_track_names_groupBox.setLayout(self.video_track_names_layout)
 
         self.window_layout = QHBoxLayout()
         self.window_layout.addWidget(self.remember_window_placement_check_box)
@@ -241,11 +287,13 @@ class SettingDialog(MyDialog):
         self.main_layout.addLayout(self.preset_tab_setting_layout, 0, 0, 1, 1)
         self.main_layout.addWidget(self.karaoke_settings_groupBox, 1, 0, 1, 1)
         self.main_layout.addWidget(self.track_names_groupBox, 2, 0, 1, 1)
-        self.main_layout.addWidget(self.window_groupBox, 3, 0, 1, 1)
-        self.main_layout.addWidget(self.update_groupBox, 4, 0, 1, 1)
-        self.main_layout.addWidget(self.current_preset_tab, 5, 0, 1, 1)
-        self.main_layout.addLayout(self.setting_info_layout, 6, 0, 1, 1)
-        self.main_layout.addLayout(self.buttons_layout, 7, 0, 1, 1)
+        self.main_layout.addWidget(self.audio_track_names_groupBox, 3, 0, 1, 1)
+        self.main_layout.addWidget(self.video_track_names_groupBox, 4, 0, 1, 1)
+        self.main_layout.addWidget(self.window_groupBox, 5, 0, 1, 1)
+        self.main_layout.addWidget(self.update_groupBox, 6, 0, 1, 1)
+        self.main_layout.addWidget(self.current_preset_tab, 7, 0, 1, 1)
+        self.main_layout.addLayout(self.setting_info_layout, 8, 0, 1, 1)
+        self.main_layout.addLayout(self.buttons_layout, 9, 0, 1, 1)
 
         self.main_layout.setRowStretch(1, 0)
         self.main_layout.setRowStretch(2, 0)
@@ -254,6 +302,8 @@ class SettingDialog(MyDialog):
         self.main_layout.setRowStretch(5, 0)
         self.main_layout.setRowStretch(6, 0)
         self.main_layout.setRowStretch(7, 0)
+        self.main_layout.setRowStretch(8, 0)
+        self.main_layout.setRowStretch(9, 0)
         self.main_layout.setContentsMargins(10, 10, 10, 10)
         self.setLayout(self.main_layout)
 
@@ -300,6 +350,12 @@ class SettingDialog(MyDialog):
         self.track_names_manage_button.clicked.connect(
             self.manage_track_names_button_clicked
         )
+        self.audio_track_names_manage_button.clicked.connect(
+            self.manage_audio_track_names_button_clicked
+        )
+        self.video_track_names_manage_button.clicked.connect(
+            self.manage_video_track_names_button_clicked
+        )
         self.update_clear_skipped_button.clicked.connect(
             self.clear_skipped_version
         )
@@ -311,6 +367,12 @@ class SettingDialog(MyDialog):
         self.track_names_preview_lineEdit.setText(
             ", ".join(Options.Subtitle_Favorite_Track_Names)
         )
+        self.audio_track_names_preview_lineEdit.setText(
+            ", ".join(Options.Audio_Favorite_Track_Names)
+        )
+        self.video_track_names_preview_lineEdit.setText(
+            ", ".join(Options.Video_Favorite_Track_Names)
+        )
 
     def manage_track_names_button_clicked(self):
         track_names_preference_dialog = TrackNamePreferenceDialog(
@@ -319,6 +381,32 @@ class SettingDialog(MyDialog):
         )
         track_names_preference_dialog.execute()
         Options.Subtitle_Favorite_Track_Names = (
+            track_names_preference_dialog.current_favorite.copy()
+        )
+        self.update_track_names_preview()
+
+    def manage_audio_track_names_button_clicked(self):
+        track_names_preference_dialog = TrackNamePreferenceDialog(
+            old_favorite=Options.Audio_Favorite_Track_Names,
+            parent=self,
+            title="Audio Track Names Preference",
+            label="Favorite Audio Track Names:",
+        )
+        track_names_preference_dialog.execute()
+        Options.Audio_Favorite_Track_Names = (
+            track_names_preference_dialog.current_favorite.copy()
+        )
+        self.update_track_names_preview()
+
+    def manage_video_track_names_button_clicked(self):
+        track_names_preference_dialog = TrackNamePreferenceDialog(
+            old_favorite=Options.Video_Favorite_Track_Names,
+            parent=self,
+            title="Video Track Names Preference",
+            label="Favorite Video Track Names:",
+        )
+        track_names_preference_dialog.execute()
+        Options.Video_Favorite_Track_Names = (
             track_names_preference_dialog.current_favorite.copy()
         )
         self.update_track_names_preview()

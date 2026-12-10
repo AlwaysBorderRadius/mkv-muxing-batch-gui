@@ -91,6 +91,8 @@ class Options(QWidget):
     Subtitle_Karaoke_Style_Keywords = DEFAULT_SUBTITLE_KARAOKE_STYLE_KEYWORDS.copy()
     Subtitle_Karaoke_Effect_Keywords = DEFAULT_SUBTITLE_KARAOKE_EFFECT_KEYWORDS.copy()
     Subtitle_Favorite_Track_Names = []
+    Audio_Favorite_Track_Names = []
+    Video_Favorite_Track_Names = []
 
 
 def save_options():
@@ -164,6 +166,8 @@ def save_options():
         "Subtitle_Karaoke_Style_Keywords": Options.Subtitle_Karaoke_Style_Keywords,
         "Subtitle_Karaoke_Effect_Keywords": Options.Subtitle_Karaoke_Effect_Keywords,
         "Subtitle_Favorite_Track_Names": Options.Subtitle_Favorite_Track_Names,
+        "Audio_Favorite_Track_Names": Options.Audio_Favorite_Track_Names,
+        "Video_Favorite_Track_Names": Options.Video_Favorite_Track_Names,
     }
     options_file_path = Path(SettingJsonInfoFilePath)
     with open(options_file_path, "w+", encoding="UTF-8") as option_file:
@@ -365,6 +369,20 @@ def read_option_file(option_file):
                 get_data_from_json(
                     json_data=data,
                     attribute="Subtitle_Favorite_Track_Names",
+                    default_value=[],
+                )
+            )
+            Options.Audio_Favorite_Track_Names = normalize_track_names_list(
+                get_data_from_json(
+                    json_data=data,
+                    attribute="Audio_Favorite_Track_Names",
+                    default_value=[],
+                )
+            )
+            Options.Video_Favorite_Track_Names = normalize_track_names_list(
+                get_data_from_json(
+                    json_data=data,
+                    attribute="Video_Favorite_Track_Names",
                     default_value=[],
                 )
             )

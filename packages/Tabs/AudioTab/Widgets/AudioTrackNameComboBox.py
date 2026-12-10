@@ -1,23 +1,36 @@
-from PySide6.QtWidgets import QLineEdit
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QComboBox
 
 from packages.Startup.InitializeScreenResolution import screen_size
+from packages.Startup.Options import Options
 from packages.Tabs.GlobalSetting import GlobalSetting
 
 
-class AudioTrackNameLineEdit(QLineEdit):
+class AudioTrackNameComboBox(QComboBox):
     def __init__(self, tab_index):
         super().__init__()
         self.tab_index = tab_index
         self.hint_when_enabled = ""
-        self.setPlaceholderText("Audio Track Name")
+        self.setEditable(True)
         self.setMinimumWidth(screen_size.width() // 10)
         self.setMaximumWidth(screen_size.width() // 8)
-        self.setClearButtonEnabled(True)
+        self.lineEdit().setClearButtonEnabled(True)
+        self.lineEdit().setPlaceholderText("Audio Track Name")
+        self.setMaxVisibleItems(8)
         self.setToolTip("Audio Track Name")
-        self.textEdited.connect(self.change_global_audio_track_name)
+        self.refresh_favorites()
+        self.currentTextChanged.connect(self.change_global_audio_track_name)
+
+    def refresh_favorites(self):
+        current_text = self.currentText()
+        self.blockSignals(True)
+        self.clear()
+        self.addItems(Options.Audio_Favorite_Track_Names)
+        self.setCurrentText(current_text)
+        self.blockSignals(False)
 
     def change_global_audio_track_name(self):
-        GlobalSetting.AUDIO_TRACK_NAME[self.tab_index] = self.text()
+        GlobalSetting.AUDIO_TRACK_NAME[self.tab_index] = self.currentText()
 
     def setEnabled(self, new_state: bool):
         super().setEnabled(new_state)
@@ -53,3 +66,8 @@ class AudioTrackNameLineEdit(QLineEdit):
         if self.isEnabled() or GlobalSetting.JOB_QUEUE_EMPTY:
             self.hint_when_enabled = new_tool_tip
         super().setToolTip(new_tool_tip)
+
+    def addItems(self, texts):
+        super().addItems(texts)
+        for i in range(len(texts)):
+            self.setItemData(i, texts[i], Qt.ItemDataRole.ToolTipRole)

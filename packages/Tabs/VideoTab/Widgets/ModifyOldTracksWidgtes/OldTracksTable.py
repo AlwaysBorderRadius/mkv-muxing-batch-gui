@@ -4,6 +4,7 @@ from PySide6.QtGui import QFontMetrics, QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import QAbstractItemView, QTableWidgetItem, QHeaderView, QComboBox
 
 from packages.Startup.Options import Options
+from packages.Startup.PreDefined import language_display_to_code
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Tabs.GlobalSetting import (
     convert_string_integer_to_two_digit_string,
@@ -22,7 +23,10 @@ from packages.Widgets.TableWidget import TableWidget
 class OldTracksTable(TableWidget):
     selected_track_changed = Signal(int)
 
-    def __init__(self, original_setting, current_setting, tracks_info, all_languages):
+    def __init__(
+        self, original_setting, current_setting, tracks_info, all_languages,
+        all_track_names,
+    ):
         super().__init__()
         self.text_color = {
             "light": {"activate": "#000000", "disable": "#787878"},
@@ -32,6 +36,7 @@ class OldTracksTable(TableWidget):
         self.original_setting: typing.Dict[str, SingleOldTrackData] = original_setting
         self.current_setting: typing.Dict[str, SingleOldTrackData] = current_setting
         self.all_languages = all_languages
+        self.all_track_names = list(all_track_names)
         self.tracks_info = tracks_info
         self.horizontal_header = None
         self.move_row_up_shortcut = None
@@ -121,12 +126,13 @@ class OldTracksTable(TableWidget):
             is_forced_state = self.current_setting[track_id].is_forced
             track_name = self.current_setting[track_id].track_name
             language = self.current_setting[track_id].language
+            language_code = self.current_setting[track_id].language_code
             self.set_row_value_id(track_id, new_row_id)
             self.set_row_value_is_enabled(is_enabled_state, new_row_id)
             self.set_row_value_is_default(is_default_state, new_row_id)
             self.set_row_value_is_forced(is_forced_state, new_row_id)
             self.set_row_value_track_name(track_name, new_row_id)
-            self.set_row_value_language(language, new_row_id)
+            self.set_row_value_language(language, language_code, new_row_id)
             self.update_state_of_row(new_row_id, is_enabled_state)
             if (
                 not is_there_different_track_setting
@@ -158,10 +164,7 @@ class OldTracksTable(TableWidget):
                 self.cellWidget(row_id, self.column_ids.Set_Forced).check_box.setEnabled(
                     False
                 )
-                self.item(row_id, self.column_ids.Track_Name).setFlags(
-                    self.item(row_id, self.column_ids.Track_Name).flags()
-                    & ~Qt.ItemFlag.ItemIsEditable
-                )
+                self.cellWidget(row_id, self.column_ids.Track_Name).setEnabled(False)
                 self.cellWidget(row_id, self.column_ids.Track_Language).setEnabled(False)
 
     def set_row_value_id(self, track_id, new_row_id):
@@ -203,15 +206,29 @@ class OldTracksTable(TableWidget):
         check_box.signal_state_changed.connect(self.check_box_state_changed)
 
     def set_row_value_track_name(self, track_name, new_row_id):
-        item = QTableWidgetItem(track_name)
-        item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setItem(new_row_id, self.column_ids.Track_Name, item)
+        combo_box = QComboBox(parent=self)
+        combo_box.setEditable(True)
+        combo_box.setMaxVisibleItems(8)
+        if track_name == "[Old]":
+            combo_box.addItem("[Old]")
+            combo_box.addItems(self.all_track_names)
+            combo_box.setCurrentIndex(0)
+        else:
+            if track_name and track_name not in self.all_track_names:
+                combo_box.addItem(track_name)
+            combo_box.addItems(self.all_track_names)
+            combo_box.setCurrentText(track_name)
+        self.setCellWidget(new_row_id, self.column_ids.Track_Name, combo_box)
 
-    def set_row_value_language(self, language, new_row_id):
+    def set_row_value_language(self, language, language_code, new_row_id):
         combo_box = QComboBox(parent=self)
         combo_box.addItems(self.all_languages)
         if language in self.all_languages:
             combo_box.setCurrentIndex(self.all_languages.index(language))
+        elif language_code and language_code not in ("", "[Old]"):
+            # unknown raw code: show it as-is so it is never silently lost
+            combo_box.addItem(language_code)
+            combo_box.setCurrentIndex(combo_box.count() - 1)
         else:
             combo_box.setCurrentIndex(-1)
         combo_box.setMaxVisibleItems(8)
@@ -233,13 +250,14 @@ class OldTracksTable(TableWidget):
         # Resize track_name Column Only
         new_column_width = 0
         for i in range(self.rowCount()):
-            column_font = self.item(i, self.column_ids.Track_Name).font()
+            combo_box = self.cellWidget(i, self.column_ids.Track_Name)
+            if combo_box is None:
+                continue
+            column_font = combo_box.font()
             column_font_metrics = QFontMetrics(column_font)
             new_column_width = max(
                 new_column_width,
-                column_font_metrics.horizontalAdvance(
-                    self.item(i, self.column_ids.Track_Name).text()
-                ),
+                column_font_metrics.horizontalAdvance(combo_box.currentText()),
             )
         new_column_width += 10
         if new_column_width != 0:
@@ -276,53 +294,24 @@ class OldTracksTable(TableWidget):
             self.update_state_of_row(row_id, new_state)
 
     def update_state_of_row(self, row_id, new_state):
+        enabled = (
+            new_state == Qt.CheckState.Checked.value
+            or new_state == Qt.CheckState.Checked
+            or new_state
+        )
         self.cellWidget(row_id, self.column_ids.Set_Default).check_box.setEnabled(
-            True
-            if (
-                new_state == Qt.CheckState.Checked.value
-                or new_state == Qt.CheckState.Checked
-                or new_state
-            )
-            else False
+            enabled
         )
         self.cellWidget(row_id, self.column_ids.Set_Forced).check_box.setEnabled(
-            True
-            if (
-                new_state == Qt.CheckState.Checked.value
-                or new_state == Qt.CheckState.Checked
-                or new_state
-            )
-            else False
-        )
-        self.item(row_id, self.column_ids.Track_Name).setForeground(
-            self.get_text_color(new_state)
+            enabled
         )
         self.item(row_id, self.column_ids.ID).setForeground(
             self.get_text_color(new_state)
         )
-        self.cellWidget(row_id, self.column_ids.Track_Language).setEnabled(
-            True
-            if (
-                new_state == Qt.CheckState.Checked.value
-                or new_state == Qt.CheckState.Checked
-                or new_state
-            )
-            else False
-        )
-        if (
-            new_state == Qt.CheckState.Checked.value
-            or new_state == Qt.CheckState.Checked
-            or new_state
-        ):
-            self.item(row_id, self.column_ids.Track_Name).setFlags(
-                self.item(row_id, self.column_ids.Track_Name).flags()
-                | Qt.ItemFlag.ItemIsEditable
-            )
-        else:
-            self.item(row_id, self.column_ids.Track_Name).setFlags(
-                self.item(row_id, self.column_ids.Track_Name).flags()
-                & ~Qt.ItemFlag.ItemIsEditable
-            )
+        self.cellWidget(row_id, self.column_ids.Track_Language).setEnabled(enabled)
+        track_name_combo = self.cellWidget(row_id, self.column_ids.Track_Name)
+        track_name_combo.setEnabled(enabled)
+        track_name_combo.setEditable(enabled)
 
     def restore_defaults(self):
         if self.rowCount() == 0:
@@ -334,13 +323,14 @@ class OldTracksTable(TableWidget):
             is_forced_state = self.original_setting[track_id].is_forced
             track_name = self.original_setting[track_id].track_name
             language = self.original_setting[track_id].language
+            language_code = self.original_setting[track_id].language_code
             self.set_row_value_id(track_id, new_row_id)
             self.set_row_value_is_enabled(is_enabled_state, new_row_id)
             self.set_row_value_is_default(is_default_state, new_row_id)
             self.set_row_value_is_forced(is_forced_state, new_row_id)
             self.set_row_value_track_name(track_name, new_row_id)
-            self.set_row_value_language(language, row_id)
-            self.update_state_of_row(row_id, is_enabled_state)
+            self.set_row_value_language(language, language_code, new_row_id)
+            self.update_state_of_row(new_row_id, is_enabled_state)
         self.update_widget()
         self.resize_track_name_column_to_fit_content()
         self.selectRow(0)
@@ -367,15 +357,20 @@ class OldTracksTable(TableWidget):
                 .check_box.checkState()
                 .value
             )
-            self.current_setting[track_id].track_name = self.item(
+            self.current_setting[track_id].track_name = self.cellWidget(
                 row_id, self.column_ids.Track_Name
-            ).text()
+            ).currentText()
             temp_language = self.cellWidget(
                 row_id, self.column_ids.Track_Language
             ).currentText()
-            self.current_setting[track_id].language = (
-                "[Old]" if temp_language == "" else temp_language
-            )
+            if temp_language == "":
+                self.current_setting[track_id].language = "[Old]"
+                self.current_setting[track_id].language_code = "[Old]"
+            else:
+                self.current_setting[track_id].language = temp_language
+                self.current_setting[track_id].language_code = (
+                    language_display_to_code(temp_language, fallback_raw=temp_language)
+                )
             self.current_setting[track_id].order = row_id
             if (
                 not is_there_different_track_setting
@@ -489,8 +484,12 @@ class OldTracksTable(TableWidget):
         )
 
     def replace_rows_value_track_name(self, new_row_id, row_id):
-        old_track_name = self.item(row_id, self.column_ids.Track_Name).text()
-        new_track_name = self.item(new_row_id, self.column_ids.Track_Name).text()
+        old_track_name = self.cellWidget(
+            row_id, self.column_ids.Track_Name
+        ).currentText()
+        new_track_name = self.cellWidget(
+            new_row_id, self.column_ids.Track_Name
+        ).currentText()
         self.set_row_value_track_name(track_name=old_track_name, new_row_id=new_row_id)
         self.set_row_value_track_name(track_name=new_track_name, new_row_id=row_id)
 
@@ -501,8 +500,28 @@ class OldTracksTable(TableWidget):
         new_track_language = self.cellWidget(
             new_row_id, self.column_ids.Track_Language
         ).currentText()
-        self.set_row_value_language(language=old_track_language, new_row_id=new_row_id)
-        self.set_row_value_language(language=new_track_language, new_row_id=row_id)
+        self.set_row_value_language(
+            language=old_track_language,
+            language_code=(
+                "[Old]"
+                if old_track_language == ""
+                else language_display_to_code(
+                    old_track_language, fallback_raw=old_track_language
+                )
+            ),
+            new_row_id=new_row_id,
+        )
+        self.set_row_value_language(
+            language=new_track_language,
+            language_code=(
+                "[Old]"
+                if new_track_language == ""
+                else language_display_to_code(
+                    new_track_language, fallback_raw=new_track_language
+                )
+            ),
+            new_row_id=row_id,
+        )
 
     def update_state_of_replaced_rows(self, new_row_id, row_id):
         old_is_enable_check_state = (

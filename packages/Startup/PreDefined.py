@@ -28,6 +28,67 @@ def generate_languages_tracks():
 tracks_list = generate_track_ids(10)
 generate_languages_tracks()
 ISO_639_2_SYMBOLS = {v: k for k, v in ISO_639_2_LANGUAGES.items()}
+
+# Aliases for language codes reported by mkvmerge in `language` / `language_ietf`
+# (mkvmerge >= 40 defaults to IETF BCP 47 like es-ES/es-419 while keeping
+# backward compatibility with ISO 639-2 like spa). Keys and values are codes
+# as stored in the JSON above; lookup is case-insensitive.
+LANGUAGE_CODE_ALIASES = {
+    "es": "spa",  # generic Spanish (ISO 639-1) -> Spanish
+    "spa-es": "es-ES",  # extended-subtag form -> canonical BCP 47
+    "spa-419": "es-419",  # form written by previous versions -> canonical
+}
+
+
+def _build_language_code_lookup() -> dict[str, str]:
+    lookup: dict[str, str] = {}
+    for display, code in ISO_639_2_LANGUAGES.items():
+        lookup[str(code).lower()] = display
+    for alias, canonical in LANGUAGE_CODE_ALIASES.items():
+        display = ISO_639_2_SYMBOLS.get(canonical)
+        if display is not None:
+            lookup[alias.lower()] = display
+    return lookup
+
+
+LANGUAGE_CODE_LOOKUP = _build_language_code_lookup()
+
+
+def language_code_to_display(code: str) -> str:
+    """Map a raw language code (ISO 639-2 or BCP 47) to its display name.
+
+    Returns "Undetermined" when the code is unknown so callers can show it
+    as-is instead of silently normalizing it.
+    """
+    if code is None:
+        return "Undetermined"
+    return LANGUAGE_CODE_LOOKUP.get(str(code).lower(), "Undetermined")
+
+
+def language_display_to_code(display: str, fallback_raw: str = "") -> str:
+    """Map a display name back to its language code.
+
+    Falls back to `fallback_raw` (usually the raw code) when the display
+    name is unknown, so unknown codes round-trip instead of raising KeyError.
+    """
+    if display in ISO_639_2_LANGUAGES:
+        return ISO_639_2_LANGUAGES[display]
+    if fallback_raw:
+        return fallback_raw
+    return str(display)
+
+
+def effective_track_language(properties: dict) -> str:
+    """Return the effective language code of a mkvmerge -J track.
+
+    Prefers the IETF BCP 47 `language_ietf` element when present, falling
+    back to the legacy `language` element.
+    """
+    return (
+        properties.get("language_ietf")
+        or properties.get("language")
+        or "und"
+    )
 AllVideosExtensions = [
     "MKV",
     "AVI",
