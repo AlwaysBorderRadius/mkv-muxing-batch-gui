@@ -504,7 +504,8 @@ class MuxSettingTab(QWidget):
             GlobalSetting.DESTINATION_FOLDER_PATH = self.destination_path_lineEdit.text()
 
     def check_destination_path(self):
-        GlobalSetting.OVERWRITE_SOURCE_FILES = False
+        # NOTE: OVERWRITE_SOURCE_FILES is reset in
+        # start_multiplexing_button_clicked (single reset point), not here.
         temp_destination_path = self.destination_path_lineEdit.text()
         try:
             if temp_destination_path == "" or temp_destination_path.isspace():
@@ -919,9 +920,9 @@ class MuxSettingTab(QWidget):
         # Reset per-mux decisions: a previous fast or overwrite mux must
         # never leak its mode into this one. check_if_mkvpropedit_wanted_to
         # be_used sets USE_MKVPROPEDIT fresh (dialog) or leaves it False
-        # (external tracks -> mkvmerge); check_destination_path sets
-        # OVERWRITE_SOURCE_FILES fresh, but fast muxes skip that check, so
-        # a stale True would wrongly suppress the keep-log copy.
+        # (external tracks -> mkvmerge). OVERWRITE_SOURCE_FILES is reset
+        # here (not in check_destination_path) because fast muxes skip that
+        # check, so a stale True would wrongly suppress the keep-log copy.
         GlobalSetting.USE_MKVPROPEDIT = False
         GlobalSetting.OVERWRITE_SOURCE_FILES = False
         mkvpropedit_wanted_to_be_used = check_if_mkvpropedit_wanted_to_be_used(

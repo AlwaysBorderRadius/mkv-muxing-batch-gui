@@ -397,7 +397,6 @@ class JobQueueTable(TableWidget):
         # Late progress for any other row (or after Ok/Error replaces it)
         # must be dropped instead of painting on a deleted widget.
         self.current_status_job_index = -1
-        self.job_status_widget = None
         self.need_column_width_set = True
         self.column_ids = {
             "Name": 0,
@@ -1198,7 +1197,6 @@ class JobQueueTable(TableWidget):
         self.number_of_jobs = 0
         self.number_of_done_jobs = 0
         self.current_status_job_index = -1
-        self.job_status_widget = None
         GlobalSetting.JOB_QUEUE_EMPTY = True
 
     def show_confirm_using_mkvpropedit(self):
@@ -1444,9 +1442,9 @@ class JobQueueTable(TableWidget):
     # noinspection PyAttributeOutsideInit
     def new_job_started(self, row_index):
         self.current_status_job_index = row_index
-        self.job_status_widget = StatusWidget()
-        self.setCellWidget(row_index, self.column_ids["Status"], self.job_status_widget)
-        self.job_status_widget.start_loading()
+        status_widget = StatusWidget()
+        self.setCellWidget(row_index, self.column_ids["Status"], status_widget)
+        status_widget.start_loading()
 
     def pause_muxing(self):
         self.start_muxing_worker.pause = True

@@ -326,8 +326,11 @@ class StartMuxingWorker(QObject):
         )
 
     def receive_muxing_progress_data(self, params: MuxingParams):
-        # Drop late progress from a previous job (its status cell is gone;
-        # painting on it only produces 'already deleted' warnings).
+        # First barrier (worker side): drop late progress from a previous
+        # job so a stale error cannot pause the queue via ABORT_ON_ERRORS.
+        # Second barrier (table side, update_status_job_widget): drops late
+        # progress for the same job after its cell already shows Ok/Error.
+        # Keep both; each covers a case the other cannot.
         if params.index != self.current_job:
             return
         if params.error:
