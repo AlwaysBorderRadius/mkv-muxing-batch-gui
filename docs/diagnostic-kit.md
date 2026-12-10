@@ -1,4 +1,4 @@
-# Diagnostic kit (mux / extraction / fonts / sync)
+# Kit de diagnóstico (mux / extracción / fuentes / sync)
 
 Kit reutilizable: cómo depurar una clase de fallo la próxima vez,
 no un volcado de logs. Cada sección: síntoma, firmas que buscar,
@@ -6,85 +6,86 @@ repro mínima, qué se sabe vs qué está abierto, contención y estado
 final. Los tripwires retirados van abajo para que no se acumulen en
 el código.
 
-## 1. Open incident: `fast ↔ normal` mode switch needs restart
+## 1. Incidente abierto: cambio `fast ↔ normal` exige reinicio
 
 - **Origen:** `ROADMAP.md` (bug absorbido de `TODO.txt`, ya eliminado).
   Único bug abierto con repro conocida.
-- Symptom (as reported): muxing in fast or normal mode in one
-  session, then switching mode without close + relaunch fails.
-- What is NOT known yet: exact failure (buttons, worker reuse,
-  `MuxSetting` state?), no log signature captured, no bisect done.
-- How to re-arm the kit when tackling it:
-  - Fresh launch → mux 1 episode in fast → switch to normal →
-    capture full log (`main.py`, `GlobalFiles.py` DEBUG level).
-  - Grep for `mode`, `worker`, `mkvmerge`, exceptions in
+- Síntoma (reportado): muxear en modo fast o normal en una
+  sesión, y al cambiar de modo sin cerrar + relanzar falla.
+- Lo que aún NO se sabe: fallo exacto (¿botones, reutilización del
+  worker, estado de `MuxSetting`?), sin firma en log capturada, sin bisect.
+- Cómo re-armar el kit al abordarlo:
+  - Arranque limpio → muxear 1 episodio en fast → cambiar a normal →
+    capturar log completo (`main.py`, nivel DEBUG en `GlobalFiles.py`).
+  - Buscar `mode`, `worker`, `mkvmerge` y excepciones en
     `JobQueueTable` / `MuxSetting`.
-  - Bisect on a clean tree (`git bisect` or a separate worktree, or a
-    temp commit; never `git stash` on a dirty tree: risk of losing
-    uncommitted work) on `JobQueueTable` / `MuxSetting` /
-    worker changes; test both directions (fast→normal, normal→fast).
-  - Expected containment: reproducible recipe here + fix in its own
-    build with manual mux test in both modes (see
-    `docs/workflow.md` verification).
+  - Bisectar en árbol limpio (`git bisect` o un worktree aparte, o un
+    commit temporal; nunca `git stash` en árbol sucio: riesgo de perder
+    trabajo sin commitear) sobre cambios de `JobQueueTable` /
+    `MuxSetting` / worker; probar ambas direcciones (fast→normal, normal→fast).
+  - Contención esperada: receta reproducible aquí + fix en su propio
+    build con prueba manual de mux en ambos modos (ver
+    verificación en `docs/workflow.md`).
 
-## 2. `mkvmerge -J` / `mkvextract` failures (missing tools)
+## 2. Fallos de `mkvmerge -J` / `mkvextract` (herramientas ausentes)
 
-- Symptom: job fails at analyse or extraction time, or warning
-  about filtering disabled.
-- Signatures to grep: exit code of `mkvmerge` / `mkvextract`,
-  `WarningDialog` about extraction, fallback "no filtering but
-  warning" (see `AGENTS.md`: never silent `except: pass` in
-  mux/extraction path).
-- Repro: rename `Resources/Tools/<sistema>/mkvmerge*` away and run
-  with only PATH / Program Files available; check resolution order
-  in `packages/Startup/GlobalFiles.py` (`MKVMERGE_PATH`,
+- Síntoma: el job falla al analizar o al extraer, o aviso
+  de filtrado desactivado.
+- Firmas que buscar: código de salida de `mkvmerge` / `mkvextract`,
+  `WarningDialog` de extracción, fallback "sin filtrar pero
+  avisando" (ver `AGENTS.md`: nunca `except: pass` silencioso en
+  ruta de mux/extracción).
+- Repro: renombrar `Resources/Tools/<sistema>/mkvmerge*` y ejecutar
+  solo con PATH / Program Files disponibles; comprobar el orden de
+  resolución en `packages/Startup/GlobalFiles.py` (`MKVMERGE_PATH`,
   `MKVPROPEDIT_PATH`, `MKVEXTRACT_PATH`).
-- Known: fallback is safe (no filtering) but must warn. Missing
-  tool never falls back silently.
+- Sabido: el fallback es seguro (no filtrar) pero debe avisar. Una
+  herramienta ausente nunca se omite en silencio.
 
-## 3. Fonts: wrong filter / subset breaking karaoke
+## 3. Fuentes: filtro erróneo / subset que rompe karaoke
 
-- Symptom: font wrongly marked unused, or trimmed font breaking
-  styled subs (karaoke, signs).
-- Signatures: file + hash + family in `FontAnalysis.py` logs
-  (families by hash, dedupe by PostScript identity,
-  `extract_embedded_assets`). Two-pass subtitle tag parsing
-  (`bd077c6`, `9ab9326` karaoke keywords from real cases).
-- Repro: 1-2 episodes with embedded fonts + ASS with karaoke;
-  compare `FontsAnalysisDialog` preview per episode vs queued
-  result; keep `(path, mtime, size)` cache keys (never `path` alone).
-- Known: `filter_and_trim_attachments` and
-  `SingleJobData.attachments_absolute_path` must keep a single
-  `Path` vs `str` type end to end. Heavy work (`mkvmerge -J`,
-  `mkvextract`, subset) stays off the GUI thread (`QThread` /
-  `QThreadPool` with cancel on dialog close).
+- Síntoma: fuente marcada como no usada por error, o subset que rompe
+  subs con estilo (karaoke, rótulos).
+- Firmas: fichero + hash + familia en los logs de `FontAnalysis.py`
+  (familias por hash, dedupe por identidad PostScript,
+  `extract_embedded_assets`). Parseo de etiquetas de subtítulos en dos
+  pasadas (`bd077c6`, `9ab9326` palabras karaoke de casos reales).
+- Repro: 1-2 episodios con fuentes embebidas + ASS con karaoke;
+  comparar la vista previa de `FontsAnalysisDialog` por episodio con el
+  resultado encolado; mantener claves de caché `(path, mtime, size)`
+  (nunca solo `path`).
+- Sabido: `filter_and_trim_attachments` y
+  `SingleJobData.attachments_absolute_path` deben mantener un único
+  tipo `Path` vs `str` de extremo a extremo. Trabajo pesado
+  (`mkvmerge -J`, `mkvextract`, subset) fuera del hilo GUI (`QThread` /
+  `QThreadPool` con cancelación al cerrar el diálogo).
 
-## 4. Subtitle start-time sync: wrong delay
+## 4. Sync de inicio de subtítulos: delay erróneo
 
-- Symptom: batch synced to the wrong start time, or override lost.
-- Signatures: `get_subtitle_cues` /
-  `compute_start_time_sync_delays` in
+- Síntoma: tanda sincronizada al tiempo de inicio erróneo, u override perdido.
+- Firmas: `get_subtitle_cues` /
+  `compute_start_time_sync_delays` en
   `packages/Startup/SubtitleStartTimeSync.py` (SRT/ASS/SSA/VTT/SUB),
-  per-file overrides in
-  `GlobalSetting.SUBTITLE_SYNC_START_OVERRIDES`, transactional
-  review (`4b840d8`, `SubtitleStartReviewDialog.py`),
+  overrides por fichero en
+  `GlobalSetting.SUBTITLE_SYNC_START_OVERRIDES`, revisión
+  transaccional (`4b840d8`, `SubtitleStartReviewDialog.py`),
   `JobQueueTable.apply_subtitle_start_time_sync`.
-- Repro: reference batch (correct timing) + shifted batch, 1-2
-  episodes; isolate parser (cue list) from delay computation, then
-  check overrides map per `tab_index`.
-- Known: sync already rounds, `Decimal normal_round` was discarded
-  upstream (`upstream-tracking.md`).
+- Repro: tanda de referencia (tiempos correctos) + tanda desplazada, 1-2
+  episodios; aislar el parser (lista de cues) del cálculo del delay, y
+  comprobar el mapa de overrides por `tab_index`.
+- Sabido: el sync ya redondea, se descartó `Decimal normal_round`
+  de upstream (`upstream-tracking.md`).
 
-## 5. GUI freezes (threading)
+## 5. Congelamientos de la GUI (hilos)
 
-- Symptom: UI hangs during analyse / queue setup / mux.
-- Checklist: heavy work off GUI thread; no locks held during
-  subprocesses; cross-thread signals via mutex/queue, never flat
-  shared flag; workers cancellable on dialog close. See `AGENTS.md`
-  conventions.
+- Síntoma: la UI se cuelga al analizar / encolar / muxear.
+- Checklist: trabajo pesado fuera del hilo GUI; no mantener locks
+  durante subprocesos; señales cross-thread con mutex/cola, nunca flag
+  plano compartido; workers cancelables al cerrar el diálogo. Ver
+  convenciones en `AGENTS.md`.
 
-## 6. Retired (diagnostic done or vetoed)
+## 6. Retirado (diagnóstico cumplido o vetado)
 
-- Nothing retired yet. This kit starts open: sections 1-5 are live
-  recipes. Move tripwires here when their incident closes or the
-  owner vetoes them, with the commits needed to re-arm them.
+- Nada retirado aún. Este kit empieza abierto: las secciones 1-5 son
+  recetas vivas. Mover aquí los tripwires cuando su incidente se cierre
+  o el dueño los vete, con los commits necesarios para re-armarlos.

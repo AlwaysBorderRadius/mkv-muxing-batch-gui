@@ -24,7 +24,13 @@ Decisión: esperar hasta que el banner moleste de verdad.
 
 ## Features
 
-### Jobs sin vídeo (`has_video`, backport pendiente de `d857ea2`)
+### Jobs sin vídeo (`has_video`, backport de `d857ea2` + `91c3309`)
+
+Hecho y publicado en v3.2.0: portado parcial en `e4433ac`
+(audio "Original Language" + salida `.mks` sin `has_video`), completado en
+`b1f009b` (filas `.mks` automáticas) + `556b96c` (guards para jobs sin
+vídeo). Se conserva aquí el contexto original; los límites conocidos están
+abajo.
 
 **Para qué sirve:** muxear solo audio/subtítulos/adjuntos sin ningún
 vídeo fuente, generando un `.mks`. Casos reales: empaquetar un pack de
@@ -36,7 +42,7 @@ nombre del subtítulo como plantilla de salida (`output_N.mkv` si ni eso
 hay) y `video_name_absolute = ""` para que nada lo confunda con un
 fichero fuente real.
 
-**Qué tocaría en nuestro código:**
+**Qué se tocó en nuestro código:**
 
 1. `JobQueueTable.set_row_value_name` / `setup_queue`: filas sin vídeo
    con plantilla de nombre + `has_video = False`.
@@ -49,17 +55,16 @@ fichero fuente real.
    `if has_video` en ambos y en el worker del diálogo de análisis.
    Columna "Size Before" y `MuxSetting.file_size` asumen fuente en disco.
 5. Riesgo UX: filas "fantasma" si el usuario no entiende por qué hay un
-   job sin vídeo.
+   job sin vídeo (mitigado: las filas extra solo nacen de subtítulos
+   huérfanos, ver límites abajo).
 
-Hacer en un build propio con pruebas manuales, no mezclado con otra cosa.
-
-## Límites conocidos (tras `b1f009b`)
+## Límites conocidos (tras `b1f009b` + `556b96c`, v3.2.0)
 
 La fila `.mks` nace del subtítulo huérfano más largo: si hay más filas
 de vídeo que de subtítulos no hay `.mks` extra; si hay más subtítulos
 que vídeos, las filas extra son `.mks` automáticos. No hay UI para crear
 un `.mks` a mano ni para elegir qué subtítulo lo nombra (siempre el del
-grupo 0). El diálogo de Fonts Analysis muestra "Episode N (no video)"
+grupo 0). El diálogo de `FontsAnalysisDialog` muestra "Episode N (no video)"
 para esas filas.
 
 ## Deuda técnica aceptada (reviewer `efc6c05`, ronda `18fe425`)

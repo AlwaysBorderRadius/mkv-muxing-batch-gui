@@ -30,13 +30,9 @@ Orígenes: `TODO.txt` (absorbido y eliminado: bug + pestaña de metadatos),
 
 - `72335d9` + `f9d677b` (fiabilidad de arranque, MKVToolNix junto al exe):
   ya portado como `dbd6cb2` (ver fila en `docs/upstream-tracking.md`).
+  Los jobs sin vídeo (`has_video`) se completaron y publicaron en v3.2.0
+  (`e4433ac` + `b1f009b` + guards `556b96c`; límites en `docs/backlog.md`).
   Nada pendiente en este apartado.
-
-### `has_video` / jobs sin vídeo: NO es roadmap, sigue aparcado
-
-- Seguimiento en `docs/backlog.md` (`has_video`, backport parcial de
-  `d857ea2` en `e4433ac`). Solo sube a roadmap cuando se active,
-  en su propio build con pruebas manuales.
 
 ## Infra / releases
 
