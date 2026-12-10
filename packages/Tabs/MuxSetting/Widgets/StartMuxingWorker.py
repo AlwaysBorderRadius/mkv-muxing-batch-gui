@@ -326,6 +326,10 @@ class StartMuxingWorker(QObject):
         )
 
     def receive_muxing_progress_data(self, params: MuxingParams):
+        # Drop late progress from a previous job (its status cell is gone;
+        # painting on it only produces 'already deleted' warnings).
+        if params.index != self.current_job:
+            return
         if params.error:
             if GlobalSetting.MUX_SETTING_ABORT_ON_ERRORS:
                 self.pause = True

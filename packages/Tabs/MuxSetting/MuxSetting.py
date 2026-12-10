@@ -915,6 +915,10 @@ class MuxSettingTab(QWidget):
         GlobalSetting.MUX_SETTING_KEEP_LOG_FILE = bool(state)
 
     def start_multiplexing_button_clicked(self):
+        # Reset per-mux decision: a previous fast mux must never leak its
+        # mode into this one. check_if_mkvpropedit_wanted_to_be_used sets it
+        # fresh (dialog) or leaves it False (external tracks -> mkvmerge).
+        GlobalSetting.USE_MKVPROPEDIT = False
         mkvpropedit_wanted_to_be_used = check_if_mkvpropedit_wanted_to_be_used(
             window_parent=self
         )
@@ -950,6 +954,12 @@ class MuxSettingTab(QWidget):
             # log stays at its AppData location, nothing to copy.
             return
         destination = GlobalSetting.DESTINATION_FOLDER_PATH
+        if not destination:
+            # Fast (mkvpropedit) muxes skip check_destination_path, so the
+            # global may still be empty even with a default shown in the UI.
+            destination = self.destination_path_lineEdit.text().strip()
+            if destination:
+                GlobalSetting.DESTINATION_FOLDER_PATH = destination
         if not destination or not os.path.isdir(destination):
             error_dialog = ErrorMuxingDialog(
                 window_title="Log File Not Saved",
