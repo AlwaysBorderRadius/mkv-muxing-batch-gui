@@ -66,7 +66,7 @@ cx_Freeze.setup(
             "script": "main.py",
             "base": "gui",
             "icon": f"Resources/Icons/App{icon_suffix}",
-            "copyright": "Copyright (c) Khaoklong51",
+            "copyright": "Copyright (c) AlwaysBorderRadius",
             "target_name": "mkv-muxing-batch-gui",
         }
     ],
