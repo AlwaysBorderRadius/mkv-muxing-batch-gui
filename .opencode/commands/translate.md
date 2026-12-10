@@ -7,7 +7,7 @@ Si se edita el ES, hay que regenerar el EN con este flujo antes del merge.
 
 1. Fuentes congeladas pre-merge: `README.es.md` en `dev` + notas del preview
    (`.dist/vN-notes.md` de `/changelog-preview`). Si el draft ya existe y su cuerpo ES
-   esta mas pulido (via `gh release view vN --json body`), ese manda; si discrepan,
+   esta mas pulido (via `gh release view vN -R AlwaysBorderRadius/mkv-muxing-batch-gui --json body`, ese manda; si discrepan,
    pregunta.
 2. Genera `README.md` (traduccion fiel del ES como portada en ingles, con cabecera
    `[🇬🇧 English](README.md) | 🇪🇸 Español` en ES y `🇬🇧 English | [🇪🇸 Español](README.es.md)`
