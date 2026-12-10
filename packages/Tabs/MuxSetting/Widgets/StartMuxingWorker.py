@@ -75,7 +75,7 @@ class StartMuxingWorker(QObject):
     finished_paused_signal = Signal()
     cancel_signal = Signal()
     mkvpropedit_good_signal = Signal()
-    progress_signal = Signal(MuxingParams)
+    progress_signal = Signal(object)
     crc_progress_signal = Signal(int)
     job_succeeded_signal = Signal(int)
     job_failed_signal = Signal(int)
@@ -119,44 +119,47 @@ class StartMuxingWorker(QObject):
         self.start_crc_calculating_process_worker.stop = True
 
     def next_job(self):
-        if self.cancel:
-            self.stop_all_threads()
-            self.cancel_signal.emit()
-            return
-        self.current_job += 1
-        if self.current_job == len(self.data):
-            self.stop_all_threads()
-            self.finished_all_jobs_signal.emit()
-            return
-        if self.pause:
-            self.stop_all_threads()
-            self.finished_paused_signal.emit()
-            return
-
-        job = self.data[self.current_job]
-        if not job.done or (
-            job.error_occurred
-            and job.muxing_message.find("There is not enough space") != -1
-        ):
-            merge_job = GetJsonForMkvmergeJob(job)
-            if merge_job.is_effectively_empty():
-                job.done = True
-                job.error_occurred = True
-                job.muxing_message = (
-                    "Nothing to mux for this job: no new tracks to add and "
-                    "no changes to the existing ones. Check that the video, "
-                    "subtitle, audio or attachment rows still match after "
-                    "removing/re-adding files."
-                )
-                self.job_failed_signal.emit(self.current_job)
-                if GlobalSetting.MUX_SETTING_ABORT_ON_ERRORS:
-                    self.pause = True
-                self.next_job()
+        while True:
+            if self.cancel:
+                self.stop_all_threads()
+                self.cancel_signal.emit()
                 return
-            if GlobalSetting.VIDEO_SOURCE_MKV_ONLY and job.has_video:
-                GetJsonForMkvpropeditJob(job)
-            else:
-                self.always_use_mkvmerge = True
+            self.current_job += 1
+            if self.current_job == len(self.data):
+                self.stop_all_threads()
+                self.finished_all_jobs_signal.emit()
+                return
+            if self.pause:
+                self.stop_all_threads()
+                self.finished_paused_signal.emit()
+                return
+
+            job = self.data[self.current_job]
+            if not job.done or (
+                job.error_occurred
+                and job.muxing_message.find("There is not enough space") != -1
+            ):
+                merge_job = GetJsonForMkvmergeJob(job)
+                if merge_job.is_effectively_empty():
+                    # Route through the normal started/failed sequence so
+                    # the status cell and widget exist (no None.deleteLater).
+                    self.job_started_signal.emit(self.current_job)
+                    job.done = True
+                    job.error_occurred = True
+                    job.muxing_message = (
+                        "Nothing to mux for this job: no new tracks to add and "
+                        "no changes to the existing ones. Check that the video, "
+                        "subtitle, audio or attachment rows still match after "
+                        "removing/re-adding files."
+                    )
+                    self.job_failed_signal.emit(self.current_job)
+                    if GlobalSetting.MUX_SETTING_ABORT_ON_ERRORS:
+                        self.pause = True
+                    continue
+                if GlobalSetting.VIDEO_SOURCE_MKV_ONLY and job.has_video:
+                    GetJsonForMkvpropeditJob(job)
+                else:
+                    self.always_use_mkvmerge = True
             if self.always_use_mkvpropedit:
                 self.job_started_signal.emit(self.current_job)
                 self.start_mkvpropedit_muxing()
@@ -172,8 +175,9 @@ class StartMuxingWorker(QObject):
                     self.always_use_mkvmerge = True
                     self.job_started_signal.emit(self.current_job)
                     self.start_mkvmerge_muxing()
-        else:
-            self.next_job()
+                return
+            # Job already done (or failed for another reason): skip it.
+            continue
 
     # noinspection PyAttributeOutsideInit
     def start_mkvpropedit_muxing(self):

@@ -1,5 +1,6 @@
 import time
 import traceback
+from dataclasses import replace
 
 from PySide6.QtCore import Signal, QObject, QThread
 
@@ -24,9 +25,9 @@ def get_int_from_string(string):
 
 
 class ReadFromMkvmergeLogWorker(QObject):
-    finished_job_signal = Signal(str)
+    finished_job_signal = Signal(object)
     all_finished = Signal()
-    send_muxing_progress_data_signal = Signal(MuxingParams)
+    send_muxing_progress_data_signal = Signal(object)
 
     def __init__(self, job_index):
         super().__init__()
@@ -38,31 +39,39 @@ class ReadFromMkvmergeLogWorker(QObject):
         try:
             while not self.stop:
                 if not self.wait:
-                    muxing_params = MuxingParams()
-                    muxing_params.index = self.job_index
-                    muxing_params.progress = 0
+                    base_params = MuxingParams(index=self.job_index, progress=0)
                     with open(
                         GlobalFiles.MuxingLogFilePath, "a+", encoding="UTF-8"
                     ) as log_file:
+                        emitted_error = False
                         for line in next_line(log_file):
                             if line.find("Progress:") != -1:
                                 new_progress = get_int_from_string(line)
-                                muxing_params.progress = new_progress
-                                self.send_muxing_progress_data_signal.emit(muxing_params)
+                                self.send_muxing_progress_data_signal.emit(
+                                    replace(base_params, progress=new_progress)
+                                )
                             elif line.find("Error in the Matroska file structure") != -1:
-                                muxing_params.error = True
-                                muxing_params.message = line
-                                self.send_muxing_progress_data_signal.emit(muxing_params)
+                                self.send_muxing_progress_data_signal.emit(
+                                    replace(base_params, error=True, message=line)
+                                )
+                                emitted_error = True
                             elif line.find("Multiplexing took") != -1:
-                                muxing_params.progress = 100
-                                self.send_muxing_progress_data_signal.emit(muxing_params)
+                                self.send_muxing_progress_data_signal.emit(
+                                    replace(base_params, progress=100)
+                                )
                                 break
                             elif line.find("Error: ") != -1:
-                                muxing_params.error = True
-                                muxing_params.message = line
-                                self.send_muxing_progress_data_signal.emit(muxing_params)
+                                self.send_muxing_progress_data_signal.emit(
+                                    replace(base_params, error=True, message=line)
+                                )
+                                emitted_error = True
                                 break
-                    self.finished_job_signal.emit(muxing_params)
+                    final_params = replace(
+                        base_params,
+                        progress=100 if not emitted_error else 0,
+                        error=emitted_error,
+                    )
+                    self.finished_job_signal.emit(final_params)
                     self.wait = True
 
                 else:

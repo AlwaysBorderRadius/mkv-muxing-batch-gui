@@ -334,6 +334,14 @@ def calculate_size_after_muxing(finished_job: SingleJobData):
 
 
 def rename_file(file_name_old_crc_absolute_path, file_name_with_crc_absolute_path):
+    if not file_name_old_crc_absolute_path or not os.path.isfile(
+        file_name_old_crc_absolute_path
+    ):
+        logging.warning(
+            "rename_file skipped, source does not exist: %s",
+            file_name_old_crc_absolute_path,
+        )
+        return
     for i in range(500):
         try:
             os.rename(file_name_old_crc_absolute_path, file_name_with_crc_absolute_path)

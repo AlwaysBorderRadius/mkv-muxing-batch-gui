@@ -46,11 +46,17 @@ class SubtitleTabManager(GlobalSetting):
 
     def connect_signals(self):
         self.subtitle_tab_comboBox.current_tab_changed_signal.connect(
-            self.change_current_tab
+            self.change_current_tab, Qt.ConnectionType.UniqueConnection
         )
-        self.subtitle_tab_comboBox.create_new_tab_signal.connect(self.create_new_tab)
-        self.subtitle_tab_delete_button.remove_tab_signal.connect(self.delete_current_tab)
-        self.tab_clicked_signal.connect(self.tab_clicked)
+        self.subtitle_tab_comboBox.create_new_tab_signal.connect(
+            self.create_new_tab, Qt.ConnectionType.UniqueConnection
+        )
+        self.subtitle_tab_delete_button.remove_tab_signal.connect(
+            self.delete_current_tab, Qt.ConnectionType.UniqueConnection
+        )
+        self.tab_clicked_signal.connect(
+            self.tab_clicked, Qt.ConnectionType.UniqueConnection
+        )
         for subtitle_tab in self.subtitle_tabs:
             subtitle_tab.reference_selected_signal.connect(
                 self.sync_reference_checkboxes, Qt.ConnectionType.UniqueConnection

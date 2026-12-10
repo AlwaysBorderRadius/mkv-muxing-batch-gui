@@ -1,5 +1,6 @@
 import time
 import traceback
+from dataclasses import replace
 
 from PySide6.QtCore import Signal, QObject, QThread
 
@@ -21,7 +22,7 @@ def next_line(file):
 class ReadFromMkvpropeditLogWorker(QObject):
     finished_job_signal = Signal()
     all_finished = Signal()
-    send_muxing_progress_data_signal = Signal(MuxingParams)
+    send_muxing_progress_data_signal = Signal(object)
 
     def __init__(self, job_index):
         super().__init__()
@@ -33,9 +34,7 @@ class ReadFromMkvpropeditLogWorker(QObject):
         try:
             while not self.stop:
                 if not self.wait:
-                    muxing_params = MuxingParams()
-                    muxing_params.index = self.job_index
-                    muxing_params.progress = 0
+                    base_params = MuxingParams(index=self.job_index, progress=0)
                     with open(
                         GlobalFiles.MuxingLogFilePath, "a+", encoding="UTF-8"
                     ) as log_file:
@@ -44,13 +43,14 @@ class ReadFromMkvpropeditLogWorker(QObject):
                                 line.find("Done.") != -1
                                 or line.find("No changes were made") != -1
                             ):
-                                muxing_params.progress = 100
-                                self.send_muxing_progress_data_signal.emit(muxing_params)
+                                self.send_muxing_progress_data_signal.emit(
+                                    replace(base_params, progress=100)
+                                )
                                 break
                             elif line.find("Error:") != -1:
-                                muxing_params.error = True
-                                muxing_params.message = line
-                                self.send_muxing_progress_data_signal.emit(muxing_params)
+                                self.send_muxing_progress_data_signal.emit(
+                                    replace(base_params, error=True, message=line)
+                                )
                                 break
                     self.finished_job_signal.emit()
                     self.wait = True

@@ -75,8 +75,10 @@ def logger_exception(exception_type, exception_value, exception_trace_back):
 
 
 def setup_logger():
-    # force=True: GlobalFiles already called basicConfig at import time;
-    # without it our handlers would never attach and app_log.txt stays empty.
+    # GlobalFiles already called basicConfig at import time (tool detection
+    # logs); force=True replaces those handlers so app_log.txt gets ours.
+    # Re-emit the resolved tool paths/versions so startup diagnostics are
+    # not lost with the replaced handlers.
     logging.basicConfig(
         format="(%(asctime)s): %(name)s [%(levelname)s]: %(message)s",
         datefmt="%m/%d/%Y %I:%M:%S %p",
@@ -88,6 +90,15 @@ def setup_logger():
             logging.StreamHandler(),
         ],
         force=True,
+    )
+    logging.info("mkvmerge: %s (%s)", GlobalFiles.MKVMERGE_PATH, GlobalFiles.MKVMERGE_VERSION)
+    logging.info(
+        "mkvpropedit: %s (%s)",
+        GlobalFiles.MKVPROPEDIT_PATH,
+        GlobalFiles.MKVPROPEDIT_VERSION,
+    )
+    logging.info(
+        "mkvextract: %s (%s)", GlobalFiles.MKVEXTRACT_PATH, GlobalFiles.MKVEXTRACT_VERSION
     )
     sys.excepthook = logger_exception
 

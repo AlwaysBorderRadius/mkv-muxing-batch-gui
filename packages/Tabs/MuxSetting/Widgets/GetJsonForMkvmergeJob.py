@@ -1318,6 +1318,14 @@ class GetJsonForMkvmergeJob:
             or self.attachments_attach_command
             or self.chapter_attach_command
         )
+        reorder_requested = bool(
+            GlobalSetting.VIDEO_OLD_TRACKS_VIDEOS_REORDER_ACTIVATED
+            or GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_REORDER_ACTIVATED
+            or GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_REORDER_ACTIVATED
+        )
+        # NOTE: track_order_command is excluded on purpose: the setup_*
+        # methods always emit the natural order even when no reorder was
+        # requested, which is a no-op for mkvmerge, not real work.
         has_old_changes = bool(
             self.old_video_append_command
             or self.old_audio_append_command
@@ -1329,7 +1337,7 @@ class GetJsonForMkvmergeJob:
             or self.specify_subtitle_track_source_video_command
             or self.specify_audio_track_source_video_command
             or self.video_default_duration_fps_command
-            or self.track_order_command
+            or (reorder_requested and self.track_order_command)
         )
         return not has_new_content and not has_old_changes
 

@@ -391,7 +391,9 @@ class MuxSettingTab(QWidget):
     def setup_keep_log_file_checkBox(self):
         self.keep_log_file_checkBox.setText("Keep Log File")
         self.keep_log_file_checkBox.setToolTip(
-            "log file will located in the source folder after finished muxing"
+            "Copy the muxing log file into the destination folder after "
+            "finished muxing (not used in overwrite mode: leave the "
+            "destination empty)"
         )
 
     def setup_discard_old_attachments_checkBox(self):
@@ -941,33 +943,37 @@ class MuxSettingTab(QWidget):
         self.clear_job_queue_button.setDisabled(True)
 
     def check_if_want_to_keep_log_file(self):
-        if GlobalSetting.MUX_SETTING_KEEP_LOG_FILE:
-            if not GlobalSetting.OVERWRITE_SOURCE_FILES:
-                destination = GlobalSetting.DESTINATION_FOLDER_PATH
-                if not destination or not os.path.isdir(destination):
-                    error_dialog = ErrorMuxingDialog(
-                        window_title="Log File Not Saved",
-                        info_message="Can't save log file: the destination folder does "
-                        "not exist or is not set.\nThe muxing log is still available at:\n"
-                        + str(GlobalFiles.MuxingLogFilePath),
-                        parent=self,
-                    )
-                    error_dialog.execute()
-                    return
-                try:
-                    copy2(
-                        GlobalFiles.MuxingLogFilePath,
-                        destination,
-                    )
-                except OSError as e:
-                    write_to_log_file(e)
-                    error_dialog = ErrorMuxingDialog(
-                        window_title="Permission Denied",
-                        info_message="Can't save log file, MKV Muxing Batch GUI lacks write "
-                        "permissions on Destination folder",
-                        parent=self,
-                    )
-                    error_dialog.execute()
+        if not GlobalSetting.MUX_SETTING_KEEP_LOG_FILE:
+            return
+        if GlobalSetting.OVERWRITE_SOURCE_FILES:
+            # Overwrite mode has no separate destination folder; the mux
+            # log stays at its AppData location, nothing to copy.
+            return
+        destination = GlobalSetting.DESTINATION_FOLDER_PATH
+        if not destination or not os.path.isdir(destination):
+            error_dialog = ErrorMuxingDialog(
+                window_title="Log File Not Saved",
+                info_message="Can't save log file: the destination folder does "
+                "not exist or is not set.\nThe muxing log is still available at:\n"
+                + str(GlobalFiles.MuxingLogFilePath),
+                parent=self,
+            )
+            error_dialog.execute()
+            return
+        try:
+            copy2(
+                GlobalFiles.MuxingLogFilePath,
+                destination,
+            )
+        except OSError as e:
+            write_to_log_file(e)
+            error_dialog = ErrorMuxingDialog(
+                window_title="Permission Denied",
+                info_message="Can't save log file, MKV Muxing Batch GUI lacks write "
+                "permissions on Destination folder",
+                parent=self,
+            )
+            error_dialog.execute()
 
     def pause_multiplexing_button_clicked(self):
         self.job_queue_layout.pause_muxing()

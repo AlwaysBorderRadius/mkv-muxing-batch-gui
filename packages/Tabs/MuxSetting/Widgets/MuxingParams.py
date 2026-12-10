@@ -1,15 +1,15 @@
-from PySide6.QtCore import QObject
+from dataclasses import dataclass
 
 
-class MuxingParams(QObject):
-    """Progress payload sent across threads via Qt signals.
+@dataclass(frozen=True)
+class MuxingParams:
+    """Immutable progress payload sent across threads via Qt signals.
 
-    QObject (not a plain class) so Shiboken can pass it queued between the
-    log-reader threads and the GUI thread without copy-convert errors."""
+    Frozen dataclass (not QObject): each emit carries its own snapshot, so
+    the reader thread never mutates what the GUI thread is reading. Qt
+    delivers it as Signal(object) without metatype registration."""
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.index = 0
-        self.progress = 0
-        self.error = False
-        self.message = "Muxing Done Successfully"
+    index: int = 0
+    progress: int = 0
+    error: bool = False
+    message: str = "Muxing Done Successfully"
