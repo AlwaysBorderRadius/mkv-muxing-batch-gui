@@ -250,7 +250,7 @@ class GetJsonForMkvmergeJob:
                     check_for_system_backslash_path(self.job.chapter_name_absolute)
                 )
             elif GlobalSetting.CHAPTER_DISCARD_OLD:
-                self.discard_old_attachments_command = add_json_line("--no-chapters")
+                self.discard_old_attachments_command += add_json_line("--no-chapters")
 
     def setup_video_default_duration_fps_command(self):
         if GlobalSetting.VIDEO_DEFAULT_DURATION_FPS not in ["", "Default"]:
@@ -1308,10 +1308,11 @@ class GetJsonForMkvmergeJob:
 
         That happens when no new tracks are added and nothing about the
         old ones is changed (no keep/reorder/discard/default/forced,
-        no chapters, no attachments, no track order, no default
-        duration): only ui-language + output + bare input remain.
-        Launching it wastes a run and reports a confusing success, so
-        the caller must refuse it with a clear message instead."""
+        no chapters, no attachments, no default duration): only
+        ui-language + output + bare input (+ the always-emitted natural
+        --track-order, which is a no-op) remain. Launching it wastes a
+        run and reports a confusing success, so the caller must refuse
+        it with a clear message instead."""
         has_new_content = bool(
             self.new_audio_append_command
             or self.new_subtitle_append_command

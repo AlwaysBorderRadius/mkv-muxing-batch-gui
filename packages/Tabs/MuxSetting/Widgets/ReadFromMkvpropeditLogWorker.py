@@ -1,12 +1,22 @@
 import time
 import traceback
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from PySide6.QtCore import Signal, QObject, QThread
 
 from packages.Startup import GlobalFiles
 from packages.Tabs.GlobalSetting import write_to_log_file
 from packages.Tabs.MuxSetting.Widgets.MuxingParams import MuxingParams
+
+
+@dataclass(frozen=True)
+class FinishedJobInfo:
+    """Terminal snapshot of a log-reader thread (mkvmerge and mkvpropedit
+    share this type so both finished_job_signal stay symmetric)."""
+
+    job_index: int = -1
+    had_error: bool = False
+    message: str = ""
 
 
 def next_line(file):
@@ -20,7 +30,7 @@ def next_line(file):
 
 
 class ReadFromMkvpropeditLogWorker(QObject):
-    finished_job_signal = Signal()
+    finished_job_signal = Signal(object)
     all_finished = Signal()
     send_muxing_progress_data_signal = Signal(object)
 
@@ -52,7 +62,9 @@ class ReadFromMkvpropeditLogWorker(QObject):
                                     replace(base_params, error=True, message=line)
                                 )
                                 break
-                    self.finished_job_signal.emit()
+                    self.finished_job_signal.emit(
+                        FinishedJobInfo(job_index=self.job_index)
+                    )
                     self.wait = True
                 else:
                     QThread.msleep(50)

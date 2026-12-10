@@ -1147,6 +1147,9 @@ class JobQueueTable(TableWidget):
 
     # noinspection PyAttributeOutsideInit
     def start_muxing(self):
+        if GlobalSetting.MUXING_ON:
+            return
+        GlobalSetting.MUXING_ON = True
         self.start_muxing_thread = QThread()
         self.start_muxing_worker = StartMuxingWorker(self.data)
         self.start_muxing_worker.moveToThread(self.start_muxing_thread)
@@ -1256,8 +1259,8 @@ class JobQueueTable(TableWidget):
     def update_status_job_widget(self, new_progress):
         try:
             self.job_status_widget.update_progress(new_progress=new_progress)
-        except Exception:
-            pass
+        except (AttributeError, RuntimeError) as error:
+            logging.warning("Could not update job status widget: %s", error)
 
     def delete_source_file_if_overwritten_enabled(self, job_index):
         if (
@@ -1359,13 +1362,23 @@ class JobQueueTable(TableWidget):
         self.set_row_value_size_after_muxing(self.data[job_index], job_index)
 
     def set_job_status_ok(self, row_index):
-        self.job_status_widget.stop_loading()
-        self.cellWidget(row_index, self.column_ids["Status"]).deleteLater()
+        try:
+            self.job_status_widget.stop_loading()
+        except (AttributeError, RuntimeError):
+            pass
+        status_cell = self.cellWidget(row_index, self.column_ids["Status"])
+        if status_cell is not None:
+            status_cell.deleteLater()
         self.setCellWidget(row_index, self.column_ids["Status"], OkCell(tool_tip="Done"))
 
     def set_job_status_bad(self, row_index):
-        self.job_status_widget.stop_loading()
-        self.cellWidget(row_index, self.column_ids["Status"]).deleteLater()
+        try:
+            self.job_status_widget.stop_loading()
+        except (AttributeError, RuntimeError):
+            pass
+        status_cell = self.cellWidget(row_index, self.column_ids["Status"])
+        if status_cell is not None:
+            status_cell.deleteLater()
         self.setCellWidget(
             row_index,
             self.column_ids["Status"],
@@ -1393,5 +1406,5 @@ class JobQueueTable(TableWidget):
     def delete_video_output_with_zero_size(self, file_path):
         try:
             os.remove(file_path)
-        except Exception:
-            pass
+        except OSError as error:
+            logging.warning("Could not delete zero-size output %s: %s", file_path, error)

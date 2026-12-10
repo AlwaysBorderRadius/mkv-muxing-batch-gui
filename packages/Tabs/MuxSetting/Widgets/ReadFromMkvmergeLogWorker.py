@@ -1,6 +1,6 @@
 import time
 import traceback
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from PySide6.QtCore import Signal, QObject, QThread
 
@@ -21,7 +21,19 @@ def next_line(file):
 
 def get_int_from_string(string):
     string_digits = "".join(x for x in string if x.isdigit())
+    if not string_digits:
+        return 0
     return int(string_digits)
+
+
+@dataclass(frozen=True)
+class FinishedJobInfo:
+    """Terminal snapshot of a log-reader thread (mkvmerge and mkvpropedit
+    share this type so both finished_job_signal stay symmetric)."""
+
+    job_index: int = -1
+    had_error: bool = False
+    message: str = ""
 
 
 class ReadFromMkvmergeLogWorker(QObject):
@@ -71,7 +83,14 @@ class ReadFromMkvmergeLogWorker(QObject):
                         progress=100 if not emitted_error else 0,
                         error=emitted_error,
                     )
-                    self.finished_job_signal.emit(final_params)
+                    self.send_muxing_progress_data_signal.emit(final_params)
+                    self.finished_job_signal.emit(
+                        FinishedJobInfo(
+                            job_index=self.job_index,
+                            had_error=emitted_error,
+                            message="mkvmerge log finished",
+                        )
+                    )
                     self.wait = True
 
                 else:

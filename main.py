@@ -91,14 +91,18 @@ def setup_logger():
         ],
         force=True,
     )
-    logging.info("mkvmerge: %s (%s)", GlobalFiles.MKVMERGE_PATH, GlobalFiles.MKVMERGE_VERSION)
+    logging.info(
+        "mkvmerge: %s (%s)", GlobalFiles.MKVMERGE_PATH, GlobalFiles.MKVMERGE_VERSION
+    )
     logging.info(
         "mkvpropedit: %s (%s)",
         GlobalFiles.MKVPROPEDIT_PATH,
         GlobalFiles.MKVPROPEDIT_VERSION,
     )
     logging.info(
-        "mkvextract: %s (%s)", GlobalFiles.MKVEXTRACT_PATH, GlobalFiles.MKVEXTRACT_VERSION
+        "mkvextract: %s (%s)",
+        GlobalFiles.MKVEXTRACT_PATH,
+        GlobalFiles.MKVEXTRACT_VERSION,
     )
     sys.excepthook = logger_exception
 

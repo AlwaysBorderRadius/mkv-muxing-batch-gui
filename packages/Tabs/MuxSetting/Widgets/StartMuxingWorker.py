@@ -108,6 +108,7 @@ class StartMuxingWorker(QObject):
             if self.current_job == len(self.data):
                 self.stop_all_threads()
                 self.finished_all_jobs_signal.emit()
+                return
             self.next_job()
         except Exception:
             write_to_log_file(traceback.format_exc())
@@ -153,8 +154,10 @@ class StartMuxingWorker(QObject):
                         "removing/re-adding files."
                     )
                     self.job_failed_signal.emit(self.current_job)
-                    if GlobalSetting.MUX_SETTING_ABORT_ON_ERRORS:
-                        self.pause = True
+                    # NOTE: deliberately not pausing the queue here even
+                    # with ABORT_ON_ERRORS: an empty job is a benign no-op
+                    # (misaligned rows), not a mux failure. Pausing would
+                    # block the remaining valid jobs.
                     continue
                 if GlobalSetting.VIDEO_SOURCE_MKV_ONLY and job.has_video:
                     GetJsonForMkvpropeditJob(job)
@@ -163,9 +166,11 @@ class StartMuxingWorker(QObject):
             if self.always_use_mkvpropedit:
                 self.job_started_signal.emit(self.current_job)
                 self.start_mkvpropedit_muxing()
+                return
             elif self.always_use_mkvmerge:
                 self.job_started_signal.emit(self.current_job)
                 self.start_mkvmerge_muxing()
+                return
             else:
                 if GlobalSetting.USE_MKVPROPEDIT:
                     self.always_use_mkvpropedit = True
@@ -339,7 +344,10 @@ class StartMuxingWorker(QObject):
         GlobalSetting.MUXING_ON = False
         self.next_job()
 
-    def finished_read_log(self):
+    def finished_read_log(self, _info=None):
+        # _info carries the FinishedJobInfo snapshot; the error itself
+        # already arrived via send_muxing_progress_data_signal, so only
+        # the barrier count matters here.
         self.finished_read_log_and_muxing += 1
         if self.finished_read_log_and_muxing == 2:  # both threads end
             self.add_footer_info_to_log_file()
