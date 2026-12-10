@@ -114,8 +114,11 @@ git push fork upstream-last-reviewed --force
   no después) → `/release` empaqueta el final y crea/actualiza
   el draft (`--draft` siempre; mismo tag = backup + update in place;
   tag publicado = abortar). Cuerpos editados a mano en la web se
-  preservan: solo se refrescan `## Descargas` / `## Downloads` y los
-  placeholders `TODO-EN` / `TODO-EN-TABLE`, regenerar
+  preservan: solo se refrescan nav con anclas, `<a id>`, headings
+  `## 🇪🇸 Novedades` / `## 🇬🇧 What's new` (wrapper `<details>` solo en EN),
+  `## 📦 Descargas` / `## 📦 Downloads`,
+  `## 🔄 Instrucciones para actualizar` / `## 🔄 Update instructions` y los
+  placeholders `TODO-EN` / `TODO-EN-INSTRUCTIONS` / `TODO-EN-TABLE` intactos, regenerar
   todo exige orden explícita.
 - Publish manual en la web. Beta privada = ficheros de `.dist/` a mano,
   sin tag/draft/merge.

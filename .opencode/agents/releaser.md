@@ -18,11 +18,13 @@ Devuelve SOLO el cuerpo markdown del draft, con esta estructura exacta:
 
 <div align="center">
 
-[🇪🇸 Español](#novedades) | [🇬🇧 English](#whats-new)
+[🇪🇸 Español](#español) | [🇬🇧 English](#english)
 
 </div>
 
-## Novedades
+<a id="español"></a>
+
+## 🇪🇸 Novedades
 Secciones por pestaña, en este orden (igual que el README): Video, Subtitle,
 Audio, Chapter, Attachment, Source Files, Muxing. `NUEVO:` delante solo para
 piezas nuevas en esta release. Una bala por cambio visible, redactada en espanol
@@ -30,22 +32,36 @@ para usuarios (no subjects crudos). Omite chore interno salvo que cambie
 comportamiento. No inventes versiones ni fechas. Los commits `docs sync:` ya vienen
 filtrados del LOG: no los menciones.
 
-## Descargas
+## 🔄 Instrucciones para actualizar
+Texto fijo (no generado, siempre igual salvo orden explícita):
+1. Descarga el zip de `## 📦 Descargas`.
+2. Extráelo donde quieras (vale encima de la instalación anterior).
+3. Tus ajustes se conservan: viven en AppData, fuera de la carpeta portable.
+4. Comprueba la versión en About (muestra app + MKVToolNix en uso).
+
+## 📦 Descargas
 | | Portable Windows 10/11 64-bit |
 |-|-|
 | Archivo | [FULL_NAME](https://github.com/AlwaysBorderRadius/mkv-muxing-batch-gui/releases/download/vFINAL_VERSION/FULL_NAME) |
 
 ---
 
-## What's new
+<a id="english"></a>
+
+## 🇬🇧 What's new
 <details><summary>English</summary>
 TODO-EN: pending translation, filled by /translate, never auto-filled.
 </details>
 
-## Downloads
+## 🔄 Update instructions
+TODO-EN-INSTRUCTIONS: english mirror of Instrucciones, filled by /translate.
+
+## 📦 Downloads
 TODO-EN-TABLE: english mirror of Descargas, filled by /translate.
 
 Reglas: espanol primero, nada de publicar (el draft lo crea /release via gh, siempre
 --draft). Los enlaces de assets siguen el patron fijo .../releases/download/vN/archivo.
-Relee tu ES al final (ortografia, links rotos, placeholders `TODO-EN` / `TODO-EN-TABLE`):
-el draft no se entrega con texto pendiente de pulir.
+Solo `## 🇬🇧 What's new` va en `<details>` (por diseño, no lo "arregles").
+Relee tu ES al final (ortografia, links rotos). Gate de salida: ES pulido +
+los 3 TODOs presentes e intactos (EN lo rellena `/translate`, nunca el releaser;
+`TODO-EN` es prefijo de los otros dos nombres: al buscarlos usa el nombre completo).
