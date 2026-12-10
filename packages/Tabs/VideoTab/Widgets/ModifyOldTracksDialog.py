@@ -179,6 +179,7 @@ class ModifyOldTracksDialog(MyDialog):
                 f"Information About Video Track [{convert_string_integer_to_two_digit_string(track_id)}] Across Videos:"
             )
         self.track_info_table.setup_info(track_id=track_id)
+        self.track_info_table.set_channels_visible(track_type == "audio")
 
     def update_current_tab(self, tab_id):
         if tab_id == 0:

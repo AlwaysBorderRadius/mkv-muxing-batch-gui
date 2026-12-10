@@ -76,7 +76,7 @@ class TrackInfoTable(TableWidget):
 
     def setup_horizontal_header(self):
         self.horizontal_header.setSectionResizeMode(
-            self.column_ids.Video_Name, QHeaderView.ResizeMode.Interactive
+            self.column_ids.Video_Name, QHeaderView.ResizeMode.Stretch
         )
         self.horizontal_header.setSectionResizeMode(
             self.column_ids.Found, QHeaderView.ResizeMode.Fixed
@@ -97,8 +97,13 @@ class TrackInfoTable(TableWidget):
             self.column_ids.Format, QHeaderView.ResizeMode.Interactive
         )
         self.horizontal_header.setSectionResizeMode(
-            self.column_ids.Channels, QHeaderView.ResizeMode.Stretch
+            self.column_ids.Channels, QHeaderView.ResizeMode.Fixed
         )
+
+    def set_channels_visible(self, visible: bool):
+        # Channels only carries audio data: hide the column elsewhere so it
+        # never takes space in the video/subtitle tabs.
+        self.setColumnHidden(self.column_ids.Channels, not visible)
 
     def set_row_value_video_name(self, row_id: int, video_name: str | Path):
         item = QTableWidgetItem(str(video_name))
