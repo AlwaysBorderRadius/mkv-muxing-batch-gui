@@ -11,13 +11,19 @@
 *.pyc
 test*.*
 .venv
-build
-dist
+/build/
+/dist/
+/.dist/
 Resources/Tools/Windows64/mkvmerge.exe
 Resources/Tools/Windows64/mkvpropedit.exe
+Resources/Tools/Windows64/mkvextract.exe
+Resources/Tools/Windows64/lib
 Resources/Tools/Linux/mkvmerge
 Resources/Tools/Linux/mkvpropedit
+Resources/Tools/Linux/mkvextract
 Resources/Tools/Linux/lib
 Resources/Tools/Other Systems/mkvmerge
 Resources/Tools/Other Systems/mkvpropedit
+Resources/Tools/Other Systems/mkvextract
+Resources/Tools/Other Systems/lib
 *.egg-info/

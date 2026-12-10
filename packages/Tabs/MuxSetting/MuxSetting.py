@@ -161,20 +161,25 @@ def check_if_mkvpropedit_wanted_to_be_used(window_parent):
     return "No"
 
 
+def _safe_getsize(path) -> int:
+    try:
+        return os.path.getsize(path)
+    except Exception:
+        return 0
+
+
 def get_approximate_size_of_output_of_job(job):
     file_size = 0
-    try:
-        file_size += os.path.getsize(job.video_name_absolute)
-    except Exception:
-        return file_size
+    if job.has_video:
+        file_size += _safe_getsize(job.video_name_absolute)
     for subtitle_to_add in job.subtitle_name_absolute:
-        file_size += os.path.getsize(subtitle_to_add)
+        file_size += _safe_getsize(subtitle_to_add)
     for audio_to_add in job.audio_name_absolute:
-        file_size += os.path.getsize(audio_to_add)
+        file_size += _safe_getsize(audio_to_add)
     for attachment in job.attachments_absolute_path:
-        file_size += os.path.getsize(attachment)
+        file_size += _safe_getsize(attachment)
     if job.chapter_name_absolute != "":
-        file_size += os.path.getsize(job.chapter_name_absolute)
+        file_size += _safe_getsize(job.chapter_name_absolute)
     file_size += 10 * 1024 * 1024  # size add approximate for each file  [Added 10 MB]
     return file_size
 
@@ -575,13 +580,18 @@ class MuxSettingTab(QWidget):
                     ):
                         file_size = 0
                         for attachment in job.attachments_absolute_path:
-                            file_size += os.path.getsize(attachment)
+                            file_size += _safe_getsize(attachment)
                         if job.chapter_name_absolute != "":
-                            file_size += os.path.getsize(job.chapter_name_absolute)
+                            file_size += _safe_getsize(job.chapter_name_absolute)
                         needed_space = file_size
-                        free_space = shutil.disk_usage(
-                            path=os.path.dirname(job.video_name_absolute)
-                        ).free
+                        if job.has_video and job.video_name_absolute:
+                            free_space = shutil.disk_usage(
+                                path=os.path.dirname(job.video_name_absolute)
+                            ).free
+                        else:
+                            free_space = shutil.disk_usage(
+                                path=GlobalSetting.DESTINATION_FOLDER_PATH
+                            ).free
                         readable_needed_space = get_readable_filesize(needed_space)
                         readable_free_space = get_readable_filesize(free_space)
                         if free_space - needed_space <= 1024:
@@ -607,9 +617,14 @@ class MuxSettingTab(QWidget):
                     ):
                         file_size = get_approximate_size_of_output_of_job(job)
                         needed_space = file_size
-                        free_space = shutil.disk_usage(
-                            path=os.path.dirname(job.video_name_absolute)
-                        ).free
+                        if job.has_video and job.video_name_absolute:
+                            free_space = shutil.disk_usage(
+                                path=os.path.dirname(job.video_name_absolute)
+                            ).free
+                        else:
+                            free_space = shutil.disk_usage(
+                                path=GlobalSetting.DESTINATION_FOLDER_PATH
+                            ).free
                         readable_needed_space = get_readable_filesize(needed_space)
                         readable_free_space = get_readable_filesize(free_space)
                         if free_space - needed_space <= 1024:

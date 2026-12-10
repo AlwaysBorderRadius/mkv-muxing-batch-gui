@@ -1,11 +1,25 @@
-from PySide6.QtGui import Qt, QCloseEvent
-from PySide6.QtWidgets import QFrame, QVBoxLayout
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QCloseEvent, Qt
+from PySide6.QtWidgets import QApplication, QFrame, QVBoxLayout
 
 from packages.Startup import GlobalIcons
+from packages.Startup.GlobalFiles import MKVMERGE_VERSION, Use_System_PG
+from packages.Startup.InitializeScreenResolution import height_factor, width_factor
 from packages.Startup.Options import Options, get_names_list_of_presets, save_options
-from packages.Startup.InitializeScreenResolution import width_factor, height_factor
-from packages.Startup.Version import VERSION, RELEASE_SUFFIX
+from packages.Startup.Updater import (
+    CombinedResult,
+    CombinedUpdateCheck,
+    get_current_version,
+    parse_mkvmerge_version,
+    today_iso,
+    tools_check_due,
+)
+from packages.Startup.Version import RELEASE_SUFFIX, VERSION
 from packages.Tabs.GlobalSetting import GlobalSetting
+from packages.Tabs.SettingTab.Widgets.UpdateAvailableDialog import (
+    UpdateAvailableDialog,
+    build_update_items,
+)
 from packages.Tabs.TabsManager import TabsManager
 from packages.Widgets.ChoosePresetDialog import ChoosePresetDialog
 from packages.Widgets.CloseDialogWhileAtLeastOneOptionSelected import (
@@ -38,7 +52,9 @@ class MainWindow(MyMainWindow):
 
     def __init__(self, args, parent=None):
         super().__init__(args=args, parent=parent)
-        self.resize(int(width_factor * 1160), int(height_factor * 635))
+        self.apply_saved_window_placement(
+            int(width_factor * 1160), int(height_factor * 635)
+        )
         self.setWindowTitle("MKV Muxing Batch GUI v" + str(VERSION) + str(RELEASE_SUFFIX))
         self.setWindowIcon(GlobalIcons.AppIcon)
         self.tabs = TabsManager()
@@ -56,6 +72,10 @@ class MainWindow(MyMainWindow):
         self.task_bar_progress = TaskBarProgress(window_id=self.winId())
         self.connect_signals()
         self.update_theme()
+        self.update_checker = CombinedUpdateCheck(parent=self)
+        self.update_checker.done.connect(self.on_updates_done)
+        self.update_retries = 0
+        self.schedule_update_check()
 
     def connect_signals(self):
         self.tabs.currentChanged.connect(self.update_minimum_size)
@@ -77,9 +97,7 @@ class MainWindow(MyMainWindow):
         self.set_dark_mode(Options.Dark_Mode)
 
     def show_window(self):
-        self.showNormal()
-        self.raise_()
-        self.activateWindow()
+        self.show_saved_window()
 
     def setup_tabs_layout(self):
         self.tabs_frame.setContentsMargins(0, 0, 0, 0)
@@ -90,7 +108,65 @@ class MainWindow(MyMainWindow):
     def update_minimum_size(self):
         self.setMinimumSize(self.minimumSizeHint())
 
+    def schedule_update_check(self) -> None:
+        if not Options.Update_Check_Enabled or not Options.Update_Check_Auto:
+            return
+        QTimer.singleShot(4000, self.maybe_check_for_updates)
+
+    def maybe_check_for_updates(self) -> None:
+        if not Options.Update_Check_Enabled:
+            return
+        tool_version = parse_mkvmerge_version(MKVMERGE_VERSION)
+        include_tools = (
+            Options.Update_Check_Tools_Enabled
+            and bool(tool_version)
+            and tools_check_due(Options.Update_Tools_Last_Check)
+        )
+        self.update_checker.start(
+            include_tools=include_tools, tool_version=tool_version
+        )
+
+    def tools_title(self) -> str:
+        if Use_System_PG:
+            return "MKVToolNix (system)"
+        return "MKVToolNix (portable)"
+
+    def on_updates_done(self, result: CombinedResult) -> None:
+        needs_save = False
+        today = today_iso()
+        if result.tools_info is not None and Options.Update_Tools_Last_Check != today:
+            Options.Update_Tools_Last_Check = today
+            needs_save = True
+        items = build_update_items(
+            app_release=result.app_release,
+            app_skipped=Options.Update_Skipped_Version,
+            tools_info=result.tools_info,
+            tools_skipped=Options.Update_Tools_Skipped_Version,
+            tools_title=self.tools_title(),
+            current_version=get_current_version(),
+        )
+        if items and not (
+            GlobalSetting.MUXING_ON
+            or QApplication.activeModalWidget() is not None
+        ):
+            self.update_retries = 0
+            update_dialog = UpdateAvailableDialog(items, parent=self)
+            skipped_keys = update_dialog.execute()
+            if "app" in skipped_keys and result.app_release is not None:
+                Options.Update_Skipped_Version = result.app_release.tag_name
+                needs_save = True
+            if "tools" in skipped_keys and result.tools_info is not None:
+                Options.Update_Tools_Skipped_Version = result.tools_info.available
+                needs_save = True
+        elif items:
+            if self.update_retries < 3:
+                self.update_retries += 1
+                QTimer.singleShot(180000, self.maybe_check_for_updates)
+        if needs_save:
+            save_options()
+
     def closeEvent(self, event: QCloseEvent):
+        self.update_checker.cancel()
         muxing_on = GlobalSetting.MUXING_ON
         if muxing_on:
             want_to_exit = check_if_exit_when_muxing_on()

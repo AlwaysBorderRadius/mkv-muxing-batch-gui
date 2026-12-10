@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QRect, Qt, QSize, QThread, Signal
+from PySide6.QtCore import QMutex, QMutexLocker, Qt, QSize, QThread, Signal
 from PySide6.QtGui import QFontMetrics, QMovie
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
-    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -26,8 +25,6 @@ WARNING_STYLE = (
     "background-color: #c62828; color: white; padding: 6px; border-radius: 4px;"
 )
 INFO_STYLE = "background-color: #1565C0; color: white; padding: 6px; border-radius: 4px;"
-
-FONT_ENTRIES_ROLE = Qt.ItemDataRole.UserRole
 
 _ACTIVE_ANALYSIS_WORKERS = set()
 
@@ -78,10 +75,18 @@ class SeriesSummaryWorker(QThread):
         self.finished.connect(self._discard_from_registry)
         self.attachment_paths = list(attachment_paths)
         self.episode_labels = list(episode_labels)
+        self._mutex = QMutex()
         self._requested_episode = None
 
     def request_episode(self, episode_index):
-        self._requested_episode = episode_index
+        with QMutexLocker(self._mutex):
+            self._requested_episode = episode_index
+
+    def _take_requested_episode(self):
+        with QMutexLocker(self._mutex):
+            requested = self._requested_episode
+            self._requested_episode = None
+            return requested
 
     def _discard_from_registry(self):
         _ACTIVE_ANALYSIS_WORKERS.discard(self)
@@ -100,8 +105,9 @@ class SeriesSummaryWorker(QThread):
         order = list(range(episode_count))
         position = 0
         while position < len(order):
-            requested = self._requested_episode
-            self._requested_episode = None
+            if self.isInterruptionRequested():
+                return
+            requested = self._take_requested_episode()
             if requested is not None and requested in order[position:]:
                 order.remove(requested)
                 order.insert(position, requested)
@@ -141,6 +147,10 @@ class SeriesSummaryWorker(QThread):
             if subtitle_groups:
                 info = FontAnalysis.analyze_subtitle_groups(source_paths, subtitle_groups)
                 for group in info["groups"]:
+                    if group.get("tab_index") == -1:
+                        group["track_info"] = (
+                            FontAnalysis.get_embedded_subtitle_track_info(group["path"])
+                        )
                     used_families.update(group["families"])
                     evidence = group["evidence"]
                     for family_key, family_evidence in evidence.items():
@@ -169,10 +179,11 @@ class SeriesSummaryWorker(QThread):
                     f"{len(embedded_subs)} subtitle track(s) embedded in this MKV"
                 )
             subtitle_paths = [path for _, path in subtitle_groups]
+            filter_active = bool(GlobalSetting.ATTACHMENT_FILTER_UNUSED_FONTS)
             kept = FontAnalysis.filter_and_trim_attachments(
-                source_paths, subtitle_paths, True, False
+                source_paths, subtitle_paths, filter_active, False
             )
-            if GlobalSetting.ATTACHMENT_FILTER_UNUSED_FONTS:
+            if filter_active:
                 kept_size = get_readable_filesize(size_bytes=_total_size(kept))
                 if GlobalSetting.ATTACHMENT_TRIM_UNUSED_GLYPHS:
                     final = FontAnalysis.filter_and_trim_attachments(
@@ -196,8 +207,8 @@ class SeriesSummaryWorker(QThread):
                     "is off, so all attached fonts would be muxed "
                     f"({len(source_paths)} files, {total_size}).{embedded_info}"
                 )
-            if subtitle_groups:
-                used_paths.update(str(path) for path in kept)
+            if subtitle_groups and filter_active:
+                used_paths.update(kept)
             banner_text = ""
             banner_style = None
             if info["missing_custom"]:
@@ -229,11 +240,15 @@ class SeriesSummaryWorker(QThread):
                     "banner_style": banner_style,
                 },
             )
-        existing_paths = [
-            Path(file_path)
-            for file_path in self.attachment_paths
-            if file_path and os.path.isfile(file_path)
-        ] + list(embedded_fonts_all)
+        # Dedupe by path: the same embedded font extracted per episode must
+        # not inflate the global totals.
+        existing_paths = sorted(
+            {
+                str(file_path)
+                for file_path in list(self.attachment_paths) + list(embedded_fonts_all)
+                if file_path and os.path.isfile(file_path)
+            }
+        )
         attachment_families = FontAnalysis.get_families_in_attachments(existing_paths)
         missing = set(used_families) - attachment_families
         missing_custom = sorted(
@@ -243,6 +258,7 @@ class SeriesSummaryWorker(QThread):
             family for family in missing if FontAnalysis.is_common_system_font(family)
         )
         unique_paths = FontAnalysis.dedupe_attachments(existing_paths)
+        unique_used_paths = FontAnalysis.dedupe_attachments(sorted(used_paths))
         result = {
             "families": sorted(used_families),
             "missing_custom": [
@@ -257,6 +273,8 @@ class SeriesSummaryWorker(QThread):
             "unique_size": _total_size(unique_paths),
             "used_count": len(used_paths),
             "used_size": _total_size(used_paths),
+            "used_unique_count": len(unique_used_paths),
+            "used_unique_size": _total_size(unique_used_paths),
             "embedded_font_count": len(embedded_fonts_all),
             "embedded_size": embedded_size,
             "embedded_sub_count": len(embedded_subs_all),
@@ -280,6 +298,7 @@ class FontsAnalysisDialog(MyDialog):
 
         self._closed = False
         self._episode_cache = {}
+        self._all_episodes_received = False
         self.load_icon_movie = QMovie(str(SpinnerIconPath))
         self.load_icon_movie.setScaledSize(QSize(22, 22))
         self.load_icon_movie.setSpeed(120)
@@ -297,7 +316,7 @@ class FontsAnalysisDialog(MyDialog):
         self.loading_widget.hide()
 
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Subtitle Group", "Fonts", "Evidence"])
+        self.table.setHorizontalHeaderLabels(["Subtitle Track", "Fonts", "Evidence"])
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setSectionResizeMode(
@@ -398,6 +417,7 @@ class FontsAnalysisDialog(MyDialog):
     def _global_analysis_done(self, _result):
         if self._closed:
             return
+        self._all_episodes_received = True
         self._set_loading_visible(False)
 
     def _render_episode_result(self, result):
@@ -409,7 +429,8 @@ class FontsAnalysisDialog(MyDialog):
             self.banner_label.setStyleSheet(result.get("banner_style") or INFO_STYLE)
             self.banner_label.setText(result["banner_text"])
             self.banner_label.show()
-        self._set_loading_visible(False)
+        if self._all_episodes_received:
+            self._set_loading_visible(False)
 
     def refresh_episode(self, *_):
         self.banner_label.hide()
@@ -428,22 +449,90 @@ class FontsAnalysisDialog(MyDialog):
             if worker is not None:
                 worker.request_episode(episode_index)
 
+    def _subtitle_track_cell(self, group) -> tuple[str, str]:
+        """Cell of the subtitle-track column: first line is the track name that ends
+        up in the MKV (mkvmerge name for embedded tracks, the muxing name for
+        external ones), second line the language, track number/flags and the source
+        file. The tooltip keeps the full path plus the ASS [Script Info] title."""
+        group_path = group["path"]
+        group_name = Path(group_path).name
+        tab_index = group["tab_index"]
+        track_info = group.get("track_info") or {}
+        is_embedded = tab_index == -1
+        if is_embedded:
+            track_name = track_info.get("name") or ""
+            language = track_info.get("language") or ""
+        else:
+            track_name = GlobalSetting.SUBTITLE_TRACK_NAME.get(tab_index) or ""
+            language = GlobalSetting.SUBTITLE_LANGUAGE.get(tab_index) or ""
+        number = track_info.get("number")
+        track_id = track_info.get("id") or ""
+        details = []
+        if is_embedded:
+            if language:
+                details.append(language)
+            if number is not None:
+                details.append(f"track #{number}")
+            if track_id and str(number) != track_id:
+                details.append(f"t{track_id}")
+            if track_info.get("default"):
+                details.append("default")
+            if track_info.get("forced"):
+                details.append("forced")
+            details.append("embedded")
+        else:
+            details.append(f"Group {tab_index}")
+            if language:
+                details.append(language)
+            if track_name and group_name != track_name:
+                details.append(group_name)
+        if track_name:
+            title_line = track_name
+        elif is_embedded:
+            title_line = (
+                f"Embedded subtitle track #{number}"
+                if number is not None
+                else "Embedded subtitle track"
+            )
+        else:
+            title_line = group_name
+        tooltip_lines = []
+        if track_name:
+            tooltip_lines.append(f"Track name: {track_name}")
+        if language:
+            tooltip_lines.append(f"Language: {language}")
+        if is_embedded:
+            if number is not None:
+                tooltip_lines.append(f"Track number: {number}")
+            if track_id:
+                tooltip_lines.append(f"Track id: {track_id}")
+            flags = [
+                label
+                for label, enabled in (
+                    ("default", track_info.get("default")),
+                    ("forced", track_info.get("forced")),
+                )
+                if enabled
+            ]
+            if flags:
+                tooltip_lines.append("Flags: " + ", ".join(flags))
+        else:
+            tooltip_lines.append(f"Subtitle tab: {tab_index}")
+        tooltip_lines.append(f"Source: {group_path}")
+        subtitle_title = FontAnalysis.get_subtitle_title(group_path)
+        if subtitle_title and subtitle_title != track_name:
+            tooltip_lines.append(f"ASS title: {subtitle_title}")
+        details_text = " · ".join(details)
+        cell_text = f"{title_line}\n{details_text}" if details_text else title_line
+        return cell_text, "\n".join(tooltip_lines)
+
     def update_fonts_table(self, info):
         groups = info["groups"]
         self.table.setRowCount(len(groups))
         for group_index, group in enumerate(groups):
-            group_path = group["path"]
-            group_name = Path(group_path).name
-            tab_index = group["tab_index"]
-            track_name = GlobalSetting.SUBTITLE_TRACK_NAME.get(tab_index, "")
-            language = GlobalSetting.SUBTITLE_LANGUAGE.get(tab_index, "")
-            header_text = group_name
-            if language:
-                header_text += "   [" + language + "]"
-            if track_name and track_name not in (group_name, ""):
-                header_text += "   " + track_name
+            header_text, header_tooltip = self._subtitle_track_cell(group)
             header_item = QTableWidgetItem(header_text)
-            header_item.setToolTip(group_path)
+            header_item.setToolTip(header_tooltip)
             header_item.setTextAlignment(
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
             )
@@ -517,7 +606,7 @@ class FontsAnalysisDialog(MyDialog):
             evidence_item.setTextAlignment(
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
             )
-            fonts_item.setData(FONT_ENTRIES_ROLE, entries)
+            fonts_item.setToolTip(self._entries_tooltip(entries))
             self.table.setItem(group_index, 1, fonts_item)
             self.table.setItem(group_index, 2, evidence_item)
         self.table.resizeRowsToContents()
@@ -556,54 +645,25 @@ class FontsAnalysisDialog(MyDialog):
         return mechanisms or ["no usable evidence"]
 
     def eventFilter(self, obj, event):
-        if obj is self.table.viewport() and event.type() == QEvent.Type.ToolTip:
-            index = self.table.indexAt(event.pos())
-            if index.isValid() and index.column() == 1:
-                item = self.table.item(index.row(), 1)
-                if item is not None:
-                    entries = item.data(FONT_ENTRIES_ROLE)
-                    if entries:
-                        entry = self._entry_at_y(item, entries, event.pos().y())
-                        if entry is None:
-                            QToolTip.hideText()
-                            return True
-                        if entry["kind"] == "file":
-                            QToolTip.showText(
-                                event.globalPos(), self._file_entry_tooltip(entry)
-                            )
-                        elif entry["kind"] == "family":
-                            QToolTip.showText(
-                                event.globalPos(), self._family_entry_tooltip(entry)
-                            )
-                        return True
+        # Fonts cells carry a combined tooltip via QTableWidgetItem.setToolTip;
+        # no custom hit-testing (fragile across DPI/word-wrap/font changes).
         return super().eventFilter(obj, event)
 
-    def _entry_at_y(self, item, entries, y):
-        font_metrics = QFontMetrics(item.font())
-        top = self.table.visualItemRect(item).top()
-        local_y = y - top
-        if local_y < 0:
-            return None
-        width = max(self.table.columnWidth(1) - 6, 80)
-        offset = 0
-        for entry in entries:
-            rect = font_metrics.boundingRect(
-                QRect(0, 0, width, 1 << 30),
-                Qt.TextWordWrap | Qt.AlignmentFlag.AlignLeft,
-                entry["text"],
-            )
-            height = rect.height()
-            if offset <= local_y < offset + height:
-                return entry
-            offset += height
-        return None
-
-    def _file_entry_tooltip(self, entry) -> str:
-        lines = [entry["name"], "File: " + entry["file"]]
-        if entry["repeats"] > 1:
-            lines.append(f"Repeated {entry['repeats']} times (identical content)")
-        lines.append("Family: " + entry["family"])
-        return "\n".join(lines)
+    def _entries_tooltip(self, entries) -> str:
+        """Combined tooltip for the fonts cell: no fragile per-line hit-testing."""
+        lines = []
+        for entry in entries or []:
+            if entry["kind"] == "file":
+                parts = [entry["name"], "File: " + entry["file"]]
+                if entry["repeats"] > 1:
+                    parts.append(
+                        f"Repeated {entry['repeats']} times (identical content)"
+                    )
+                parts.append("Family: " + entry["family"])
+                lines.append("\n".join(parts))
+            else:
+                lines.append(self._family_entry_tooltip(entry))
+        return "\n\n".join(lines)
 
     def _family_entry_tooltip(self, entry) -> str:
         family = entry["family"]
@@ -630,6 +690,10 @@ class FontsAnalysisDialog(MyDialog):
         unique_size = get_readable_filesize(size_bytes=result["unique_size"])
         used_count = result["used_count"]
         used_size = get_readable_filesize(size_bytes=result["used_size"])
+        used_unique_count = result.get("used_unique_count", 0)
+        used_unique_size = get_readable_filesize(
+            size_bytes=result.get("used_unique_size", 0)
+        )
         embedded_font_count = result.get("embedded_font_count", 0)
         embedded_size = get_readable_filesize(size_bytes=result.get("embedded_size", 0))
         embedded_sub_count = result.get("embedded_sub_count", 0)
@@ -641,9 +705,17 @@ class FontsAnalysisDialog(MyDialog):
             if external_count > 0:
                 line += f" + {external_count} external attachment(s)"
             line += f" -> {unique_count} unique after dedupe ({unique_size})"
-            if used_count > 0:
-                line += f" -> {used_count} fonts actually used ({used_size})"
+            if used_unique_count > 0:
+                line += (
+                    f" -> {used_unique_count} actually used by the subtitles "
+                    f"({used_unique_size})"
+                )
             text_items.append(line)
+            if used_count > 0:
+                text_items.append(
+                    f"In total {used_size} of the {total_size} of attachments will be "
+                    f"muxed ({used_count} file(s) across the {video_count} episodes)."
+                )
             if embedded_sub_count > 0:
                 text_items.append(
                     f"{embedded_sub_count} ASS/SSA subtitle track(s) found embedded in the videos"
@@ -654,9 +726,17 @@ class FontsAnalysisDialog(MyDialog):
                 f"{total_count} files ({total_size}) -> "
                 f"{unique_count} unique after dedupe ({unique_size})"
             )
-            if used_count > 0:
-                line += f" -> {used_count} fonts actually used ({used_size})"
+            if used_unique_count > 0:
+                line += (
+                    f" -> {used_unique_count} actually used by the subtitles "
+                    f"({used_unique_size})"
+                )
             text_items.append(line)
+            if used_count > 0:
+                text_items.append(
+                    f"In total {used_size} of the {total_size} of attachments will be "
+                    f"muxed ({used_count} file(s) across the {video_count} episodes)."
+                )
         else:
             text_items.append("No attachments loaded.")
         if result["missing_custom"]:
@@ -674,12 +754,16 @@ class FontsAnalysisDialog(MyDialog):
     def closeEvent(self, event):
         self._closed = True
         self.load_icon_movie.stop()
-        try:
-            self.worker.progress_signal.disconnect()
-            self.worker.episode_signal.disconnect()
-            self.worker.finished_signal.disconnect()
-        except (RuntimeError, TypeError):
-            pass
+        worker = getattr(self, "worker", None)
+        if worker is not None:
+            worker.requestInterruption()
+            worker.wait(3000)
+            try:
+                worker.progress_signal.disconnect()
+                worker.episode_signal.disconnect()
+                worker.finished_signal.disconnect()
+            except (RuntimeError, TypeError):
+                pass
         super().closeEvent(event)
 
     def execute(self):

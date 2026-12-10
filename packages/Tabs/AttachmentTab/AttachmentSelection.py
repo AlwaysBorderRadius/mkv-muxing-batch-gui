@@ -4,6 +4,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QGridLayout, QGroupBox, QHBoxLayout, QLabel, QVBoxLayout
 
 from packages.Startup.Options import Options
+from packages.Tabs.AttachmentTab import FontAnalysis
 from packages.Tabs.AttachmentTab.Widgets.AllowDuplicateAttachmentsCheckBox import (
     AllowDuplicateAttachmentsCheckBox,
 )
@@ -138,6 +139,8 @@ class AttachmentSelectionSetting(GlobalSetting):
         # self.attachment_main_groupBox.setFocusProxy(Qt.FocusPolicy.NoFocus)
 
     def update_folder_path(self, new_path: str):
+        if new_path != self.folder_path:
+            FontAnalysis.clear_path_caches()
         if self.expert_mode_checkBox.isChecked():
             if new_path != "":
                 self.attachment_source_lineEdit.set_text_safe_change(new_path)

@@ -10,6 +10,7 @@ from packages.Tabs.GlobalSetting import (
     get_files_names_absolute_list,
     sort_names_like_windows,
 )
+from packages.Tabs.AttachmentTab import FontAnalysis
 from packages.Tabs.SubtitleTab.Widgets.MatchSubtitleLayout import MatchSubtitleLayout
 from packages.Tabs.SubtitleTab.Widgets.SubtitleClearButton import SubtitleClearButton
 from packages.Tabs.SubtitleTab.Widgets.SubtitleDelayDoubleSpinBox import (
@@ -54,6 +55,7 @@ from packages.Widgets.WarningDialog import WarningDialog
 # noinspection PyAttributeOutsideInit
 class SubtitleSelectionSetting(QGroupBox):
     tab_clicked_signal = Signal()
+    reference_selected_signal = Signal(int)
 
     is_there_old_files_signal = Signal(bool)
 
@@ -125,6 +127,9 @@ class SubtitleSelectionSetting(QGroupBox):
             self.sync_subtitle_files_with_global_files
         )
         self.tab_clicked_signal.connect(self.tab_clicked)
+        self.subtitle_set_as_reference_checkBox.reference_changed_signal.connect(
+            self.reference_selected_signal.emit
+        )
         self.subtitle_match_layout.subtitle_table.drop_folder_and_files_signal.connect(
             self.update_files_with_drag_and_drop
         )
@@ -209,6 +214,8 @@ class SubtitleSelectionSetting(QGroupBox):
         self.setLayout(self.main_layout)
 
     def update_folder_path(self, new_path: str):
+        if new_path != "" and new_path != self.folder_path:
+            FontAnalysis.clear_path_caches()
         if new_path != "":
             self.subtitle_source_lineEdit.set_text_safe_change(new_path)
             self.update_files_lists(new_path)

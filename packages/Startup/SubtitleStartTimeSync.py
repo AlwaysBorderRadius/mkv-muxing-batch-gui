@@ -1,19 +1,19 @@
+import os
 import re
 from dataclasses import dataclass, field
-from functools import cache
+from functools import lru_cache
 from pathlib import Path
 
 from packages.Startup.Options import Options
+
+SUBTITLE_CUE_CACHE_MAXSIZE = 256
 
 TIME_SRT_START_RE = re.compile(r"^\s*(\d{1,3}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->")
 
 TIME_VTT_FULL_START_RE = re.compile(r"^\s*(\d{1,3}):(\d{2}):(\d{2})[,.](\d{1,3})\s+-->")
 TIME_VTT_SHORT_START_RE = re.compile(r"^\s*(\d{1,3}):(\d{2})[,.](\d{1,3})\s+-->")
 
-TIME_ASS_FULL_RE = re.compile(
-    r"^\s*Dialogue:\s*[^,]*,\s*(\d+):(\d{2}):(\d{2})[:.,](\d{1,3}),"
-    r"[^,]*,\s*([^,]*),[^,]*,[^,]*,[^,]*,[^,]*,\s*([^,]*),(.*)$"
-)
+TIME_ASS_START_RE = re.compile(r"(\d+):(\d{2}):(\d{2})[:.,](\d{1,3})")
 
 ASS_KARAOKE_TAG_RE = re.compile(r"\\[kK](?:[a-zA-Z])?\d")
 
@@ -40,7 +40,18 @@ def _time_to_ms(hours: int, minutes: int, seconds: int, fraction: str) -> int:
 
 
 def _decode_text(raw_bytes: bytes) -> str:
-    for encoding in ("utf-8-sig", "utf-16", "utf-8", "cp1252"):
+    # BOM wins when present; utf-16 without BOM/NULs is likely a false
+    # positive on ANSI text, so only try it when NUL bytes are present.
+    if raw_bytes[:3] == b"\xef\xbb\xbf":
+        return raw_bytes.decode("utf-8-sig")
+    if raw_bytes[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw_bytes.decode("utf-16")
+    if b"\x00" in raw_bytes:
+        try:
+            return raw_bytes.decode("utf-16")
+        except UnicodeDecodeError:
+            pass
+    for encoding in ("utf-8", "cp1252"):
         try:
             return raw_bytes.decode(encoding)
         except UnicodeDecodeError:
@@ -124,61 +135,82 @@ def _first_srt_start_ms(text: str) -> list[CueCandidate]:
     return []
 
 
+def _parse_ass_dialogue_fields(line: str) -> tuple[str, str, str, str] | None:
+    """Split a Dialogue/Comment line into (start, style, effect, text).
+
+    Uses maxsplit so commas inside Name/Effect/Text do not shift columns.
+    """
+    payload = line.split(":", 1)[1] if ":" in line else line
+    fields = [item.strip() for item in payload.split(",", 9)]
+    if len(fields) < 10:
+        return None
+    return fields[1], fields[3], fields[8], fields[9]
+
+
 def _first_ass_start_ms(text: str) -> list[CueCandidate]:
     cues = []
     for line in text.splitlines():
-        match = TIME_ASS_FULL_RE.match(line)
-        if match:
-            hours, minutes, seconds = (int(match.group(i)) for i in (1, 2, 3))
-            fraction = match.group(4)
-            style = match.group(5)
-            effect = match.group(6)
-            raw_text = match.group(7)
-            is_karaoke = _ass_is_karaoke(style, effect, raw_text)
-            cues.append(
-                CueCandidate(
-                    start_ms=_time_to_ms(hours, minutes, seconds, fraction),
-                    text=_clean_text(raw_text),
-                    is_karaoke=is_karaoke,
-                )
+        stripped = line.strip()
+        if not (
+            stripped.startswith("Dialogue:") or stripped.startswith("Comment:")
+        ):
+            continue
+        is_dialogue = stripped.startswith("Dialogue:")
+        parsed = _parse_ass_dialogue_fields(stripped)
+        if parsed is None:
+            continue
+        start_text, style, effect, raw_text = parsed
+        start_match = TIME_ASS_START_RE.match(start_text.strip())
+        if not start_match:
+            continue
+        hours, minutes, seconds = (int(start_match.group(i)) for i in (1, 2, 3))
+        fraction = start_match.group(4)
+        is_karaoke = is_dialogue and _ass_is_karaoke(style, effect, raw_text)
+        cues.append(
+            CueCandidate(
+                start_ms=_time_to_ms(hours, minutes, seconds, fraction),
+                text=_clean_text(raw_text),
+                is_karaoke=is_karaoke,
             )
+        )
     cues.sort(key=lambda cue: cue.start_ms)
     return cues
 
 
 def _first_vtt_start_ms(text: str) -> list[CueCandidate]:
-    for i, line in enumerate(text.splitlines()):
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
         match = TIME_VTT_FULL_START_RE.match(line)
         if match:
             hours, minutes, seconds = (int(match.group(i)) for i in (1, 2, 3))
             fraction = match.group(4)
-            cue_text = _clean_text(
-                "\n".join(text.splitlines()[i + 1 :])
-                .split("\n\n", 1)[0]
-                .replace("\n", " ")
-            )
             return [
                 CueCandidate(
                     start_ms=_time_to_ms(hours, minutes, seconds, fraction),
-                    text=cue_text,
+                    text=_clean_text(_vtt_cue_text(lines, i)),
                 )
             ]
         match = TIME_VTT_SHORT_START_RE.match(line)
         if match:
             minutes, seconds = (int(match.group(i)) for i in (1, 2))
             fraction = match.group(3)
-            cue_text = _clean_text(
-                "\n".join(text.splitlines()[i + 1 :])
-                .split("\n\n", 1)[0]
-                .replace("\n", " ")
-            )
             return [
                 CueCandidate(
                     start_ms=_time_to_ms(0, minutes, seconds, fraction),
-                    text=cue_text,
+                    text=_clean_text(_vtt_cue_text(lines, i)),
                 )
             ]
     return []
+
+
+def _vtt_cue_text(lines: list[str], timestamp_index: int) -> str:
+    # Single pass: first blank line ends the cue block.
+    block = []
+    for line in lines[timestamp_index + 1 :]:
+        if not line.strip():
+            break
+        block.append(line)
+    return " ".join(block)
 
 
 def _first_microdvd_start_ms(text: str) -> list[CueCandidate]:
@@ -200,18 +232,20 @@ def _first_microdvd_start_ms(text: str) -> list[CueCandidate]:
             return [
                 CueCandidate(
                     start_ms=round(start_frame / fps * 1000),
-                    text=_clean_text(cue_match.group(3)),
+                    text=_clean_text(cue_match.group(3).replace("|", " ")),
                 )
             ]
     return []
 
 
-@cache
-def get_subtitle_cues(file_path: str | Path) -> list[CueCandidate]:
-    text = _read_text(file_path)
+@lru_cache(maxsize=SUBTITLE_CUE_CACHE_MAXSIZE)
+def _get_cached_subtitle_cues(
+    resolved_path: str, mtime_ns: int, size: int
+) -> list[CueCandidate]:
+    text = _read_text(resolved_path)
     if text is None:
         return []
-    suffix = Path(file_path).suffix.lower()
+    suffix = Path(resolved_path).suffix.lower()
     if suffix in (".srt", ".smi"):
         return _first_srt_start_ms(text)
     if suffix in (".ass", ".ssa"):
@@ -223,8 +257,21 @@ def get_subtitle_cues(file_path: str | Path) -> list[CueCandidate]:
     return []
 
 
+def get_subtitle_cues(file_path: str | Path) -> list[CueCandidate]:
+    try:
+        stat = os.stat(file_path)
+        stamp = (stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        return []
+    try:
+        resolved = str(Path(file_path).resolve())
+    except OSError:
+        resolved = str(file_path)
+    return _get_cached_subtitle_cues(resolved, stamp[0], stamp[1])
+
+
 def invalidate_subtitle_cue_cache():
-    get_subtitle_cues.cache_clear()
+    _get_cached_subtitle_cues.cache_clear()
 
 
 def get_subtitle_dialogue_start_cue(

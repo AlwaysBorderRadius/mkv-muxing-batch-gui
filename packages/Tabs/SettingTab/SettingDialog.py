@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QGroupBox,
     QLineEdit,
+    QVBoxLayout,
 )
 from packages.Startup.Options import (
     Options,
@@ -103,6 +104,17 @@ class SettingDialog(MyDialog):
             ", ".join(Options.Subtitle_Karaoke_Effect_Keywords)
         )
         self.karaoke_tag_filter_check_box.setChecked(Options.Subtitle_Karaoke_Tag_Filter)
+        self.window_groupBox = QGroupBox("Main Window")
+        self.remember_window_placement_check_box = QCheckBox(
+            "Remember window size and position"
+        )
+        self.remember_window_placement_check_box.setToolTip(
+            "Save the main window size, position and maximized state on exit "
+            "and restore them on next launch."
+        )
+        self.remember_window_placement_check_box.setChecked(
+            Options.Remember_Window_Placement
+        )
         self.track_names_groupBox = QGroupBox("Favorite Subtitle Track Names")
         self.track_names_label = QLabel("Favorite Subtitle Track Names:")
         self.track_names_preview_lineEdit = QLineEdit()
@@ -168,19 +180,80 @@ class SettingDialog(MyDialog):
         self.track_names_layout.setContentsMargins(5, 5, 5, 5)
         self.track_names_groupBox.setLayout(self.track_names_layout)
 
+        self.window_layout = QHBoxLayout()
+        self.window_layout.addWidget(self.remember_window_placement_check_box)
+        self.window_layout.addStretch(1)
+        self.window_layout.setContentsMargins(5, 5, 5, 5)
+        self.window_groupBox.setLayout(self.window_layout)
+
+        self.update_groupBox = QGroupBox("Updates")
+        self.update_notify_check_box = QCheckBox(
+            "Notify me of new versions on startup"
+        )
+        self.update_notify_check_box.setToolTip(
+            "Check fork releases on startup via GitHub API"
+        )
+        self.update_auto_check_box = QCheckBox(
+            "Check automatically (otherwise only with the button)"
+        )
+        self.update_auto_check_box.setToolTip(
+            "When off, no background check runs. Manual check is in About"
+        )
+        self.update_tools_check_box = QCheckBox("Include MKVToolNix")
+        self.update_tools_check_box.setToolTip(
+            "Check the MKVToolNix version in use against mkvtoolnix.download"
+        )
+        self.update_skipped_label = QLabel("")
+        self.update_clear_skipped_button = QPushButton("Clear")
+        self.update_clear_skipped_button.setToolTip(
+            "Forget the skipped version and notify again"
+        )
+        self.update_skipped_row = QHBoxLayout()
+        self.update_skipped_row.addWidget(self.update_skipped_label, stretch=1)
+        self.update_skipped_row.addWidget(self.update_clear_skipped_button)
+        self.update_tools_skipped_label = QLabel("")
+        self.update_clear_tools_skipped_button = QPushButton("Clear")
+        self.update_clear_tools_skipped_button.setToolTip(
+            "Forget the skipped MKVToolNix version and notify again"
+        )
+        self.update_tools_skipped_row = QHBoxLayout()
+        self.update_tools_skipped_row.addWidget(
+            self.update_tools_skipped_label, stretch=1
+        )
+        self.update_tools_skipped_row.addWidget(
+            self.update_clear_tools_skipped_button
+        )
+        self.update_layout = QVBoxLayout()
+        self.update_layout.addWidget(self.update_notify_check_box)
+        self.update_layout.addWidget(self.update_auto_check_box)
+        self.update_layout.addWidget(self.update_tools_check_box)
+        self.update_layout.addLayout(self.update_skipped_row)
+        self.update_layout.addLayout(self.update_tools_skipped_row)
+        self.update_layout.setContentsMargins(5, 5, 5, 5)
+        self.update_groupBox.setLayout(self.update_layout)
+        self.update_notify_check_box.setChecked(Options.Update_Check_Enabled)
+        self.update_auto_check_box.setChecked(Options.Update_Check_Auto)
+        self.update_tools_check_box.setChecked(Options.Update_Check_Tools_Enabled)
+        self.refresh_update_skipped_label()
+        self.refresh_tools_skipped_label()
+
         self.main_layout = QGridLayout()
         self.main_layout.addLayout(self.preset_tab_setting_layout, 0, 0, 1, 1)
         self.main_layout.addWidget(self.karaoke_settings_groupBox, 1, 0, 1, 1)
         self.main_layout.addWidget(self.track_names_groupBox, 2, 0, 1, 1)
-        self.main_layout.addWidget(self.current_preset_tab, 3, 0, 1, 1)
-        self.main_layout.addLayout(self.setting_info_layout, 4, 0, 1, 1)
-        self.main_layout.addLayout(self.buttons_layout, 5, 0, 1, 1)
+        self.main_layout.addWidget(self.window_groupBox, 3, 0, 1, 1)
+        self.main_layout.addWidget(self.update_groupBox, 4, 0, 1, 1)
+        self.main_layout.addWidget(self.current_preset_tab, 5, 0, 1, 1)
+        self.main_layout.addLayout(self.setting_info_layout, 6, 0, 1, 1)
+        self.main_layout.addLayout(self.buttons_layout, 7, 0, 1, 1)
 
         self.main_layout.setRowStretch(1, 0)
         self.main_layout.setRowStretch(2, 0)
         self.main_layout.setRowStretch(3, 0)
         self.main_layout.setRowStretch(4, 0)
         self.main_layout.setRowStretch(5, 0)
+        self.main_layout.setRowStretch(6, 0)
+        self.main_layout.setRowStretch(7, 0)
         self.main_layout.setContentsMargins(10, 10, 10, 10)
         self.setLayout(self.main_layout)
 
@@ -227,6 +300,12 @@ class SettingDialog(MyDialog):
         self.track_names_manage_button.clicked.connect(
             self.manage_track_names_button_clicked
         )
+        self.update_clear_skipped_button.clicked.connect(
+            self.clear_skipped_version
+        )
+        self.update_clear_tools_skipped_button.clicked.connect(
+            self.clear_tools_skipped_version
+        )
 
     def update_track_names_preview(self):
         self.track_names_preview_lineEdit.setText(
@@ -243,6 +322,28 @@ class SettingDialog(MyDialog):
             track_names_preference_dialog.current_favorite.copy()
         )
         self.update_track_names_preview()
+
+    def refresh_update_skipped_label(self) -> None:
+        skipped = (Options.Update_Skipped_Version or "").strip()
+        if skipped:
+            self.update_skipped_label.setText(f"Skipped version: {skipped}")
+        else:
+            self.update_skipped_label.setText("Skipped version: none")
+
+    def refresh_tools_skipped_label(self) -> None:
+        skipped = (Options.Update_Tools_Skipped_Version or "").strip()
+        if skipped:
+            self.update_tools_skipped_label.setText(f"Skipped tools: {skipped}")
+        else:
+            self.update_tools_skipped_label.setText("Skipped tools: none")
+
+    def clear_skipped_version(self) -> None:
+        Options.Update_Skipped_Version = ""
+        self.refresh_update_skipped_label()
+
+    def clear_tools_skipped_version(self) -> None:
+        Options.Update_Tools_Skipped_Version = ""
+        self.refresh_tools_skipped_label()
 
     def reset_karaoke_style_keywords(self):
         self.karaoke_style_keywords_lineEdit.setText(
@@ -286,6 +387,12 @@ class SettingDialog(MyDialog):
         Options.Subtitle_Karaoke_Effect_Keywords = parse_keywords_text(
             self.karaoke_effect_keywords_lineEdit.text()
         )
+        Options.Remember_Window_Placement = (
+            self.remember_window_placement_check_box.isChecked()
+        )
+        Options.Update_Check_Enabled = self.update_notify_check_box.isChecked()
+        Options.Update_Check_Auto = self.update_auto_check_box.isChecked()
+        Options.Update_Check_Tools_Enabled = self.update_tools_check_box.isChecked()
         Options.FavoritePresetId = self.preset_tab_comboBox.activated_preset_id
         save_options()
         invalidate_subtitle_cue_cache()

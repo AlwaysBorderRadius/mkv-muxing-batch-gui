@@ -359,6 +359,7 @@ class GlobalSetting(QWidget):
     AUDIO_DELAY = defaultdict(float)
     AUDIO_SET_DEFAULT = defaultdict(bool)
     AUDIO_SET_FORCED = defaultdict(bool)
+    AUDIO_SET_ORIGINAL_LANGUAGE = defaultdict(bool)
     AUDIO_SET_ORDER = defaultdict(int)
     AUDIO_SET_DEFAULT_DISABLED = False
     AUDIO_SET_FORCED_DISABLED = False
@@ -381,6 +382,7 @@ class GlobalSetting(QWidget):
     CHAPTER_FILES_LIST = []
     CHAPTER_FILES_ABSOLUTE_PATH_LIST = []
     CHAPTER_DISCARD_OLD = False
+    CHAPTER_DELAY = 0.0
 
     MUX_SETTING_AUDIO_TRACKS_LIST = []
     MUX_SETTING_ONLY_KEEP_THOSE_AUDIOS_ENABLED = False
@@ -411,6 +413,10 @@ class GlobalSetting(QWidget):
     OVERWRITE_SOURCE_FILES = False
     RANDOM_OUTPUT_SUFFIX = ""
     USE_MKVPROPEDIT = False
+    # "mkv" for a normal Matroska video file or "mks" for a Matroska
+    # audio/subtitle-only file (no video track). Only the file extension
+    # changes, the container format is the same.
+    MUX_SETTING_OUTPUT_EXTENSION = "mkv"
 
     JOB_QUEUE_EMPTY = True
     JOB_QUEUE_FINISHED = False

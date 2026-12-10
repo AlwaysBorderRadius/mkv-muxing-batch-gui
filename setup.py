@@ -35,6 +35,19 @@ for tool in ["mkvmerge", "mkvpropedit", "mkvextract"]:
     if Path(lib).resolve().exists():
         include_files.append([lib, lib_dst])
 
+try:
+    import certifi
+
+    certifi_pem = Path(certifi.where())
+    if certifi_pem.is_file():
+        # certifi resolves the bundle next to its own package, which lands
+        # in lib/ when frozen; keep that layout so certifi.where() works.
+        include_files.append([str(certifi_pem), "lib/certifi/cacert.pem"])
+    else:
+        print("WARNING: certifi bundle not found, frozen app uses system TLS store")
+except ImportError:
+    print("WARNING: certifi not installed, frozen app uses system TLS store")
+
 build_exe_options = {
     "include_files": include_files,
     "zip_include_packages": ["PySide6", "comtypes"],
@@ -53,7 +66,7 @@ cx_Freeze.setup(
             "script": "main.py",
             "base": "gui",
             "icon": f"Resources/Icons/App{icon_suffix}",
-            "copyright": "Copyright (c) Khaoklong51",
+            "copyright": "Copyright (c) AlwaysBorderRadius",
             "target_name": "mkv-muxing-batch-gui",
         }
     ],

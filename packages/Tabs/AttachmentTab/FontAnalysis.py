@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import logging
 import os
 import re
 import subprocess
@@ -114,24 +115,57 @@ TRIM_CACHE_MAX_AGE_DAYS = 2
 _STYLE_SECTION_RE = re.compile(r"^\s*\[(v3|v4|v4\+)\s+styles\]\s*$", re.IGNORECASE)
 _EVENTS_SECTION_RE = re.compile(r"^\s*\[events\]\s*$", re.IGNORECASE)
 
-# content hash -> set of normalized family names
+# content hash -> set of normalized family names (bounded: one entry per font)
 _family_cache = {}
-# (content hash, chars key) -> trimmed file path
+# (content hash, chars key) -> trimmed file path (bounded: one per subset)
 _trim_cache = {}
-# absolute path -> (mtime, size, content hash)
+# absolute path -> (mtime, size, content hash) (LRU, see _PATH_CACHE_MAXSIZE)
 _stat_cache = {}
-# absolute path -> (mtime, used families, used codepoints, evidence)
+# absolute path -> (mtime, used families, used codepoints, evidence) (LRU)
 _subtitle_usage_cache = {}
 # content hash -> True if the file name table contains "strp"
 _strp_cache = {}
 # content hash -> (identity key, display name, glyph count)
 _identity_cache = {}
-# absolute video path -> (mtime, attachments list, subtitle tracks list)
+# absolute video path -> (mtime, attachments list, subtitle tracks list) (LRU)
 _embedded_assets_cache = {}
+_PATH_CACHE_MAXSIZE = 1024
 _EMBEDDED_EXTRACT_LOCK = threading.Lock()
+_LRU_LOCK = threading.Lock()
 _embedded_assets_cleanup_done = False
 _trim_cache_loaded = False
 _cleanup_done = False
+
+
+def _lru_store(cache: dict, key, value, maxsize: int = _PATH_CACHE_MAXSIZE):
+    """Insert keeping insertion order; evict oldest when over maxsize."""
+    with _LRU_LOCK:
+        if key in cache:
+            del cache[key]
+        cache[key] = value
+        while len(cache) > maxsize:
+            cache.pop(next(iter(cache)))
+
+
+def _lru_touch(cache: dict, key):
+    """Mark a hit as most-recently-used."""
+    with _LRU_LOCK:
+        try:
+            value = cache.pop(key)
+        except KeyError:
+            return
+        cache[key] = value
+
+
+def clear_path_caches():
+    """Drop every path-keyed cache (call when the attachment/subtitle/video
+    folders change). Content-hash caches are kept: they stay valid."""
+    _stat_cache.clear()
+    _subtitle_usage_cache.clear()
+    _embedded_assets_cache.clear()
+    _trim_cache.clear()
+    _embedded_subtitle_info_cache.clear()
+    _SUBTITLE_TITLE_CACHE.clear()
 
 
 def _cleanup_old_trimmed_fonts():
@@ -178,10 +212,11 @@ def _get_font_data(path) -> bytes | None:
             and cached[0] == stat.st_mtime
             and cached[1] == stat.st_size
         ):
+            _lru_touch(_stat_cache, cache_key)
             return None, cached[2], None
         data = Path(path).read_bytes()
         content_hash = get_content_hash(data)
-        _stat_cache[cache_key] = (stat.st_mtime, stat.st_size, content_hash)
+        _lru_store(_stat_cache, cache_key, (stat.st_mtime, stat.st_size, content_hash))
         return data, content_hash, None
     except Exception:
         return None, None, None
@@ -223,6 +258,19 @@ def _font_name_has_strp(path) -> bool:
     except Exception:
         return False
     return False
+
+
+def _is_strp_marked_font(path, content_hash: str | None = None) -> bool:
+    """True when a font file is pre-stripped (name table contains "strp").
+
+    Lazily cached per content hash; never evaluates the parser unless the
+    entry is missing (dict.setdefault would evaluate eagerly)."""
+    if content_hash is not None and content_hash in _strp_cache:
+        return _strp_cache[content_hash]
+    marked = _font_name_has_strp(path)
+    if content_hash is not None:
+        _strp_cache[content_hash] = marked
+    return marked
 
 
 def _families_from_font_data(data: bytes) -> set[str]:
@@ -538,18 +586,23 @@ def get_subtitle_font_usage(path) -> tuple[set[str], set[int], dict]:
     cached = _subtitle_usage_cache.get(cache_key)
     if cached is not None and stat is not None:
         if cached[0] == stat.st_mtime and cached[1] == stat.st_size:
+            _lru_touch(_subtitle_usage_cache, cache_key)
             return cached[2], cached[3], cached[4]
     try:
         families, chars, evidence = _parse_subtitle_file(Path(path))
     except Exception:
         return set(), set(), {}
     if stat is not None:
-        _subtitle_usage_cache[cache_key] = (
-            stat.st_mtime,
-            stat.st_size,
-            families,
-            chars,
-            evidence,
+        _lru_store(
+            _subtitle_usage_cache,
+            cache_key,
+            (
+                stat.st_mtime,
+                stat.st_size,
+                families,
+                chars,
+                evidence,
+            ),
         )
     return families, chars, evidence
 
@@ -652,125 +705,214 @@ def get_surviving_embedded_subtitle_track_ids(json_info) -> set[str]:
     return all_ids
 
 
+_embedded_subtitle_info_cache: dict[str, dict] = {}
+
+
+def _cache_embedded_track_info(json_info, track_entries) -> None:
+    """Remember the MKV metadata (track name, language, number, flags) of every
+    extracted ASS/SSA track, keyed by the extracted file path, so the Fonts Analysis
+    dialog can label each group with the name the track will keep in the output."""
+    by_id = {str(track.get("id")): track for track in json_info.get("tracks", [])}
+    for track_id, output_path in track_entries:
+        track = by_id.get(str(track_id))
+        if track is None:
+            _embedded_subtitle_info_cache.pop(str(output_path), None)
+            continue
+        properties = track.get("properties") or {}
+        _embedded_subtitle_info_cache[str(output_path)] = {
+            "id": str(track_id),
+            "name": str(properties.get("track_name") or "").strip(),
+            "language": str(properties.get("language") or "").strip(),
+            "number": properties.get("number", track.get("number")),
+            "default": bool(properties.get("default_track")),
+            "forced": bool(properties.get("forced_track")),
+        }
+
+
+def get_embedded_subtitle_track_info(subtitle_path) -> dict:
+    """Metadata of an extracted embedded subtitle track as reported by mkvmerge
+    (track name, language, number, default/forced). Empty when unknown."""
+    return _embedded_subtitle_info_cache.get(str(subtitle_path), {})
+
+
+_SUBTITLE_TITLE_CACHE: dict[str, tuple] = {}
+_SUBTITLE_TITLE_RE = re.compile(r"^Title\s*:\s*(.*)$", re.IGNORECASE)
+
+
+def get_subtitle_title(path) -> str:
+    """`Title:` of the ASS/SSA [Script Info] section, cached per (path, mtime).
+    Only the header of the file is read, since the title lives there."""
+    cache_key = str(path)
+    try:
+        stat = os.stat(cache_key)
+        stamp = (stat.st_mtime, stat.st_size)
+    except Exception:
+        return ""
+    cached = _SUBTITLE_TITLE_CACHE.get(cache_key)
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
+    title = ""
+    try:
+        with open(cache_key, "rb") as subtitle_file:
+            head = subtitle_file.read(65536)
+        if head[:2] in (b"\xff\xfe", b"\xfe\xff"):
+            text = head.decode("utf-16", errors="replace")
+        else:
+            text = head.decode("utf-8-sig", errors="replace")
+        in_script_info = False
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("["):
+                in_script_info = stripped.lower().startswith("[script info")
+                continue
+            if not in_script_info:
+                continue
+            match = _SUBTITLE_TITLE_RE.match(stripped)
+            if match:
+                title = match.group(1).strip()
+                break
+    except Exception:
+        title = ""
+    _SUBTITLE_TITLE_CACHE[cache_key] = (stamp, title)
+    return title
+
+
 def extract_embedded_assets(video_path) -> tuple[list[Path], list[Path]]:
     """Extract the attachments and the surviving ASS/SSA subtitle tracks of an MKV
     into the EmbeddedExtractedFolder, returning (attachments, subtitle tracks).
-    Results are cached per (path, mtime) so repeated calls are cheap. All
-    attachments/tracks are extracted with one mkvextract call per kind under a
-    lock so concurrent callers never extract the same video twice."""
+    Results are cached per (path, mtime, size) so repeated calls are cheap.
+    The lock only guards cache check + store; the mkvmerge/mkvextract
+    subprocesses run outside it so concurrent callers are not serialized."""
     video_path = Path(video_path)
     try:
         stat = video_path.stat()
-    except Exception:
+    except Exception as error:
+        logging.warning("Cannot stat video for embedded extraction %s: %s", video_path, error)
         return [], []
     cache_key = str(video_path)
     with _EMBEDDED_EXTRACT_LOCK:
         cached = _embedded_assets_cache.get(cache_key)
-        if cached is not None and cached[0] == stat.st_mtime:
-            return list(cached[1]), list(cached[2])
+        if (
+            cached is not None
+            and cached[0] == stat.st_mtime
+            and cached[1] == stat.st_size
+        ):
+            _lru_touch(_embedded_assets_cache, cache_key)
+            return list(cached[2]), list(cached[3])
+    try:
+        command = [
+            str(GlobalFiles.MKVMERGE_PATH),
+            "-J",
+            str(video_path),
+        ]
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            env=GlobalFiles.ENVIRONMENT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+            check=False,
+        )
+        json_info = json.loads(result.stdout)
+    except Exception as error:
+        logging.warning("mkvmerge -J failed for %s: %s", video_path, error)
+        return [], []
+    clean_old_embedded_assets()
+    video_hash = hashlib.sha1(str(video_path).encode("utf-8")).hexdigest()[:12]
+
+    attachment_entries = []
+    for attachment in json_info.get("attachments", []):
+        attachment_id = attachment.get("id")
+        file_name = str(attachment.get("file_name", "attachment"))
+        if file_name.startswith(".") or "/" in file_name or "\\" in file_name:
+            file_name = f"attachment_{attachment_id}"
+        output_path = (
+            EmbeddedExtractedFolderPath / f"{video_hash}_a{attachment_id}_{file_name}"
+        )
+        attachment_entries.append((attachment_id, output_path))
+    missing_attachments = [
+        (attachment_id, output_path)
+        for attachment_id, output_path in attachment_entries
+        if not output_path.exists() or output_path.stat().st_size == 0
+    ]
+    if missing_attachments:
         try:
-            command = [
-                str(GlobalFiles.MKVMERGE_PATH),
-                "-J",
+            extract_command = [
+                str(GlobalFiles.MKVEXTRACT_PATH),
                 str(video_path),
+                "attachments",
             ]
-            result = subprocess.run(
-                command,
-                capture_output=True,
+            extract_command.extend(
+                f"{attachment_id}:{output_path}"
+                for attachment_id, output_path in missing_attachments
+            )
+            subprocess.run(
+                extract_command,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
                 env=GlobalFiles.ENVIRONMENT,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=120,
+                timeout=240,
                 check=False,
             )
-            json_info = json.loads(result.stdout)
-        except Exception:
-            return [], []
-        clean_old_embedded_assets()
-        video_hash = hashlib.sha1(str(video_path).encode("utf-8")).hexdigest()[:12]
-
-        attachment_entries = []
-        for attachment in json_info.get("attachments", []):
-            attachment_id = attachment.get("id")
-            file_name = str(attachment.get("file_name", "attachment"))
-            if file_name.startswith(".") or "/" in file_name or "\\" in file_name:
-                file_name = f"attachment_{attachment_id}"
-            output_path = (
-                EmbeddedExtractedFolderPath / f"{video_hash}_a{attachment_id}_{file_name}"
+        except Exception as error:
+            logging.warning(
+                "mkvextract attachments failed for %s: %s", video_path, error
             )
-            attachment_entries.append((attachment_id, output_path))
-        missing_attachments = [
-            (attachment_id, output_path)
-            for attachment_id, output_path in attachment_entries
-            if not output_path.exists() or output_path.stat().st_size == 0
-        ]
-        if missing_attachments:
-            try:
-                extract_command = [
-                    str(GlobalFiles.MKVEXTRACT_PATH),
-                    str(video_path),
-                    "attachments",
-                ]
-                extract_command.extend(
-                    f"{attachment_id}:{output_path}"
-                    for attachment_id, output_path in missing_attachments
-                )
-                subprocess.run(
-                    extract_command,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    env=GlobalFiles.ENVIRONMENT,
-                    timeout=240,
-                    check=False,
-                )
-            except Exception:
-                pass
-        attachments = []
-        for attachment_id, output_path in attachment_entries:
-            if output_path.exists() and output_path.stat().st_size > 0:
-                attachments.append(output_path)
+    attachments = []
+    for attachment_id, output_path in attachment_entries:
+        if output_path.exists() and output_path.stat().st_size > 0:
+            attachments.append(output_path)
 
-        surviving_ids = get_surviving_embedded_subtitle_track_ids(json_info)
-        track_entries = []
-        for track_id in surviving_ids:
-            output_path = (
-                EmbeddedExtractedFolderPath
-                / f"{video_hash}_t{track_id}_{video_path.stem}.ass"
+    surviving_ids = get_surviving_embedded_subtitle_track_ids(json_info)
+    track_entries = []
+    for track_id in surviving_ids:
+        output_path = (
+            EmbeddedExtractedFolderPath
+            / f"{video_hash}_t{track_id}_{video_path.stem}.ass"
+        )
+        track_entries.append((track_id, output_path))
+    _cache_embedded_track_info(json_info, track_entries)
+    missing_tracks = [
+        (track_id, output_path)
+        for track_id, output_path in track_entries
+        if not output_path.exists() or output_path.stat().st_size == 0
+    ]
+    if missing_tracks:
+        try:
+            extract_command = [
+                str(GlobalFiles.MKVEXTRACT_PATH),
+                str(video_path),
+                "tracks",
+            ]
+            extract_command.extend(
+                f"{track_id}:{output_path}"
+                for track_id, output_path in missing_tracks
             )
-            track_entries.append((track_id, output_path))
-        missing_tracks = [
-            (track_id, output_path)
-            for track_id, output_path in track_entries
-            if not output_path.exists() or output_path.stat().st_size == 0
-        ]
-        if missing_tracks:
-            try:
-                extract_command = [
-                    str(GlobalFiles.MKVEXTRACT_PATH),
-                    str(video_path),
-                    "tracks",
-                ]
-                extract_command.extend(
-                    f"{track_id}:{output_path}"
-                    for track_id, output_path in missing_tracks
-                )
-                subprocess.run(
-                    extract_command,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    env=GlobalFiles.ENVIRONMENT,
-                    timeout=240,
-                    check=False,
-                )
-            except Exception:
-                pass
-        subtitle_tracks = []
-        for track_id, output_path in track_entries:
-            if output_path.exists() and output_path.stat().st_size > 0:
-                subtitle_tracks.append(output_path)
-        _embedded_assets_cache[cache_key] = (stat.st_mtime, attachments, subtitle_tracks)
-        return list(attachments), list(subtitle_tracks)
+            subprocess.run(
+                extract_command,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=GlobalFiles.ENVIRONMENT,
+                timeout=240,
+                check=False,
+            )
+        except Exception as error:
+            logging.warning(
+                "mkvextract tracks failed for %s: %s", video_path, error
+            )
+    subtitle_tracks = []
+    for track_id, output_path in track_entries:
+        if output_path.exists() and output_path.stat().st_size > 0:
+            subtitle_tracks.append(output_path)
+    with _EMBEDDED_EXTRACT_LOCK:
+        _lru_store(
+            _embedded_assets_cache,
+            cache_key,
+            (stat.st_mtime, stat.st_size, attachments, subtitle_tracks),
+        )
+    return list(attachments), list(subtitle_tracks)
 
 
 def get_mkv_attachments_paths_for_analysis(video_path) -> list[Path]:
@@ -898,13 +1040,13 @@ def analyze_subtitle_groups(attachment_paths, subtitle_groups) -> dict:
     }
 
 
-def dedupe_attachments(files) -> list[Path]:
+def dedupe_attachments(files) -> list[str]:
     """Keep one representative per identical font content and one per logical font
     (same PostScript name / family+style), preferring the most complete copy (most
     glyphs). Shared by the mux filter and the analysis preview so they always match.
-    Non font files are kept."""
+    Non font files are kept. Returns normalized str paths."""
     seen_hash = set()
-    result = []
+    result: list[Path] = []
     for file_path in files:
         path = Path(file_path)
         if not is_font_file(path):
@@ -919,7 +1061,7 @@ def dedupe_attachments(files) -> list[Path]:
         seen_hash.add(content_hash)
         result.append(path)
     if len(result) < 2:
-        return result
+        return [str(path) for path in result]
     candidates: dict[str, tuple[Path, int]] = {}
     identity: dict[Path, tuple[str | None, int]] = {}
     for path in result:
@@ -934,10 +1076,10 @@ def dedupe_attachments(files) -> list[Path]:
     for path in result:
         key, _ = identity.get(path, (None, 0))
         if key is not None and key in candidates:
-            if candidates[key][0] is not path:
+            if candidates[key][0] != path:
                 continue
         final.append(path)
-    return final
+    return [str(path) for path in final]
 
 
 def _trim_output_dir(content_hash: str, chars_key: str) -> Path:
@@ -972,12 +1114,10 @@ def trim_font_file(path, chars: set[int]) -> Path:
     characters. Falls back to the original file on any failure or if the result
     would not be smaller."""
     p = Path(path)
-    if "strp" in p.name.casefold():
-        return p
     content_hash, _ = analyze_font_file(path)
     if content_hash is None:
         return p
-    if _strp_cache.setdefault(content_hash, _font_name_has_strp(path)):
+    if _is_strp_marked_font(path, content_hash):
         return p
     if p.suffix.lower() in (".ttc", ".otc"):
         return p
@@ -988,6 +1128,7 @@ def trim_font_file(path, chars: set[int]) -> Path:
     _load_trim_cache()
     cache_key = (content_hash, chars_key)
     if cache_key in _trim_cache:
+        _lru_touch(_trim_cache, cache_key)
         cached_path = _trim_cache[cache_key]
         if cached_path.exists() and cached_path.stat().st_size > 0:
             return cached_path
@@ -999,7 +1140,7 @@ def trim_font_file(path, chars: set[int]) -> Path:
         if "fvar" in font:
             return Path(path)
         options = subset.Options()
-        options.name_IDs = [0, 1, 2, 3, 4, 5, 6]
+        options.name_IDs = [0, 1, 2, 3, 4, 5, 6, 14, 16, 17]
         options.name_languages = ["*"]
         options.layout_features = ["*"]
         options.ignore_missing_unicodes = True
@@ -1014,7 +1155,7 @@ def trim_font_file(path, chars: set[int]) -> Path:
         if output_path.stat().st_size >= Path(path).stat().st_size:
             output_path.unlink(missing_ok=True)
             return Path(path)
-        _trim_cache[cache_key] = output_path
+        _lru_store(_trim_cache, cache_key, output_path, maxsize=512)
         return output_path
     except Exception:
         if output_path.exists():
@@ -1027,13 +1168,14 @@ def filter_and_trim_attachments(
     subtitle_paths,
     filter_unused_fonts: bool,
     trim_glyphs: bool,
-):
+) -> list[str]:
     """Hito 1 for one job row: dedupe identical fonts, keep only used families and
     optionally trim each kept font to the characters the subtitles really use.
-    Trimming only applies when filtering by used families is also active."""
+    Trimming only applies when filtering by used families is also active.
+    Returns normalized str paths."""
     if trim_glyphs and not filter_unused_fonts:
         trim_glyphs = False
-    attachments = [Path(path) for path in attachment_paths]
+    attachments = [str(path) for path in attachment_paths]
     if not attachments or not (filter_unused_fonts or trim_glyphs):
         return attachments
     _cleanup_old_trimmed_fonts()
@@ -1055,12 +1197,15 @@ def filter_and_trim_attachments(
                 selected.append(file_path)
         files = selected
     if trim_glyphs:
-        files = [trim_font_file(file_path, used_chars) for file_path in files]
+        files = [str(trim_font_file(file_path, used_chars)) for file_path in files]
     return files
 
 
 def cleanup_old_trimmed_fonts():
-    """Delete trimmed font files older than a few days (they are cheap to rebuild)."""
+    """Delete trimmed font files older than a few days (they are cheap to rebuild).
+
+    Directory mtimes are not reliable (a new file inside bumps the dir mtime),
+    so per-file mtimes decide; empty dirs are removed afterwards."""
     try:
         cutoff = time.time() - TRIM_CACHE_MAX_AGE_DAYS * 24 * 60 * 60
         if not TrimmedFontsFolderPath.exists():
@@ -1071,10 +1216,20 @@ def cleanup_old_trimmed_fonts():
                     if entry.stat().st_mtime < cutoff:
                         entry.unlink(missing_ok=True)
                 elif entry.is_dir():
-                    if entry.stat().st_mtime < cutoff:
-                        for file_path in entry.iterdir():
-                            file_path.unlink(missing_ok=True)
-                        entry.rmdir()
+                    for file_path in entry.iterdir():
+                        try:
+                            if (
+                                file_path.is_file()
+                                and file_path.stat().st_mtime < cutoff
+                            ):
+                                file_path.unlink(missing_ok=True)
+                        except Exception:
+                            continue
+                    try:
+                        if not any(entry.iterdir()):
+                            entry.rmdir()
+                    except Exception:
+                        pass
             except Exception:
                 continue
     except Exception:

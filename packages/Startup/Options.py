@@ -34,7 +34,7 @@ DEFAULT_SUBTITLE_KARAOKE_STYLE_KEYWORDS = [
     "sign",
     "signs",
 ]
-DEFAULT_SUBTITLE_KARAOKE_EFFECT_KEYWORDS = ["karaoke", "fx"]
+DEFAULT_SUBTITLE_KARAOKE_EFFECT_KEYWORDS = ["karaoke"]
 
 
 def normalize_keywords_list(keywords) -> list[str]:
@@ -73,11 +73,20 @@ class Options(QWidget):
     CurrentPreset = SingleDefaultPresetsData()
     FavoritePresetId = 0
     Dark_Mode = False
+    Remember_Window_Placement = False
+    Main_Window_Geometry = {}
+    Main_Window_Maximized = False
     Attachment_Expert_Mode_Info_Message_Show = True
     Attachment_Filter_Unused_Fonts = False
     Attachment_Trim_Unused_Glyphs = False
     Attachment_Filter_Embedded_Fonts = False
     Choose_Preset_On_Startup = False
+    Update_Check_Enabled = True
+    Update_Check_Auto = True
+    Update_Skipped_Version = ""
+    Update_Check_Tools_Enabled = True
+    Update_Tools_Skipped_Version = ""
+    Update_Tools_Last_Check = ""
     Subtitle_Karaoke_Tag_Filter = True
     Subtitle_Karaoke_Style_Keywords = DEFAULT_SUBTITLE_KARAOKE_STYLE_KEYWORDS.copy()
     Subtitle_Karaoke_Effect_Keywords = DEFAULT_SUBTITLE_KARAOKE_EFFECT_KEYWORDS.copy()
@@ -137,11 +146,20 @@ def save_options():
         "Presets": default_presets_data,
         "FavoritePresetId": Options.FavoritePresetId,
         "Dark_Mode": Options.Dark_Mode,
+        "Remember_Window_Placement": Options.Remember_Window_Placement,
+        "Main_Window_Geometry": Options.Main_Window_Geometry,
+        "Main_Window_Maximized": Options.Main_Window_Maximized,
         "Attachment_Expert_Mode_Info_Message_Show": Options.Attachment_Expert_Mode_Info_Message_Show,
         "Attachment_Filter_Unused_Fonts": Options.Attachment_Filter_Unused_Fonts,
         "Attachment_Trim_Unused_Glyphs": Options.Attachment_Trim_Unused_Glyphs,
         "Attachment_Filter_Embedded_Fonts": Options.Attachment_Filter_Embedded_Fonts,
         "Choose_Preset_On_Startup": Options.Choose_Preset_On_Startup,
+        "Update_Check_Enabled": Options.Update_Check_Enabled,
+        "Update_Check_Auto": Options.Update_Check_Auto,
+        "Update_Skipped_Version": Options.Update_Skipped_Version,
+        "Update_Check_Tools_Enabled": Options.Update_Check_Tools_Enabled,
+        "Update_Tools_Skipped_Version": Options.Update_Tools_Skipped_Version,
+        "Update_Tools_Last_Check": Options.Update_Tools_Last_Check,
         "Subtitle_Karaoke_Tag_Filter": Options.Subtitle_Karaoke_Tag_Filter,
         "Subtitle_Karaoke_Style_Keywords": Options.Subtitle_Karaoke_Style_Keywords,
         "Subtitle_Karaoke_Effect_Keywords": Options.Subtitle_Karaoke_Effect_Keywords,
@@ -251,6 +269,23 @@ def read_option_file(option_file):
             Options.Dark_Mode = get_data_from_json(
                 json_data=data, attribute="Dark_Mode", default_value=False
             )
+            Options.Remember_Window_Placement = get_data_from_json(
+                json_data=data,
+                attribute="Remember_Window_Placement",
+                default_value=False,
+            )
+            Options.Main_Window_Geometry = get_data_from_json(
+                json_data=data, attribute="Main_Window_Geometry", default_value={}
+            )
+            if not isinstance(Options.Main_Window_Geometry, dict):
+                Options.Main_Window_Geometry = {}
+            Options.Main_Window_Maximized = bool(
+                get_data_from_json(
+                    json_data=data,
+                    attribute="Main_Window_Maximized",
+                    default_value=False,
+                )
+            )
             Options.Attachment_Expert_Mode_Info_Message_Show = get_data_from_json(
                 json_data=data,
                 attribute="Attachment_Expert_Mode_Info_Message_Show",
@@ -273,6 +308,39 @@ def read_option_file(option_file):
             )
             Options.Choose_Preset_On_Startup = get_data_from_json(
                 json_data=data, attribute="Choose_Preset_On_Startup", default_value=False
+            )
+            Options.Update_Check_Enabled = get_data_from_json(
+                json_data=data, attribute="Update_Check_Enabled", default_value=True
+            )
+            Options.Update_Check_Auto = get_data_from_json(
+                json_data=data, attribute="Update_Check_Auto", default_value=True
+            )
+            Options.Update_Skipped_Version = str(
+                get_data_from_json(
+                    json_data=data,
+                    attribute="Update_Skipped_Version",
+                    default_value="",
+                )
+                or ""
+            )
+            Options.Update_Check_Tools_Enabled = get_data_from_json(
+                json_data=data, attribute="Update_Check_Tools_Enabled", default_value=True
+            )
+            Options.Update_Tools_Skipped_Version = str(
+                get_data_from_json(
+                    json_data=data,
+                    attribute="Update_Tools_Skipped_Version",
+                    default_value="",
+                )
+                or ""
+            )
+            Options.Update_Tools_Last_Check = str(
+                get_data_from_json(
+                    json_data=data,
+                    attribute="Update_Tools_Last_Check",
+                    default_value="",
+                )
+                or ""
             )
             Options.Subtitle_Karaoke_Tag_Filter = get_data_from_json(
                 json_data=data,

@@ -4,7 +4,14 @@ from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QFontMetrics, Qt
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLabel, QTableWidgetItem
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QHeaderView,
+    QLabel,
+    QProgressDialog,
+    QTableWidgetItem,
+)
 
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Startup.Options import Options
@@ -14,7 +21,10 @@ from packages.Tabs.AttachmentTab.FontAnalysis import (
     filter_and_trim_attachments,
     get_episode_subtitle_paths,
 )
+import logging
+
 from packages.Tabs.GlobalSetting import GlobalSetting, get_readable_filesize
+from packages.Widgets.WarningDialog import WarningDialog
 from packages.Tabs.MuxSetting.Widgets.ConfirmUsingMkvpropedit import (
     ConfirmUsingMkvpropedit,
 )
@@ -34,11 +44,13 @@ from packages.Widgets.OkDialog import OkDialog
 from packages.Widgets.SubtitleInfoDialog import SubtitleInfoDialog
 from packages.Widgets.TableWidget import TableWidget
 from packages.Widgets.WarningCell import WarningCell
-from packages.Widgets.WarningDialog import WarningDialog
 
 
 def generate_tool_tip_for_chapter_file(
-    chapter_full_path="C:/Test", chapter_name="Test", show_full_path=True
+    chapter_full_path="C:/Test",
+    chapter_name="Test",
+    chapter_delay: float = 0,
+    show_full_path=True,
 ):
     if show_full_path:
         return (
@@ -46,10 +58,20 @@ def generate_tool_tip_for_chapter_file(
             + str(chapter_full_path)
             + "\nChapter Name: "
             + str(chapter_name)
+            + "\nChapter Delay: "
+            + str(chapter_delay)
+            + "s"
             + "\nDouble click for more details"
         )
     else:
-        return "Chapter Name: " + str(chapter_name) + "\nDouble click for more details"
+        return (
+            "Chapter Name: "
+            + str(chapter_name)
+            + "\nChapter Delay: "
+            + str(chapter_delay)
+            + "s"
+            + "\nDouble click for more details"
+        )
 
 
 def generate_tool_tip_for_audio_file(
@@ -60,6 +82,7 @@ def generate_tool_tip_for_audio_file(
     audio_track_name="Test",
     audio_set_default=False,
     audio_set_forced=False,
+    audio_set_original_language=False,
     show_full_path=False,
 ):
     if show_full_path:
@@ -79,6 +102,8 @@ def generate_tool_tip_for_audio_file(
             + str(audio_set_default)
             + "\nSet Forced: "
             + str(audio_set_forced)
+            + "\nOriginal Language: "
+            + str(audio_set_original_language)
             + "\nDouble click for more details"
         )
     else:
@@ -96,6 +121,8 @@ def generate_tool_tip_for_audio_file(
             + str(audio_set_default)
             + "\nSet Forced: "
             + str(audio_set_forced)
+            + "\nOriginal Language: "
+            + str(audio_set_original_language)
             + "\nDouble click for more details"
         )
 
@@ -150,7 +177,11 @@ def generate_tool_tip_for_subtitle_file(
 
 def get_file_name_with_mkv_extension(file_name):
     file_extension_start_index = file_name.rfind(".")
-    new_file_name_with_mkv_extension = file_name[:file_extension_start_index] + ".mkv"
+    new_file_name_with_mkv_extension = (
+        file_name[:file_extension_start_index]
+        + "."
+        + GlobalSetting.MUX_SETTING_OUTPUT_EXTENSION
+    )
     return new_file_name_with_mkv_extension
 
 
@@ -161,7 +192,9 @@ def change_file_extension_to_mkv_with_random_suffix(file_name):
         file_name[:file_extension_start_index]
         + "#"
         + GlobalSetting.RANDOM_OUTPUT_SUFFIX
-        + ".mkv "
+        + "."
+        + GlobalSetting.MUX_SETTING_OUTPUT_EXTENSION
+        + " "
     )
     return new_file_name_with_mkv_extension
 
@@ -172,6 +205,9 @@ def set_is_job_crc_required(new_job):
 
 
 def set_attachments_setting_for_job(new_job, new_row_id):
+    """Returns a list of non-fatal warning strings for the caller to display
+    with a proper parent widget (this is a free function without one)."""
+    warnings = []
     new_job.discard_old_attachments = GlobalSetting.ATTACHMENT_DISCARD_OLD
     new_job.allow_duplicates_attachments = GlobalSetting.ATTACHMENT_ALLOW_DUPLICATE
     new_job.attachments_absolute_path = []
@@ -192,15 +228,20 @@ def set_attachments_setting_for_job(new_job, new_row_id):
     ):
         subtitle_paths = get_episode_subtitle_paths(new_row_id)
         attachment_paths = new_job.attachments_absolute_path.copy()
-        if GlobalSetting.ATTACHMENT_FILTER_EMBEDDED_FONTS:
+        if GlobalSetting.ATTACHMENT_FILTER_EMBEDDED_FONTS and new_job.has_video:
             new_job.discard_old_attachments = True
             try:
-                video_to_scan = GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST[new_row_id]
+                video_to_scan = new_job.video_name_absolute
                 embedded_fonts, embedded_subs = extract_embedded_assets(video_to_scan)
                 attachment_paths += [str(path) for path in embedded_fonts]
                 subtitle_paths += [str(path) for path in embedded_subs]
-            except Exception:
-                pass
+            except Exception as error:
+                logging.warning("Embedded font extraction failed: %s", error)
+                warnings.append(
+                    "Could not extract the embedded fonts of:\n"
+                    + str(new_job.video_name_absolute)
+                    + "\nOnly the folder attachments will be filtered."
+                )
         try:
             new_job.attachments_absolute_path = filter_and_trim_attachments(
                 attachment_paths,
@@ -208,8 +249,9 @@ def set_attachments_setting_for_job(new_job, new_row_id):
                 GlobalSetting.ATTACHMENT_FILTER_UNUSED_FONTS,
                 GlobalSetting.ATTACHMENT_TRIM_UNUSED_GLYPHS,
             )
-        except Exception:
-            pass
+        except Exception as error:
+            logging.warning("Font filtering failed, keeping all attachments: %s", error)
+    return warnings
 
 
 Valid_CRC_String = "0123456789ABCDEF"
@@ -298,6 +340,33 @@ def rename_file(file_name_old_crc_absolute_path, file_name_with_crc_absolute_pat
             return
         except Exception:
             time.sleep(0.05)
+
+
+class EmbeddedAssetsWarmupWorker(QThread):
+    """Pre-warm the embedded-assets cache for the queued videos.
+
+    extract_embedded_assets runs mkvmerge -J + mkvextract per new video;
+    doing it here (off the GUI thread, cancelable, with progress) means
+    setup_queue below only hits the cache and stays instant."""
+
+    progress_signal = Signal(int, int, str)
+    finished_signal = Signal()
+
+    def __init__(self, video_paths, parent=None):
+        super().__init__(parent)
+        self.video_paths = list(video_paths)
+
+    def run(self):
+        total = len(self.video_paths)
+        for index, video_path in enumerate(self.video_paths):
+            if self.isInterruptionRequested():
+                break
+            self.progress_signal.emit(index, total, str(video_path))
+            try:
+                extract_embedded_assets(video_path)
+            except Exception as error:
+                logging.warning("Embedded assets warmup failed for %s: %s", video_path, error)
+        self.finished_signal.emit()
 
 
 class JobQueueTable(TableWidget):
@@ -396,7 +465,12 @@ class JobQueueTable(TableWidget):
         self.setVerticalHeaderItem(new_row_id, vertical_header_item)
 
     def set_row_value_size_before_muxing(self, new_job, new_row_id):
-        new_job.size_before_muxing = " " + GlobalSetting.VIDEO_FILES_SIZE_LIST[new_row_id]
+        if new_job.has_video:
+            new_job.size_before_muxing = (
+                " " + GlobalSetting.VIDEO_FILES_SIZE_LIST[new_row_id]
+            )
+        else:
+            new_job.size_before_muxing = " N/A"
         self.setCellWidget(
             new_row_id, self.column_ids["Size Before"], QLabel(new_job.size_before_muxing)
         )
@@ -419,6 +493,7 @@ class JobQueueTable(TableWidget):
             new_job.chapter_name_absolute = (
                 GlobalSetting.CHAPTER_FILES_ABSOLUTE_PATH_LIST[new_row_id]
             )
+            new_job.chapter_delay = GlobalSetting.CHAPTER_DELAY
             self.setCellWidget(
                 new_row_id,
                 self.column_ids["Chapter"],
@@ -426,6 +501,7 @@ class JobQueueTable(TableWidget):
                     tool_tip=generate_tool_tip_for_chapter_file(
                         chapter_full_path=new_job.chapter_name_absolute,
                         chapter_name=new_job.chapter_name,
+                        chapter_delay=new_job.chapter_delay,
                         show_full_path=False,
                     )
                 ),
@@ -561,6 +637,9 @@ class JobQueueTable(TableWidget):
                 new_job.audio_track_name.append(GlobalSetting.AUDIO_TRACK_NAME[i])
                 new_job.audio_set_default.append(GlobalSetting.AUDIO_SET_DEFAULT[i])
                 new_job.audio_set_forced.append(GlobalSetting.AUDIO_SET_FORCED[i])
+                new_job.audio_set_original_language.append(
+                    GlobalSetting.AUDIO_SET_ORIGINAL_LANGUAGE[i]
+                )
                 new_job.audio_set_at_top.append(GlobalSetting.AUDIO_SET_ORDER[i])
                 audios_count += 1
         if audios_count == 1:
@@ -577,6 +656,9 @@ class JobQueueTable(TableWidget):
                         audio_track_name=new_job.audio_track_name[0],
                         audio_set_default=new_job.audio_set_default[0],
                         audio_set_forced=new_job.audio_set_forced[0],
+                        audio_set_original_language=new_job.audio_set_original_language[
+                            0
+                        ],
                         show_full_path=False,
                     )
                 ),
@@ -605,10 +687,25 @@ class JobQueueTable(TableWidget):
         )
 
     def set_row_value_name(self, new_job, new_row_id):
-        new_job.video_name = GlobalSetting.VIDEO_FILES_LIST[new_row_id]
-        new_job.video_name_absolute = GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST[
-            new_row_id
-        ]
+        if new_row_id < len(GlobalSetting.VIDEO_FILES_LIST):
+            new_job.has_video = True
+            new_job.video_name = GlobalSetting.VIDEO_FILES_LIST[new_row_id]
+            new_job.video_name_absolute = GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST[
+                new_row_id
+            ]
+        else:
+            # No video for this row (e.g. a subtitle/attachment-only .mks
+            # job). Borrow the matching subtitle file's name purely as an
+            # output-naming template - video_name_absolute is intentionally
+            # left blank so nothing ever mistakes it for a real source file
+            # to read from or delete.
+            new_job.has_video = False
+            if (
+                len(GlobalSetting.SUBTITLE_FILES_LIST.get(0, [])) > new_row_id
+            ):
+                new_job.video_name = GlobalSetting.SUBTITLE_FILES_LIST[0][new_row_id]
+            else:
+                new_job.video_name = f"output_{new_row_id + 1}.mkv"
         new_job.video_name_with_spaces = " " + new_job.video_name + "   "
         new_job.video_name_displayed = chr(0x200E) + new_job.video_name_with_spaces
         name_label = QLabel(new_job.video_name_displayed)
@@ -771,6 +868,7 @@ class JobQueueTable(TableWidget):
                 audios_default_value_track_name = []
                 audios_default_value_set_default = []
                 audios_default_value_set_forced = []
+                audios_default_value_set_original_language = []
                 for i in GlobalSetting.AUDIO_FILES_LIST.keys():
                     if len(GlobalSetting.AUDIO_FILES_LIST[i]) > row_index:
                         audios_default_value_delay_list.append(
@@ -788,6 +886,9 @@ class JobQueueTable(TableWidget):
                         audios_default_value_set_forced.append(
                             GlobalSetting.AUDIO_SET_FORCED[i]
                         )
+                        audios_default_value_set_original_language.append(
+                            GlobalSetting.AUDIO_SET_ORIGINAL_LANGUAGE[i]
+                        )
                 audio_info_dialog = AudioInfoDialog(
                     audios_name=self.data[row_index].audio_name.copy(),
                     audios_delay=self.data[row_index].audio_delay.copy(),
@@ -795,11 +896,15 @@ class JobQueueTable(TableWidget):
                     audios_track_name=self.data[row_index].audio_track_name.copy(),
                     audios_set_default=self.data[row_index].audio_set_default.copy(),
                     audios_set_forced=self.data[row_index].audio_set_forced.copy(),
+                    audios_set_original_language=self.data[
+                        row_index
+                    ].audio_set_original_language.copy(),
                     audios_default_value_delay=audios_default_value_delay_list,
                     audios_default_value_language=audios_default_value_language,
                     audios_default_value_track_name=audios_default_value_track_name,
                     audios_default_value_set_default=audios_default_value_set_default,
                     audios_default_value_set_forced=audios_default_value_set_forced,
+                    audios_default_value_set_original_language=audios_default_value_set_original_language,
                     audio_set_default_disabled=GlobalSetting.AUDIO_SET_DEFAULT_DISABLED,
                     audio_set_forced_disabled=GlobalSetting.AUDIO_SET_FORCED_DISABLED,
                     disable_edit=GlobalSetting.MUXING_ON,
@@ -822,6 +927,9 @@ class JobQueueTable(TableWidget):
                     self.data[row_index].audio_set_forced = (
                         audio_info_dialog.current_audio_set_forced
                     )
+                    self.data[row_index].audio_set_original_language = (
+                        audio_info_dialog.current_audio_set_original_language
+                    )
                     current_cell_widget = self.cellWidget(
                         row_index, self.column_ids["Audio"]
                     )
@@ -841,6 +949,9 @@ class JobQueueTable(TableWidget):
                                     0
                                 ],
                                 audio_set_forced=self.data[row_index].audio_set_forced[0],
+                                audio_set_original_language=self.data[
+                                    row_index
+                                ].audio_set_original_language[0],
                                 show_full_path=False,
                             )
                         )
@@ -853,9 +964,28 @@ class JobQueueTable(TableWidget):
         elif column_index == self.column_ids["Chapter"]:
             if self.data[row_index].chapter_found:
                 chapter_info_dialog = ChapterInfoDialog(
-                    chapter_name=self.data[row_index].chapter_name, parent=self
+                    chapter_name=self.data[row_index].chapter_name,
+                    chapter_delay=self.data[row_index].chapter_delay,
+                    chapter_default_value_delay=GlobalSetting.CHAPTER_DELAY,
+                    disable_edit=GlobalSetting.MUXING_ON,
+                    parent=self,
                 )
                 chapter_info_dialog.execute()
+                if chapter_info_dialog.state == "yes":
+                    self.data[row_index].chapter_delay = (
+                        chapter_info_dialog.current_chapter_delay
+                    )
+                    current_cell_widget = self.cellWidget(
+                        row_index, self.column_ids["Chapter"]
+                    )
+                    current_cell_widget.update_tool_tip(
+                        tool_tip=generate_tool_tip_for_chapter_file(
+                            chapter_full_path=self.data[row_index].chapter_name_absolute,
+                            chapter_name=self.data[row_index].chapter_name,
+                            chapter_delay=self.data[row_index].chapter_delay,
+                            show_full_path=False,
+                        )
+                    )
             else:
                 warning_dialog = WarningDialog(
                     window_title="Chapter Info",
@@ -902,11 +1032,70 @@ class JobQueueTable(TableWidget):
             self.setColumnWidth(1, self.columnWidth(0) // 2)
 
     def setup_queue(self):
+        if (
+            GlobalSetting.ATTACHMENT_FILTER_EMBEDDED_FONTS
+            and not self._warmup_embedded_assets()
+        ):
+            return  # user cancelled the warmup; leave the queue untouched
+        self._build_queue()
+
+    def _warmup_embedded_assets(self) -> bool:
+        """Extract embedded assets for queued videos off the GUI thread.
+
+        Only runs when embedded-font filtering is on; otherwise there is
+        nothing to pre-warm (unused-font filtering and glyph trimming work
+        on the folder attachments alone). Returns False when the user
+        cancels (caller must abort setup_queue)."""
+        video_rows = len(GlobalSetting.VIDEO_FILES_LIST)
+        subtitle_rows = 0
+        for subtitle_list in GlobalSetting.SUBTITLE_FILES_LIST.values():
+            subtitle_rows = max(subtitle_rows, len(subtitle_list))
+        row_count = max(video_rows, subtitle_rows)
+        video_paths = []
+        for row_id in range(row_count):
+            if row_id < len(GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST):
+                video_paths.append(
+                    str(GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST[row_id])
+                )
+        if not video_paths:
+            return True
+        progress = QProgressDialog(
+            "Extracting embedded fonts…", "Cancel", 0, len(video_paths), self
+        )
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(500)
+        progress.setValue(0)
+        worker = EmbeddedAssetsWarmupWorker(video_paths, parent=self)
+        worker.progress_signal.connect(
+            lambda index, total, path: (
+                progress.setMaximum(total),
+                progress.setValue(index),
+                progress.setLabelText(f"Extracting embedded fonts…\n{path}"),
+            )
+        )
+        worker.finished_signal.connect(progress.close)
+        progress.canceled.connect(worker.requestInterruption)
+        worker.start()
+        while worker.isRunning():
+            QApplication.processEvents()
+            worker.wait(100)
+        cancelled = progress.wasCanceled() or worker.isInterruptionRequested()
+        worker.deleteLater()
+        progress.close()
+        return not cancelled
+
+    def _build_queue(self):
         self.clear_queue()
         self.subtitle_sync_warnings = []
         self.hide()
-        self.setRowCount(len(GlobalSetting.VIDEO_FILES_LIST))
-        for i in range(len(GlobalSetting.VIDEO_FILES_LIST)):
+        video_rows = len(GlobalSetting.VIDEO_FILES_LIST)
+        subtitle_rows = 0
+        for subtitle_list in GlobalSetting.SUBTITLE_FILES_LIST.values():
+            subtitle_rows = max(subtitle_rows, len(subtitle_list))
+        row_count = max(video_rows, subtitle_rows)
+        self.setRowCount(row_count)
+        attachment_warnings = []
+        for i in range(row_count):
             new_row_id = i
             new_job = SingleJobData()
             self.set_row_value_id(new_row_id)
@@ -917,8 +1106,23 @@ class JobQueueTable(TableWidget):
             self.set_row_value_size_before_muxing(new_job, new_row_id)
             self.set_row_value_progressBar(new_job, new_row_id)
             set_is_job_crc_required(new_job)
-            set_attachments_setting_for_job(new_job, new_row_id)
+            attachment_warnings.extend(
+                set_attachments_setting_for_job(new_job, new_row_id)
+            )
             self.data.append(new_job)
+        if attachment_warnings:
+            seen = set()
+            unique_warnings = []
+            for warning in attachment_warnings:
+                if warning not in seen:
+                    seen.add(warning)
+                    unique_warnings.append(warning)
+            warning_dialog = WarningDialog(
+                window_title="Embedded Fonts",
+                info_message="\n\n".join(unique_warnings),
+                parent=self,
+            )
+            warning_dialog.execute_wth_no_block()
         self.show()
         self.check_if_name_need_resize_column_to_fit_content()
         # self.resize_name_column_to_fit_content()
@@ -1051,6 +1255,8 @@ class JobQueueTable(TableWidget):
         if (
             GlobalSetting.OVERWRITE_SOURCE_FILES
             and not self.data[job_index].used_mkvpropedit
+            and self.data[job_index].has_video
+            and self.data[job_index].video_name_absolute
         ):
             os.remove(self.data[job_index].video_name_absolute)
             folder_path = os.path.dirname(self.data[job_index].video_name_absolute)

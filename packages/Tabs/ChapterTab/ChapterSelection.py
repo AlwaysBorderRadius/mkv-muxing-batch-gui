@@ -13,6 +13,9 @@ import os
 
 from packages.Startup.Options import Options
 from packages.Tabs.ChapterTab.Widgets.ChapterClearButton import ChapterClearButton
+from packages.Tabs.ChapterTab.Widgets.ChapterDelayDoubleSpinBox import (
+    ChapterDelayDoubleSpinBox,
+)
 from packages.Tabs.ChapterTab.Widgets.ChapterExtensionsCheckableComboBox import (
     ChapterExtensionsCheckableComboBox,
 )
@@ -51,6 +54,8 @@ class ChapterSelectionSetting(GlobalSetting):
         self.chapter_source_button = ChapterSourceButton()
         self.chapter_clear_button = ChapterClearButton()
         self.chapter_refresh_files_button = RefreshFilesButton()
+        self.chapter_delay_label = QLabel("Delay:")
+        self.chapter_delay_spin = ChapterDelayDoubleSpinBox()
         self.discard_old_chapters_checkBox = DiscardOldChaptersCheckBox()
         self.chapter_extensions_comboBox = ChapterExtensionsCheckableComboBox()
         self.chapter_match_layout = MatchChapterLayout(parent=self)
@@ -102,6 +107,12 @@ class ChapterSelectionSetting(GlobalSetting):
     def setup_chapter_options_layout(self):
         self.chapter_options_layout.addWidget(self.chapter_extensions_comboBox)
         self.chapter_options_layout.addStretch()
+        self.chapter_options_layout.addWidget(
+            self.chapter_delay_label, alignment=Qt.AlignmentFlag.AlignRight
+        )
+        self.chapter_options_layout.addWidget(
+            self.chapter_delay_spin, alignment=Qt.AlignmentFlag.AlignRight
+        )
         self.chapter_options_layout.addWidget(
             self.discard_old_chapters_checkBox, alignment=Qt.AlignmentFlag.AlignRight
         )
@@ -310,6 +321,7 @@ class ChapterSelectionSetting(GlobalSetting):
         if self.chapter_main_groupBox.isChecked():
             self.show_chapter_files_list()
             self.show_video_files_list()
+        self.chapter_delay_spin.update_value()
         if not GlobalSetting.JOB_QUEUE_EMPTY:
             self.disable_editable_widgets()
         else:
@@ -320,6 +332,7 @@ class ChapterSelectionSetting(GlobalSetting):
         self.chapter_source_button.setEnabled(False)
         self.discard_old_chapters_checkBox.setEnabled(False)
         self.chapter_extensions_comboBox.setEnabled(False)
+        self.chapter_delay_spin.setEnabled(False)
         self.chapter_clear_button.setEnabled(False)
         self.chapter_refresh_files_button.setEnabled(False)
         self.chapter_main_groupBox.setCheckable(False)
@@ -330,6 +343,7 @@ class ChapterSelectionSetting(GlobalSetting):
         self.chapter_source_button.setEnabled(True)
         self.discard_old_chapters_checkBox.setEnabled(True)
         self.chapter_extensions_comboBox.setEnabled(True)
+        self.chapter_delay_spin.setEnabled(True)
         self.chapter_clear_button.setEnabled(True)
         if not self.is_drag_and_drop:
             self.chapter_refresh_files_button.setEnabled(True)
