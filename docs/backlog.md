@@ -64,3 +64,41 @@ circunstancias indicadas.
    alcanza `total`. Cosmético del diálogo; `close()` al terminar lo
    oculta.
    Reabrir solo si: se rediseña el diálogo de progreso.
+
+## Deuda técnica aceptada (ciclo fast↔normal sin reinicio, `804e404`)
+
+Verificado con casos B (fast→normal) y C (quitar/re-añadir + subtítulo):
+terminal limpia, log híbrido en su sitio. Lo de abajo se deja a
+conciencia; reabrir solo si cambian las circunstancias indicadas.
+
+6. **Tipos `Path`/`str` mezclados en nombres de output**
+   (`JobQueueTable.get_output_file_name_absolute` y
+   `get_output_file_name_folder_path_absolute`): devuelven `Path` en
+   la rama normal y `str` (`os.path.join`/`dirname`) en la rama
+   fast/overwrite. Funciona porque los llamantes solo lo usan para
+   mostrar tamaño y renombrar. Unificar a un solo tipo de extremo a
+   extremo cuando se toque esa zona.
+   Reabrir solo si: se toca el nombrado de output por otro motivo
+   (limpieza de paso, nunca un commit solo para esto).
+7. **`check_if_want_to_keep_log_file` largo**
+   (`MuxSetting`): la resolución del destino (fast-only → carpeta
+   source; resto → destino + fallback al lineEdit) duplica lógica
+   parecida a `get_output_file_name_folder_path_absolute`. Se deja
+   como está porque cada rama tiene su diálogo de error propio y los
+   tests manuales pasan.
+   Reabrir solo si: se añade un tercer destino o se cambia la
+   política de copia (extraer entonces `_resolve_destination_folder()`
+   común).
+8. **Señal CRC sin índice** (`CalculateCRCProcessWorker.crc_progress_signal:
+   `Signal(int)`, reenviada tal cual por `StartMuxingWorker`): el slot
+   de la tabla atribuye por `current_status_job_index` + flag
+   `is_crc_calculating_required`. Orden Qt preservado mediante
+   resultado, así que un pintado cruzado solo sería un flash
+   inofensivo. Retipar la señal con índice es churn en 3 workers.
+   Reabrir solo si: se ve un "CRC: …" pintado en el job equivocado.
+9. **Log fast multi-carpeta va al destino (decisión, no bug)**:
+   sesión solo-fast con fuentes en carpetas distintas copia un único
+   log combinado a la carpeta de destino en vez de uno por fuente.
+   Partir el log por job sería cambio mayor para un caso borde (lo
+   normal es una temporada por carpeta).
+   Reabrir solo si: hay quejas reales de batch multi-carpeta solo-fast.
