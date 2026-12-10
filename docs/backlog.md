@@ -5,7 +5,7 @@ lo que entra en un build sale de aquí a un commit en `dev`.
 
 ## Infra
 
-### Desvincular el fork (pendiente, sin prisa)
+### Desvincular el fork (aparcado, sin prisa)
 
 El banner "X commits ahead / Y behind" contra `origin` (Khaoklong51)
 nunca volverá a tener sentido: la purga de binarios dejó las historias
@@ -22,50 +22,7 @@ inconexas (sin merge-base). Opciones:
 
 Decisión: esperar hasta que el banner moleste de verdad.
 
-## Features
-
-### Inferidas por IA, descartadas por el dueño (sin rastro en roadmap)
-
-- Vista de ahorro antes/después en `FontsAnalysisDialog`: hecha
-  (muestra por episodio lo conservado vs total y trimado).
-- Revisión de subtítulos en lote + diff: descartada, basta el flujo actual
-  por fichero.
-
-### Jobs sin vídeo (`has_video`, backport de `d857ea2` + `91c3309`)
-
-Hecho y publicado en v3.2.0: portado parcial en `e4433ac`
-(audio "Original Language" + salida `.mks` sin `has_video`), completado en
-`b1f009b` (filas `.mks` automáticas) + `556b96c` (guards para jobs sin
-vídeo). Se conserva aquí el contexto original; los límites conocidos están
-abajo.
-
-**Para qué sirve:** muxear solo audio/subtítulos/adjuntos sin ningún
-vídeo fuente, generando un `.mks`. Casos reales: empaquetar un pack de
-fuentes + subtítulos sincronizados, generar un `.mks` de doblaje para
-adjuntar después, salidas audio-only.
-
-**Cómo lo resuelve upstream:** las filas del queue sin vídeo toman el
-nombre del subtítulo como plantilla de salida (`output_N.mkv` si ni eso
-hay) y `video_name_absolute = ""` para que nada lo confunda con un
-fichero fuente real.
-
-**Qué se tocó en nuestro código:**
-
-1. `JobQueueTable.set_row_value_name` / `setup_queue`: filas sin vídeo
-   con plantilla de nombre + `has_video = False`.
-2. `StartMuxingWorker`: saltar CRC/espacio/mkvpropedit si no hay vídeo.
-3. `GetJsonForMkvmergeJob`: `json_info` vacío sin fuente,
-   `setup_input_video_command` vacío, `setup_output_video_command` sin
-   overwrite.
-4. **Choques con nuestro código:** `extract_embedded_assets(video)` y
-   `apply_subtitle_start_time_sync` asumen vídeo por fila → guardar con
-   `if has_video` en ambos y en el worker del diálogo de análisis.
-   Columna "Size Before" y `MuxSetting.file_size` asumen fuente en disco.
-5. Riesgo UX: filas "fantasma" si el usuario no entiende por qué hay un
-   job sin vídeo (mitigado: las filas extra solo nacen de subtítulos
-   huérfanos, ver límites abajo).
-
-## Límites conocidos (tras `b1f009b` + `556b96c`, v3.2.0)
+## Límites conocidos del `.mks` (comportamiento actual, no pendiente; tras `e4433ac` + `b1f009b` + `556b96c`, v3.2.0)
 
 La fila `.mks` nace del subtítulo huérfano más largo: si hay más filas
 de vídeo que de subtítulos no hay `.mks` extra; si hay más subtítulos
