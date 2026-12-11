@@ -3,27 +3,30 @@ from PySide6 import QtGui
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
-    QHBoxLayout,
-    QGridLayout,
-    QLabel,
-    QPushButton,
     QCheckBox,
+    QGridLayout,
     QGroupBox,
+    QHBoxLayout,
+    QLabel,
     QLineEdit,
+    QPushButton,
+    QTabWidget,
     QVBoxLayout,
+    QWidget,
 )
-from packages.Startup.Options import (
-    Options,
-    save_options,
-    get_names_list_of_presets,
-    parse_keywords_text,
-    DEFAULT_SUBTITLE_KARAOKE_STYLE_KEYWORDS,
-    DEFAULT_SUBTITLE_KARAOKE_EFFECT_KEYWORDS,
-)
-from packages.Startup.SubtitleStartTimeSync import invalidate_subtitle_cue_cache
+
 from packages.Startup.GlobalFiles import InfoIconPath
 from packages.Startup.GlobalIcons import SettingIcon
 from packages.Startup.InitializeScreenResolution import screen_size
+from packages.Startup.Options import (
+    DEFAULT_SUBTITLE_KARAOKE_EFFECT_KEYWORDS,
+    DEFAULT_SUBTITLE_KARAOKE_STYLE_KEYWORDS,
+    Options,
+    get_names_list_of_presets,
+    parse_keywords_text,
+    save_options,
+)
+from packages.Startup.SubtitleStartTimeSync import invalidate_subtitle_cue_cache
 from packages.Tabs.SettingTab.Widgets.AboutButton import AboutButton
 from packages.Tabs.SettingTab.Widgets.PresetTabComboBox import PresetTabComboBox
 from packages.Tabs.SettingTab.Widgets.PresetTabDeleteButton import PresetTabDeleteButton
@@ -285,26 +288,40 @@ class SettingDialog(MyDialog):
         self.refresh_tools_skipped_label()
 
         self.main_layout = QGridLayout()
-        self.main_layout.addLayout(self.preset_tab_setting_layout, 0, 0, 1, 1)
-        self.main_layout.addWidget(self.karaoke_settings_groupBox, 1, 0, 1, 1)
-        self.main_layout.addWidget(self.track_names_groupBox, 2, 0, 1, 1)
-        self.main_layout.addWidget(self.audio_track_names_groupBox, 3, 0, 1, 1)
-        self.main_layout.addWidget(self.video_track_names_groupBox, 4, 0, 1, 1)
-        self.main_layout.addWidget(self.window_groupBox, 5, 0, 1, 1)
-        self.main_layout.addWidget(self.update_groupBox, 6, 0, 1, 1)
-        self.main_layout.addWidget(self.current_preset_tab, 7, 0, 1, 1)
-        self.main_layout.addLayout(self.setting_info_layout, 8, 0, 1, 1)
-        self.main_layout.addLayout(self.buttons_layout, 9, 0, 1, 1)
+        self.options_tabs = QTabWidget()
+        self.presets_page = QWidget()
+        self.general_page = QWidget()
+        self.track_names_page = QWidget()
+        self.presets_page_layout = QVBoxLayout()
+        self.preset_editor_layout = QVBoxLayout()
+        self.preset_editor_container = QWidget()
+        self.preset_editor_container.setLayout(self.preset_editor_layout)
+        self.presets_page_layout.addLayout(self.preset_tab_setting_layout)
+        self.presets_page_layout.addWidget(self.preset_editor_container)
+        self.presets_page.setLayout(self.presets_page_layout)
+        self.general_page_layout = QVBoxLayout()
+        self.general_page_layout.addWidget(self.karaoke_settings_groupBox)
+        self.general_page_layout.addWidget(self.window_groupBox)
+        self.general_page_layout.addWidget(self.update_groupBox)
+        self.general_page_layout.addStretch(stretch=1)
+        self.general_page.setLayout(self.general_page_layout)
+        self.track_names_page_layout = QVBoxLayout()
+        self.track_names_page_layout.addWidget(self.track_names_groupBox)
+        self.track_names_page_layout.addWidget(self.audio_track_names_groupBox)
+        self.track_names_page_layout.addWidget(self.video_track_names_groupBox)
+        self.track_names_page_layout.addStretch(stretch=1)
+        self.track_names_page.setLayout(self.track_names_page_layout)
+        self.options_tabs.addTab(self.presets_page, "Presets")
+        self.options_tabs.addTab(self.general_page, "General")
+        self.options_tabs.addTab(self.track_names_page, "Track Names")
+        self.main_layout.addWidget(self.options_tabs, 0, 0, 1, 1)
+        self.preset_editor_layout.addWidget(self.current_preset_tab)
+        self.main_layout.addLayout(self.setting_info_layout, 1, 0, 1, 1)
+        self.main_layout.addLayout(self.buttons_layout, 2, 0, 1, 1)
 
+        self.main_layout.setRowStretch(0, 1)
         self.main_layout.setRowStretch(1, 0)
         self.main_layout.setRowStretch(2, 0)
-        self.main_layout.setRowStretch(3, 0)
-        self.main_layout.setRowStretch(4, 0)
-        self.main_layout.setRowStretch(5, 0)
-        self.main_layout.setRowStretch(6, 0)
-        self.main_layout.setRowStretch(7, 0)
-        self.main_layout.setRowStretch(8, 0)
-        self.main_layout.setRowStretch(9, 0)
         self.main_layout.setContentsMargins(10, 10, 10, 10)
         self.setLayout(self.main_layout)
 
@@ -487,7 +504,7 @@ class SettingDialog(MyDialog):
         invalidate_subtitle_cue_cache()
 
     def change_current_preset_tab(self, tab_index):
-        self.main_layout.replaceWidget(
+        self.preset_editor_layout.replaceWidget(
             self.current_preset_tab, self.preset_tabs[tab_index]
         )
         self.current_preset_tab.hide()
@@ -511,7 +528,9 @@ class SettingDialog(MyDialog):
 
     def create_new_preset_tab(self):
         self.preset_tabs.append(PresetTabWidget(SingleDefaultPresetsData()))
-        self.main_layout.replaceWidget(self.current_preset_tab, self.preset_tabs[-1])
+        self.preset_editor_layout.replaceWidget(
+            self.current_preset_tab, self.preset_tabs[-1]
+        )
         self.current_preset_tab.hide()
         self.preset_tabs[-1].show()
         self.current_preset_tab = self.preset_tabs[-1]
@@ -531,7 +550,7 @@ class SettingDialog(MyDialog):
         else:
             to_switch_tab_index = index_to_delete + 1
             self.current_tab_index = index_to_delete
-        self.main_layout.replaceWidget(
+        self.preset_editor_layout.replaceWidget(
             self.preset_tabs[index_to_delete], self.preset_tabs[to_switch_tab_index]
         )
         self.preset_tab_comboBox.delete_tab(
