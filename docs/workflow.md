@@ -24,10 +24,11 @@ no solo con `python main.py`:
 - En `dev`, con la versión ya fijada (`FINAL_VERSION`):
   `python setup.py build_exe`.
 - Probar el `.exe` compilado en `build/exe.win-amd64-*/`:
-  arranque smoke sin excepciones en log + mux manual de 1-2 episodios
-  cubriendo lo tocado (`JobQueueTable`, `FontAnalysis` /
-  `FontsAnalysisDialog`, `SubtitleStartTimeSync` /
-  `SubtitleStartReviewDialog`). Si el build tocó arranque o rutas,
+  arranque smoke sin excepciones en log. El mux manual vale una sola vez:
+  sirve el test periódico con el `.bat` en `dev` si ya cubrió lo tocado
+  (`JobQueueTable`, `FontAnalysis` / `FontsAnalysisDialog`,
+  `SubtitleStartTimeSync` / `SubtitleStartReviewDialog`), no se repite
+  en el `.exe`. Si el build tocó arranque o rutas,
   verificar el orden PATH → Program Files →
   `Resources/Tools/<sistema>/`.
 - `build/` es scratch local (gitignored), nada se commitea. Opcional beta
@@ -104,21 +105,23 @@ git push fork upstream-last-reviewed --force
 
 ## Releases (draft-first, publish manual)
 
-- Preview en `dev` (`/changelog-preview`, sin efectos) → README ES con
-  el preview de chuleta (si se edita en la web apuntando a `dev`, al volver
-  en local reconciliar con `git pull --ff-only fork dev` + re-correr `ruff`
-  y smoke antes del merge) → `/translate` al final
-  → compilado de prueba en `dev` (gate anterior: `setup.py build_exe` +
-  smoke del `.exe` + mux manual; sin esto no hay merge)
-  → merge `[vN]` + tag lockstep (gate de `/review` ya pasado antes del merge,
-  no después) → `/release` empaqueta el final y crea/actualiza
-  el draft (`--draft` siempre; mismo tag = backup + update in place;
-  tag publicado = abortar). Cuerpos editados a mano en la web se
-  preservan: el refresco de esqueleto nunca pisa ediciones manuales;
-   regenerar todo exige orden explícita. La sección ES del cuerpo es
-   verbatim de las notas del preview y el EN es su espejo 1:1 desplegado
-   (sin `<details>`); plantilla con emojis e instrucciones fijas en
-   `.opencode/agents/releaser.md`.
+- Preview en `dev` (`/changelog-preview`, sin efectos; las notas son el ES
+  final, fuente única) → README ES con el preview de chuleta (si se edita
+  en la web apuntando a `dev`, al volver en local reconciliar con
+  `git pull --ff-only fork dev` + re-correr `ruff` y smoke antes del merge)
+  → `/release` crea el draft temprano (ES final + EN pendiente, sin asset)
+  → el usuario retoca el ES en la web → `/translate` reconcilia el local
+  desde el draft y rellena el EN espejo 1:1 desplegado, actualizando el
+  draft in place → gate pre-merge en `dev` (`setup.py build_exe` + smoke
+  del `.exe`; el mux manual vale una sola vez, sirve el test periódico
+  con el `.bat`; sin esto no hay merge) → merge `[vN]` + tag lockstep
+  (gate de `/review` ya pasado antes del merge, no después) → `/release`
+  sube el asset al draft existente (`--draft` siempre; tag publicado =
+  abortar). Cuerpos editados a mano en la web se preservan: el refresco
+  de esqueleto nunca pisa ediciones manuales; regenerar todo exige orden
+  explícita. La sección ES del cuerpo es verbatim de las notas del preview
+  y el EN es su espejo 1:1 desplegado (sin `<details>`); plantilla con
+  emojis e instrucciones fijas en `.opencode/agents/releaser.md`.
 - Publish manual en la web. Beta privada = ficheros de `.dist/` a mano,
   sin tag/draft/merge.
 - `README.es.md` = fuente, `README.md` = espejo EN vía `/translate`.

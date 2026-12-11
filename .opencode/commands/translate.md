@@ -12,7 +12,12 @@ Si se edita el ES, hay que regenerar el EN con este flujo antes del merge.
 2. Genera `README.md` (traduccion fiel del ES como portada en ingles, con cabecera
    `[🇬🇧 English](README.md) | 🇪🇸 Español` en ES y `🇬🇧 English | [🇪🇸 Español](README.es.md)`
    en EN). Ambos apuntan ya a `fork`; si el ES cambia, regenerar el EN, no editarlo a mano.
-3. Genera la seccion EN del cuerpo como espejo 1:1 del ES (siempre desplegada,
-   sin `<details>` ni colapsables), con los mismos enlaces de descarga.
+3. Genera la seccion EN completa del cuerpo como espejo 1:1 del ES (siempre
+   desplegada, sin `<details>` ni colapsables): `What's new` + `Update
+   instructions` + `Downloads` (misma tabla, mismos enlaces).
+   Reconcilia antes el local desde el draft: `gh release view vN --json body`;
+   si el ES web discrepa de lo local, pregunta. Actualiza el draft in place
+   (`gh release edit vN --notes-file .dist/vN-body.md -R ...fork`) y refresca
+   la copia local `.dist/vN-body.md` para que no diverjan.
 4. Muestra el resultado para revision humana. No commitea solo: incluye los ficheros en
    el siguiente commit a `dev` tras el visto bueno.

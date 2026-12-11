@@ -14,8 +14,9 @@ El invocador te pasa en el prompt: LOG (subjects una linea por commit, ya filtra
 No tienes shell: trabaja solo con eso.
 Si el rango del LOG no sirve, dilo y pide otro en vez de inventar.
 
-Devuelve SOLO el cuerpo markdown del draft, con esta estructura exacta
-(espejo 1:1 del último changelog publicado, p. ej. `.dist/v3.2.0-body.md`):
+Devuelve SOLO el cuerpo inicial del draft, con esta estructura exacta
+(espejo 1:1 del último changelog publicado, p. ej. `.dist/v3.2.0-body.md`;
+el EN completo lo pone `/translate` después, aquí solo el marcador):
 
 <div align="center">
 
@@ -57,24 +58,18 @@ Texto fijo (no generado, siempre igual salvo orden explícita):
 
 ## 🇬🇧 What's new
 
-### <Area> Options
-Espejo 1:1 del ES, siempre desplegado (sin `<details>` ni colapsables).
+EN pending: filled by `/translate` from the frozen ES, never auto-filled.
 
 ## 🔄 Update instructions
-Espejo fijo del ES:
-1. Download the zip from `## 📦 Downloads`.
-2. Extract it anywhere (over your previous install is fine).
-3. Your settings are kept: they live in AppData, outside the portable folder.
-4. Check the version in About (shows app + MKVToolNix in use).
+
+EN pending: filled by `/translate` from the frozen ES, never auto-filled.
 
 ## 📦 Downloads
-| | Portable Windows 10/11 64-bit |
-|-|-|
-| File | [FULL_NAME](https://github.com/AlwaysBorderRadius/mkv-muxing-batch-gui/releases/download/vFINAL_VERSION/FULL_NAME) |
 
-Reglas: español primero, inglés espejo completo (el EN lo traduce `/translate`
-del ES ya cerrado; nunca auto-rellenar ni dejar TODOs en el flujo normal),
-nada de publicar (el draft lo crea /release via gh, siempre --draft). Los
-enlaces de assets siguen el patrón fijo .../releases/download/vN/archivo.
+EN pending: filled by `/translate` from the frozen ES, never auto-filled.
+
+Reglas: español primero; el EN lo rellena `/translate`, nunca el releaser
+ni auto-relleno; nada de publicar (el draft lo crea /release via gh, siempre
+--draft). Los enlaces de assets siguen el patrón fijo .../releases/download/vN/archivo.
 Relee tu ES al final (ortografía, links rotos). Gate de salida: ES idéntico
-a las notas + EN espejo completo.
+a las notas + marcadores EN pendientes intactos.
