@@ -3,7 +3,7 @@ import typing as typ
 
 
 class SingleOldTrackData(SingleTrackData):
-    def __int__(self):
+    def __init__(self):
         super().__init__()
         self.is_enabled: bool | int = False
         self.order = -1
@@ -18,6 +18,7 @@ class SingleOldTrackData(SingleTrackData):
             and self.is_default == other.is_default
             and self.track_name == other.track_name
             and self.language == other.language
+            and self.language_code == other.language_code
             and self.id == other.id
             and self.order == other.order
         )

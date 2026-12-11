@@ -1,3 +1,4 @@
+import logging
 import os
 import shutil
 import time
@@ -391,7 +392,9 @@ class MuxSettingTab(QWidget):
     def setup_keep_log_file_checkBox(self):
         self.keep_log_file_checkBox.setText("Keep Log File")
         self.keep_log_file_checkBox.setToolTip(
-            "log file will located in the source folder after finished muxing"
+            "Copy the muxing log file into the destination folder after "
+            "finished muxing (not used in overwrite mode: leave the "
+            "destination empty)"
         )
 
     def setup_discard_old_attachments_checkBox(self):
@@ -501,7 +504,8 @@ class MuxSettingTab(QWidget):
             GlobalSetting.DESTINATION_FOLDER_PATH = self.destination_path_lineEdit.text()
 
     def check_destination_path(self):
-        GlobalSetting.OVERWRITE_SOURCE_FILES = False
+        # NOTE: OVERWRITE_SOURCE_FILES is reset in
+        # start_multiplexing_button_clicked (single reset point), not here.
         temp_destination_path = self.destination_path_lineEdit.text()
         try:
             if temp_destination_path == "" or temp_destination_path.isspace():
@@ -913,6 +917,14 @@ class MuxSettingTab(QWidget):
         GlobalSetting.MUX_SETTING_KEEP_LOG_FILE = bool(state)
 
     def start_multiplexing_button_clicked(self):
+        # Reset per-mux decisions: a previous fast or overwrite mux must
+        # never leak its mode into this one. check_if_mkvpropedit_wanted_to
+        # be_used sets USE_MKVPROPEDIT fresh (dialog) or leaves it False
+        # (external tracks -> mkvmerge). OVERWRITE_SOURCE_FILES is reset
+        # here (not in check_destination_path) because fast muxes skip that
+        # check, so a stale True would wrongly suppress the keep-log copy.
+        GlobalSetting.USE_MKVPROPEDIT = False
+        GlobalSetting.OVERWRITE_SOURCE_FILES = False
         mkvpropedit_wanted_to_be_used = check_if_mkvpropedit_wanted_to_be_used(
             window_parent=self
         )
@@ -940,23 +952,89 @@ class MuxSettingTab(QWidget):
         self.start_muxing_signal.emit()
         self.clear_job_queue_button.setDisabled(True)
 
+    def _get_fast_only_log_destination(self) -> str | None:
+        """Source folder for fast-only sessions, else None.
+
+        Fast (mkvpropedit) muxes edit files in place, so the log belongs
+        next to the sources. Only when every queued job used mkvpropedit
+        and all sources share one folder. Mixed sessions (any mkvmerge
+        output) keep using the destination folder for a single copy.
+        """
+        try:
+            jobs = self.job_queue_layout.table.data
+        except AttributeError:
+            return None
+        if not jobs:
+            return None
+        if not all(getattr(job, "used_mkvpropedit", False) for job in jobs):
+            return None
+        source_dirs = {
+            os.path.dirname(str(job.video_name_absolute))
+            for job in jobs
+            if getattr(job, "video_name_absolute", "")
+        }
+        source_dirs.discard("")
+        if len(source_dirs) != 1:
+            return None
+        fast_dir = next(iter(source_dirs))
+        if fast_dir and os.path.isdir(fast_dir):
+            return fast_dir
+        return None
+
     def check_if_want_to_keep_log_file(self):
-        if GlobalSetting.MUX_SETTING_KEEP_LOG_FILE:
-            if not GlobalSetting.OVERWRITE_SOURCE_FILES:
-                try:
-                    copy2(
-                        GlobalFiles.MuxingLogFilePath,
-                        GlobalSetting.DESTINATION_FOLDER_PATH,
-                    )
-                except Exception as e:
-                    write_to_log_file(e)
-                    error_dialog = ErrorMuxingDialog(
-                        window_title="Permission Denied",
-                        info_message="Can't save log file, MKV Muxing Batch GUI lacks write "
-                        "permissions on Destination folder",
-                        parent=self,
-                    )
-                    error_dialog.execute()
+        if not GlobalSetting.MUX_SETTING_KEEP_LOG_FILE:
+            return
+        if GlobalSetting.OVERWRITE_SOURCE_FILES:
+            # Overwrite mode has no separate destination folder; the mux
+            # log stays at its AppData location, nothing to copy.
+            return
+        fast_dir = self._get_fast_only_log_destination()
+        if fast_dir is not None:
+            try:
+                copy2(GlobalFiles.MuxingLogFilePath, fast_dir)
+                logging.info("Muxing log copied to source folder: %s", fast_dir)
+            except OSError as e:
+                write_to_log_file(e)
+                error_dialog = ErrorMuxingDialog(
+                    window_title="Permission Denied",
+                    info_message="Can't save log file, MKV Muxing Batch GUI lacks write "
+                    "permissions on Source folder",
+                    parent=self,
+                )
+                error_dialog.execute()
+            return
+        destination = GlobalSetting.DESTINATION_FOLDER_PATH
+        if not destination:
+            # Fast (mkvpropedit) muxes skip check_destination_path, so the
+            # global may still be empty even with a default shown in the UI.
+            destination = self.destination_path_lineEdit.text().strip()
+            if destination:
+                GlobalSetting.DESTINATION_FOLDER_PATH = destination
+        if not destination or not os.path.isdir(destination):
+            error_dialog = ErrorMuxingDialog(
+                window_title="Log File Not Saved",
+                info_message="Can't save log file: the destination folder does "
+                "not exist or is not set.\nThe muxing log is still available at:\n"
+                + str(GlobalFiles.MuxingLogFilePath),
+                parent=self,
+            )
+            error_dialog.execute()
+            return
+        try:
+            copy2(
+                GlobalFiles.MuxingLogFilePath,
+                destination,
+            )
+            logging.info("Muxing log copied to destination folder: %s", destination)
+        except OSError as e:
+            write_to_log_file(e)
+            error_dialog = ErrorMuxingDialog(
+                window_title="Permission Denied",
+                info_message="Can't save log file, MKV Muxing Batch GUI lacks write "
+                "permissions on Destination folder",
+                parent=self,
+            )
+            error_dialog.execute()
 
     def pause_multiplexing_button_clicked(self):
         self.job_queue_layout.pause_muxing()

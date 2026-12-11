@@ -132,9 +132,7 @@ _embedded_assets_cache = {}
 _PATH_CACHE_MAXSIZE = 1024
 _EMBEDDED_EXTRACT_LOCK = threading.Lock()
 _LRU_LOCK = threading.Lock()
-_embedded_assets_cleanup_done = False
 _trim_cache_loaded = False
-_cleanup_done = False
 
 
 def _lru_store(cache: dict, key, value, maxsize: int = _PATH_CACHE_MAXSIZE):
@@ -166,14 +164,6 @@ def clear_path_caches():
     _trim_cache.clear()
     _embedded_subtitle_info_cache.clear()
     _SUBTITLE_TITLE_CACHE.clear()
-
-
-def _cleanup_old_trimmed_fonts():
-    global _cleanup_done
-    if _cleanup_done:
-        return
-    _cleanup_done = True
-    cleanup_old_trimmed_fonts()
 
 
 def normalize_family_name(name) -> str:
@@ -819,7 +809,6 @@ def extract_embedded_assets(video_path) -> tuple[list[Path], list[Path]]:
     except Exception as error:
         logging.warning("mkvmerge -J failed for %s: %s", video_path, error)
         return [], []
-    clean_old_embedded_assets()
     video_hash = hashlib.sha1(str(video_path).encode("utf-8")).hexdigest()[:12]
 
     attachment_entries = []
@@ -922,12 +911,10 @@ def get_mkv_attachments_paths_for_analysis(video_path) -> list[Path]:
 
 
 def clean_old_embedded_assets():
-    """Delete extracted embedded assets older than a few days (they are cheap to
-    re-extract and the MKV files are usually stable)."""
-    global _embedded_assets_cleanup_done
-    if _embedded_assets_cleanup_done:
-        return
-    _embedded_assets_cleanup_done = True
+    """Delete extracted embedded assets older than TRIM_CACHE_MAX_AGE_DAYS.
+
+    Called once at application startup (see main.py). They are cheap to
+    re-extract and the MKV files are usually stable."""
     try:
         cutoff = time.time() - TRIM_CACHE_MAX_AGE_DAYS * 24 * 60 * 60
         for entry in EmbeddedExtractedFolderPath.iterdir():
@@ -936,8 +923,8 @@ def clean_old_embedded_assets():
                     entry.unlink(missing_ok=True)
             except Exception:
                 continue
-    except Exception:
-        pass
+    except Exception as error:
+        logging.warning("Embedded assets startup cleanup failed: %s", error)
 
 
 def is_common_system_font(family_name) -> bool:
@@ -1178,7 +1165,6 @@ def filter_and_trim_attachments(
     attachments = [str(path) for path in attachment_paths]
     if not attachments or not (filter_unused_fonts or trim_glyphs):
         return attachments
-    _cleanup_old_trimmed_fonts()
     used_families, used_chars = get_fonts_used_by_subtitle_files(subtitle_paths)
     if not used_families:
         return attachments
@@ -1202,10 +1188,12 @@ def filter_and_trim_attachments(
 
 
 def cleanup_old_trimmed_fonts():
-    """Delete trimmed font files older than a few days (they are cheap to rebuild).
+    """Delete trimmed font files older than TRIM_CACHE_MAX_AGE_DAYS.
 
-    Directory mtimes are not reliable (a new file inside bumps the dir mtime),
-    so per-file mtimes decide; empty dirs are removed afterwards."""
+    Called once at application startup (see main.py). They are cheap to
+    rebuild. Directory mtimes are not reliable (a new file inside bumps
+    the dir mtime), so per-file mtimes decide; empty dirs are removed
+    afterwards."""
     try:
         cutoff = time.time() - TRIM_CACHE_MAX_AGE_DAYS * 24 * 60 * 60
         if not TrimmedFontsFolderPath.exists():
@@ -1232,5 +1220,16 @@ def cleanup_old_trimmed_fonts():
                         pass
             except Exception:
                 continue
-    except Exception:
-        pass
+    except Exception as error:
+        logging.warning("Trimmed fonts startup cleanup failed: %s", error)
+
+
+def cleanup_old_font_caches() -> None:
+    """Delete font-analysis disk caches older than TRIM_CACHE_MAX_AGE_DAYS.
+
+    Called once at application startup (see main.py). Both callees scan
+    their folder (iterdir + stat) and delete only entries whose own mtime
+    is past the cutoff; in-memory entries pointing to deleted files are
+    still safe because callers revalidate exists()/size before reuse."""
+    cleanup_old_trimmed_fonts()
+    clean_old_embedded_assets()

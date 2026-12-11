@@ -75,6 +75,10 @@ def logger_exception(exception_type, exception_value, exception_trace_back):
 
 
 def setup_logger():
+    # GlobalFiles already called basicConfig at import time (tool detection
+    # logs); force=True replaces those handlers so app_log.txt gets ours.
+    # Re-emit the resolved tool paths/versions so startup diagnostics are
+    # not lost with the replaced handlers.
     logging.basicConfig(
         format="(%(asctime)s): %(name)s [%(levelname)s]: %(message)s",
         datefmt="%m/%d/%Y %I:%M:%S %p",
@@ -85,12 +89,38 @@ def setup_logger():
             ),
             logging.StreamHandler(),
         ],
+        force=True,
+    )
+    logging.info(
+        "mkvmerge: %s (%s)", GlobalFiles.MKVMERGE_PATH, GlobalFiles.MKVMERGE_VERSION
+    )
+    logging.info(
+        "mkvpropedit: %s (%s)",
+        GlobalFiles.MKVPROPEDIT_PATH,
+        GlobalFiles.MKVPROPEDIT_VERSION,
+    )
+    logging.info(
+        "mkvextract: %s (%s)",
+        GlobalFiles.MKVEXTRACT_PATH,
+        GlobalFiles.MKVEXTRACT_VERSION,
     )
     sys.excepthook = logger_exception
 
 
+def cleanup_font_caches_at_startup() -> None:
+    try:
+        from packages.Tabs.AttachmentTab.FontAnalysis import (
+            cleanup_old_font_caches,
+        )
+
+        cleanup_old_font_caches()
+    except Exception as error:
+        logging.warning("Font cache startup cleanup failed: %s", error)
+
+
 if __name__ == "__main__":
     setup_logger()
+    cleanup_font_caches_at_startup()
     create_application()
     setup_application_font()
     create_window()

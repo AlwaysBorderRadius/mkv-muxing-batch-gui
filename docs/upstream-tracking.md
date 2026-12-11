@@ -40,7 +40,7 @@ tomadas. No contiene contadores ni fechas de trabajo local.
 | `44d340c` + `afaea6c` | Fix leak icono overlay taskbar (`WindowsTaskBar.py`) | Portado: `0f3a6ad` |
 | `875e2b0` | Chapter delay (`ChapterDelayDoubleSpinBox` + delay en job) | Portado: `fac9570` |
 | `71566c8` | Múltiples default/forced (issue #2) | Portado: `611a67a` |
-| `d857ea2` + `91c3309` | Audio "Original Language" (`--original-flag`), salida `.mks`, jobs sin vídeo (`has_video`) | Portado: `e4433ac` + `b1f009b` (límites en `docs/backlog.md`) |
+| `d857ea2` + `91c3309` | Audio "Original Language" (`--original-flag`), salida `.mks`, jobs sin vídeo (`has_video`) | Portado: `e4433ac` + `b1f009b` + guards `556b96c` (límites en `docs/backlog.md`) |
 | `8bd7d1c` | Recuerda posición de ventana (`MyMainWindow.py` + `Options`) | Portado: `0741342` como opción `Remember_Window_Placement` |
 | `72335d9` + `f9d677b` | Fiabilidad arranque, MKVToolNix junto al exe | Portado: `dbd6cb2` (custom/nearby paths, sin shell, cleanup seguro) |
 | `d18b8b4` | `normal_round` con `Decimal` | Descartado (sync ya redondea) |

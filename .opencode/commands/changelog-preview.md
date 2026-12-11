@@ -4,9 +4,10 @@ agent: releaser
 ---
 Genera SOLO el cuerpo del draft en modo preview (sin crear nada en GitHub).
 
-Base del rango: el tag del ultimo release PUBLICADO (ver con `gh release list`;
-los tags legacy sin `v` no se repiten). No hardcodees la base: determinala con
-`git tag --list "v*" --sort=version:refname` (o `gh release list` para el ultimo
+Base del rango: el tag del ultimo release PUBLICADO (ver con `gh release list -R
+AlwaysBorderRadius/mkv-muxing-batch-gui`; los tags legacy sin `v` no se repiten).
+No hardcodees la base: determinala con
+`git tag --list "v*" --sort=version:refname` (o `gh release list -R ...fork` para el ultimo
 PUBLICADO, no el ultimo tag git). Si el usuario indica otra base en el mensaje, usa esa;
 si el LOG de abajo no cubre el rango pedido, pide el log correcto en vez de inventar.
 

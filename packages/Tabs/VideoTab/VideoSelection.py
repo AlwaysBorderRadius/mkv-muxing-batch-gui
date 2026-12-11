@@ -6,13 +6,11 @@ from packages.Startup.Options import Options
 from packages.Tabs.AttachmentTab import FontAnalysis
 from packages.Tabs.GlobalSetting import (
     GlobalSetting,
-    refresh_tracks,
-    refresh_old_tracks_info,
-)
-from packages.Tabs.GlobalSetting import (
-    sort_names_like_windows,
-    get_readable_filesize,
     get_files_names_absolute_list,
+    get_readable_filesize,
+    refresh_old_tracks_info,
+    refresh_tracks,
+    sort_names_like_windows,
 )
 from packages.Tabs.VideoTab.Widgets.LoadingVideosInfoDialog import LoadingVideosInfoDialog
 from packages.Widgets.RefreshFilesButton import RefreshFilesButton

@@ -9,6 +9,10 @@ A robust application for muxing(merging) videos with subtitles, audios, chapters
 - Sync subtitle start times: fix subtitle batches that don't start at the correct time by auto-calculating the delay based on a correctly timed subtitle batch.
 - Save frequently used subtitle track names in an editable dropdown.
 - Added Latin American Spanish as a subtitle language.
+- Fixed `Modify Old Tracks`: no longer normalizes regional codes like `es-419` or `es-ES` to Spanish, nor rewrites the language when touching other properties (default/forced/name); it distinguishes Spanish (LA) from Spanish (Spain) and only applies the field you change.
+- The lower table of `Modify Old Tracks` (`Information About`) shows each track's format (`Format`: AC-3, TrueHD, ASS, PGS, AVC, HEVC…) and audio channels (`Channels`: 5.1, 7.1…).
+- Favorite track names for audio and video (like subtitles): managed in Options → Track Names, available as dropdowns in the Audio tab and in the Track Name column of `Modify Old Tracks`.
+- Options dialog reorganized into Presets / General / Track Names tabs.
 - Update notifier (notify-only, never downloads): app against the fork's `releases/latest` plus MKVToolNix against its official `latest-release.xml`. `Check for updates` button in About and settings in Settings (enabled, auto/manual, skipped version).
 - Removed unused and obsolete files and dependencies, and reorganized portable installation folder.
 - Windows only, portable only.

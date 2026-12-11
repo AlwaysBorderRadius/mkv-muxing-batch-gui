@@ -47,12 +47,17 @@ Flujo /release (el agente principal lo ejecuta paso a paso, nada es automatico):
    FINAL_VERSION, FULL_NAME y comparativa de versiones (`Version.py` vs `pyproject.toml`).
    Guarda su salida en `.dist/vN-body.md`.
    Relee el ES antes de seguir (ortografia, links, placeholders `TODO-EN` /
-   `TODO-EN-TABLE`): no pases al paso 7 con texto pendiente de pulir.
-7. `gh release create vN --draft --title "vN" -F .dist/vN-body.md .dist/vN/FULL_NAME`
+   `TODO-EN-INSTRUCTIONS` / `TODO-EN-TABLE`): no pases al paso 7 con texto pendiente de pulir.
+7. `gh release create vN --draft --title "vN" -R AlwaysBorderRadius/mkv-muxing-batch-gui -F .dist/vN-body.md .dist/vN/FULL_NAME`
+   (`gh` apunta a `origin` por defecto, que aquí es solo lectura: siempre `-R` al `fork`.)
    Si existe draft del MISMO tag: respalda su cuerpo en `.dist/` y actualiza in place
-   (`gh release edit` + re-subida del asset homonimo); si el cuerpo fue editado a mano
-   en la web, solo regenera el esqueleto fijo (nav de idiomas, separador `---`,
-   bloques `## Descargas` / `## Downloads`, placeholders `TODO-EN` / `TODO-EN-TABLE`)
+   (`gh release edit -R ...fork` + re-subida del asset homonimo); si el cuerpo fue editado a mano
+   en la web, solo regenera el esqueleto fijo (nav de idiomas con anclas,
+   `<a id>`, separador `---`, headings `## 🇪🇸 Novedades` / `## 🇬🇧 What's new`
+   (wrapper `<details>` solo en EN), bloques `## 📦 Descargas` /
+   `## 📦 Downloads` y `## 🔄 Instrucciones para actualizar` /
+   `## 🔄 Update instructions`,
+   placeholders `TODO-EN` / `TODO-EN-INSTRUCTIONS` / `TODO-EN-TABLE` intactos)
    y conserva las secciones ES editadas; nunca regeneres todo sin orden explicita.
    Draft de OTRO tag: no tocar. Tag ya publicado: abortar. Jamas publicar
    (el publish es clic manual del usuario).

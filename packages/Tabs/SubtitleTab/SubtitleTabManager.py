@@ -1,4 +1,4 @@
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QVBoxLayout, QHBoxLayout
 
 from packages.Tabs.GlobalSetting import GlobalSetting
@@ -46,20 +46,20 @@ class SubtitleTabManager(GlobalSetting):
 
     def connect_signals(self):
         self.subtitle_tab_comboBox.current_tab_changed_signal.connect(
-            self.change_current_tab
+            self.change_current_tab, Qt.ConnectionType.UniqueConnection
         )
-        self.subtitle_tab_comboBox.create_new_tab_signal.connect(self.create_new_tab)
-        self.subtitle_tab_delete_button.remove_tab_signal.connect(self.delete_current_tab)
-        self.tab_clicked_signal.connect(self.tab_clicked)
+        self.subtitle_tab_comboBox.create_new_tab_signal.connect(
+            self.create_new_tab, Qt.ConnectionType.UniqueConnection
+        )
+        self.subtitle_tab_delete_button.remove_tab_signal.connect(
+            self.delete_current_tab, Qt.ConnectionType.UniqueConnection
+        )
+        self.tab_clicked_signal.connect(
+            self.tab_clicked, Qt.ConnectionType.UniqueConnection
+        )
         for subtitle_tab in self.subtitle_tabs:
-            try:
-                subtitle_tab.reference_selected_signal.disconnect(
-                    self.sync_reference_checkboxes
-                )
-            except (RuntimeError, TypeError):
-                pass
             subtitle_tab.reference_selected_signal.connect(
-                self.sync_reference_checkboxes
+                self.sync_reference_checkboxes, Qt.ConnectionType.UniqueConnection
             )
 
     def sync_reference_checkboxes(self, reference_tab_index):
@@ -104,14 +104,8 @@ class SubtitleTabManager(GlobalSetting):
         )
         self.subtitle_tab_delete_button.show()
         self.current_subtitle_tab.tab_clicked_signal.emit()
-        try:
-            self.current_subtitle_tab.reference_selected_signal.disconnect(
-                self.sync_reference_checkboxes
-            )
-        except (RuntimeError, TypeError):
-            pass
         self.current_subtitle_tab.reference_selected_signal.connect(
-            self.sync_reference_checkboxes
+            self.sync_reference_checkboxes, Qt.ConnectionType.UniqueConnection
         )
 
     def delete_current_tab(self):

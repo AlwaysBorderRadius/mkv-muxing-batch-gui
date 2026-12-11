@@ -1,6 +1,15 @@
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
 class MuxingParams:
-    def __init__(self):
-        self.index = 0
-        self.progress = 0
-        self.error = False
-        self.message = "Muxing Done Successfully"
+    """Immutable progress payload sent across threads via Qt signals.
+
+    Frozen dataclass (not QObject): each emit carries its own snapshot, so
+    the reader thread never mutates what the GUI thread is reading. Qt
+    delivers it as Signal(object) without metatype registration."""
+
+    index: int = 0
+    progress: int = 0
+    error: bool = False
+    message: str = "Muxing Done Successfully"

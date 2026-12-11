@@ -19,7 +19,7 @@ from packages.Tabs.AudioTab.Widgets.AudioSetOriginalLanguageCheckBox import (
 )
 from packages.Tabs.AudioTab.Widgets.AudioSourceButton import AudioSourceButton
 from packages.Tabs.AudioTab.Widgets.AudioSourceLineEdit import AudioSourceLineEdit
-from packages.Tabs.AudioTab.Widgets.AudioTrackNameLineEdit import AudioTrackNameLineEdit
+from packages.Tabs.AudioTab.Widgets.AudioTrackNameComboBox import AudioTrackNameComboBox
 from packages.Tabs.AudioTab.Widgets.MatchAudioLayout import MatchAudioLayout
 from packages.Widgets.RefreshFilesButton import RefreshFilesButton
 from packages.Tabs.GlobalSetting import (
@@ -57,7 +57,7 @@ class AudioSelectionSetting(QGroupBox):
         self.audio_refresh_files_button = RefreshFilesButton()
         self.audio_extensions_comboBox = AudioExtensionsCheckableComboBox()
         self.audio_language_comboBox = AudioLanguageComboBox(self.tab_index)
-        self.audio_track_name_lineEdit = AudioTrackNameLineEdit(self.tab_index)
+        self.audio_track_name_comboBox = AudioTrackNameComboBox(self.tab_index)
         self.audio_delay_spin = AudioDelayDoubleSpinBox(self.tab_index)
         self.audio_set_forced_checkBox = AudioSetForcedCheckBox(self.tab_index)
         self.audio_set_default_checkBox = AudioSetDefaultCheckBox(self.tab_index)
@@ -149,7 +149,7 @@ class AudioSelectionSetting(QGroupBox):
         self.audio_options_layout.addWidget(self.audio_extensions_comboBox, 2)
         self.audio_options_layout.addWidget(self.audio_language_label)
         self.audio_options_layout.addWidget(self.audio_language_comboBox, 5)
-        self.audio_options_layout.addWidget(self.audio_track_name_lineEdit, 2)
+        self.audio_options_layout.addWidget(self.audio_track_name_comboBox, 2)
         self.audio_options_layout.addWidget(self.audio_delay_label)
         self.audio_options_layout.addWidget(self.audio_delay_spin)
         self.audio_options_layout.addLayout(self.audio_set_default_forced_layout, 7)
@@ -317,7 +317,7 @@ class AudioSelectionSetting(QGroupBox):
             self.files_names_absolute_list = []
             self.current_audio_extensions = Options.CurrentPreset.Default_Audio_Extensions
             self.audio_extensions_comboBox.setData(self.current_audio_extensions)
-            self.audio_track_name_lineEdit.setText("")
+            self.audio_track_name_comboBox.setCurrentText("")
             self.audio_set_forced_checkBox.setChecked(False)
             self.audio_set_default_checkBox.setChecked(False)
             self.is_drag_and_drop = False
@@ -358,6 +358,7 @@ class AudioSelectionSetting(QGroupBox):
     def tab_clicked(self):
         self.show_audio_files_list()
         self.show_video_files_list()
+        self.audio_track_name_comboBox.refresh_favorites()
         if not GlobalSetting.JOB_QUEUE_EMPTY:
             self.update_audio_set_default_forced_state()
             self.disable_editable_widgets()
@@ -384,7 +385,7 @@ class AudioSelectionSetting(QGroupBox):
         self.audio_source_button.setEnabled(False)
         self.audio_extensions_comboBox.setEnabled(False)
         self.audio_language_comboBox.setEnabled(False)
-        self.audio_track_name_lineEdit.setEnabled(False)
+        self.audio_track_name_comboBox.setEnabled(False)
         self.audio_delay_spin.setEnabled(False)
         self.audio_set_default_checkBox.setEnabled(False)
         self.audio_set_forced_checkBox.setEnabled(False)
@@ -400,7 +401,7 @@ class AudioSelectionSetting(QGroupBox):
         self.audio_source_button.setEnabled(True)
         self.audio_extensions_comboBox.setEnabled(True)
         self.audio_language_comboBox.setEnabled(True)
-        self.audio_track_name_lineEdit.setEnabled(True)
+        self.audio_track_name_comboBox.setEnabled(True)
         self.audio_delay_spin.setEnabled(True)
         self.audio_set_default_checkBox.setEnabled(True)
         self.audio_set_forced_checkBox.setEnabled(True)

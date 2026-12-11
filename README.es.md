@@ -6,9 +6,14 @@ Aplicación robusta para muxear (fusionar) vídeos con subtítulos, audios, cap�
 
 ## Novedades de este fork
 
-- Sincronizar inicios de subtítulos: corrige tandas que no empiezan a tiempo calculando el delay desde una tanda de referencia correcta.
+- Sincronizar inicios de subtítulos: corrige tandas que no empiezan a tiempo, calculando el delay desde una tanda de referencia correcta.
 - Guardar nombres de pista de subtítulos frecuentes en un desplegable editable.
 - Añadido español latinoamericano como idioma de subtítulos.
+- Filtrado de fuentes externas y embedidas, segun uso real en los subtítulos de cada episodio, con diálogo de análisis.
+- Corregido `Modify Old Tracks`: ya no normaliza códigos regionales como `es-419` o `es-ES` a Spanish ni reescribe el idioma al tocar otras propiedades (default/forced/nombre); distingue Spanish (LA) y Spanish (Spain) y solo aplica el campo que modificas.
+- La tabla inferior de `Modify Old Tracks` (`Information About`) muestra el formato de cada pista (`Format`: AC-3, TrueHD, ASS, PGS, AVC, HEVC…) y los canales en audio (`Channels`: 5.1, 7.1…).
+- Nombres de pista favoritos para audio y vídeo (como los de subtítulos): se gestionan en Options → Track Names y salen en desplegables en la pestaña Audio y en la columna Track Name de `Modify Old Tracks`.
+- Diálogo de opciones reorganizado en pestañas Presets / General / Track Names.
 - Avisador de actualizaciones (solo notifica, no descarga): app contra `releases/latest` del fork y MKVToolNix contra su `latest-release.xml` oficial. Botón `Check for updates` en About y opciones en Settings (activar, automático/manual, omitir versión).
 - Eliminados ficheros y dependencias sin uso, carpeta portable reorganizada.
 - Solo Windows, solo portable.

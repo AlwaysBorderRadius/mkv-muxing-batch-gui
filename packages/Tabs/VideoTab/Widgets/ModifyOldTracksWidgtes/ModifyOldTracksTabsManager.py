@@ -1,6 +1,7 @@
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QTabWidget
 
+from packages.Startup.Options import Options
 from packages.Startup.PreDefined import (
     AllSubtitlesLanguages,
     AllAudiosLanguages,
@@ -22,18 +23,21 @@ class ModifyOldTracksTabsManager(QTabWidget):
             current_setting=GlobalSetting.VIDEO_OLD_TRACKS_VIDEOS_BULK_SETTING,
             tracks_info=GlobalSetting.VIDEO_OLD_TRACKS_VIDEOS_INFO,
             all_languages=AllVideosLanguages,
+            all_track_names=Options.Video_Favorite_Track_Names,
         )
         self.subtitle_tab = OldTracksTable(
             original_setting=GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_BULK_SETTING_ORIGINAL,
             current_setting=GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_BULK_SETTING,
             tracks_info=GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_INFO,
             all_languages=AllSubtitlesLanguages,
+            all_track_names=Options.Subtitle_Favorite_Track_Names,
         )
         self.audio_tab = OldTracksTable(
             original_setting=GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_BULK_SETTING_ORIGINAL,
             current_setting=GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_BULK_SETTING,
             tracks_info=GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_INFO,
             all_languages=AllAudiosLanguages,
+            all_track_names=Options.Audio_Favorite_Track_Names,
         )
         self.addTab(self.video_tab, "Videos")
         self.addTab(self.subtitle_tab, "Subtitles")

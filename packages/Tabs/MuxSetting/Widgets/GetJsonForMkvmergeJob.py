@@ -6,7 +6,12 @@ import sys
 from pathlib import Path
 
 from packages.Startup import GlobalFiles
-from packages.Startup.PreDefined import ISO_639_2_LANGUAGES
+from packages.Startup.PreDefined import (
+    ISO_639_2_LANGUAGES,
+    effective_track_language,
+    language_codes_match,
+    language_display_to_code,
+)
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.MuxSetting.Widgets.SingleJobData import SingleJobData
 from packages.Widgets.SingleAttachmentData import SingleAttachmentData
@@ -38,6 +43,56 @@ def check_for_system_backslash_path(string: str | Path) -> str:
 
 def get_attribute(data, attribute, default_value):
     return data.get(attribute) or default_value
+
+
+def resolve_old_track_language_code(bulk_track: SingleTrackData) -> str:
+    """Return the language code to write for an old track.
+
+    Prefers the preserved raw/BCP 47 code so variants like es-419/es-ES
+    round-trip exactly; falls back to the display-name mapping.
+    """
+    code = getattr(bulk_track, "language_code", "") or ""
+    if code and code != "[Old]":
+        return code
+    return language_display_to_code(
+        bulk_track.language, fallback_raw=bulk_track.language
+    )
+
+
+def track_language_matches(track: SingleTrackData, chosen_code: str) -> bool:
+    """Check a file track against a chosen language code on either the legacy
+    or the IETF element, so BCP 47 variants (en vs eng, es-419 vs spa) match."""
+    return language_codes_match(track.language, chosen_code) or language_codes_match(
+        track.language_code, chosen_code
+    )
+
+
+def is_old_track_language_changed(
+    bulk_track: SingleTrackData, original_track: SingleTrackData | None
+) -> bool:
+    if bulk_track.language == "[Old]":
+        return False
+    if original_track is None:
+        return True
+    if bulk_track.language != original_track.language:
+        return True
+    return str(getattr(bulk_track, "language_code", "") or "").lower() != str(
+        getattr(original_track, "language_code", "") or ""
+    ).lower()
+
+
+def is_old_track_name_changed(
+    bulk_track: SingleTrackData, original_track: SingleTrackData | None
+) -> bool:
+    if bulk_track.track_name == "[Old]":
+        return False
+    if original_track is None:
+        return True
+    return bulk_track.track_name != original_track.track_name
+
+
+def is_old_track_flag_changed(new_value: bool | int, original_value: bool | int) -> bool:
+    return new_value != original_value
 
 
 def change_file_extension_to_mkv(file_name, force_mks=False):
@@ -177,6 +232,9 @@ class GetJsonForMkvmergeJob:
                     data=track["properties"], attribute="language", default_value="eng"
                 )
             )
+            new_track_info.language_code = str(
+                effective_track_language(track["properties"])
+            )
             new_track_info.track_name = str(
                 get_attribute(
                     data=track["properties"],
@@ -250,7 +308,7 @@ class GetJsonForMkvmergeJob:
                     check_for_system_backslash_path(self.job.chapter_name_absolute)
                 )
             elif GlobalSetting.CHAPTER_DISCARD_OLD:
-                self.discard_old_attachments_command = add_json_line("--no-chapters")
+                self.discard_old_attachments_command += add_json_line("--no-chapters")
 
     def setup_video_default_duration_fps_command(self):
         if GlobalSetting.VIDEO_DEFAULT_DURATION_FPS not in ["", "Default"]:
@@ -279,6 +337,11 @@ class GetJsonForMkvmergeJob:
         if GlobalSetting.VIDEO_OLD_TRACKS_VIDEOS_MODIFIED_ACTIVATED:
             for track_id in GlobalSetting.VIDEO_OLD_TRACKS_VIDEOS_BULK_SETTING.keys():
                 bulk_track = GlobalSetting.VIDEO_OLD_TRACKS_VIDEOS_BULK_SETTING[track_id]
+                original_track = (
+                    GlobalSetting.VIDEO_OLD_TRACKS_VIDEOS_BULK_SETTING_ORIGINAL.get(
+                        track_id
+                    )
+                )
                 if not bulk_track.is_enabled:
                     continue
                 found = False
@@ -289,31 +352,52 @@ class GetJsonForMkvmergeJob:
                 if not found:
                     continue
                 # add video language
-                if bulk_track.language != "[Old]":
+                if is_old_track_language_changed(bulk_track, original_track):
                     old_video_command_list.append(add_json_line("--language"))
                     old_video_command_list.append(
                         add_json_line(
-                            f"{track_id}:" + ISO_639_2_LANGUAGES[bulk_track.language]
+                            f"{track_id}:"
+                            + resolve_old_track_language_code(bulk_track)
                         )
                     )
                 # add video track name
-                if bulk_track.track_name != "[Old]":
+                if is_old_track_name_changed(bulk_track, original_track):
                     old_video_command_list.append(add_json_line("--track-name"))
                     old_video_command_list.append(
                         add_json_line(f"{track_id}:" + bulk_track.track_name)
                     )
                 # add video set default
-                if bulk_track.is_default == 2:
+                if bulk_track.is_default == 2 and (
+                    original_track is None
+                    or is_old_track_flag_changed(
+                        bulk_track.is_default, original_track.is_default
+                    )
+                ):
                     old_video_command_list.append(add_json_line("--default-track-flag"))
                     old_video_command_list.append(add_json_line(f"{track_id}:yes"))
-                elif bulk_track.is_default == 0:
+                elif bulk_track.is_default == 0 and (
+                    original_track is None
+                    or is_old_track_flag_changed(
+                        bulk_track.is_default, original_track.is_default
+                    )
+                ):
                     old_video_command_list.append(add_json_line("--default-track-flag"))
                     old_video_command_list.append(add_json_line(f"{track_id}:no"))
                 # add video set forced
-                if bulk_track.is_forced == 2:
+                if bulk_track.is_forced == 2 and (
+                    original_track is None
+                    or is_old_track_flag_changed(
+                        bulk_track.is_forced, original_track.is_forced
+                    )
+                ):
                     old_video_command_list.append(add_json_line("--forced-display-flag"))
                     old_video_command_list.append(add_json_line(f"{track_id}:yes"))
-                elif bulk_track.is_forced == 0:
+                elif bulk_track.is_forced == 0 and (
+                    original_track is None
+                    or is_old_track_flag_changed(
+                        bulk_track.is_forced, original_track.is_forced
+                    )
+                ):
                     old_video_command_list.append(add_json_line("--forced-display-flag"))
                     old_video_command_list.append(add_json_line(f"{track_id}:no"))
             self.old_video_append_command = "".join(old_video_command_list)
@@ -325,6 +409,11 @@ class GetJsonForMkvmergeJob:
                 bulk_track = GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_BULK_SETTING[
                     track_id
                 ]
+                original_track = (
+                    GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_BULK_SETTING_ORIGINAL.get(
+                        track_id
+                    )
+                )
                 if not bulk_track.is_enabled:
                     continue
                 found = False
@@ -335,37 +424,58 @@ class GetJsonForMkvmergeJob:
                 if not found:
                     continue
                 # add subtitle language
-                if bulk_track.language != "[Old]":
+                if is_old_track_language_changed(bulk_track, original_track):
                     old_subtitle_command_list.append(add_json_line("--language"))
                     old_subtitle_command_list.append(
                         add_json_line(
-                            f"{track_id}:" + ISO_639_2_LANGUAGES[bulk_track.language]
+                            f"{track_id}:"
+                            + resolve_old_track_language_code(bulk_track)
                         )
                     )
                 # add subtitle track name
-                if bulk_track.track_name != "[Old]":
+                if is_old_track_name_changed(bulk_track, original_track):
                     old_subtitle_command_list.append(add_json_line("--track-name"))
                     old_subtitle_command_list.append(
                         add_json_line(f"{track_id}:" + bulk_track.track_name)
                     )
                 # add subtitle set default
-                if bulk_track.is_default == 2:
+                if bulk_track.is_default == 2 and (
+                    original_track is None
+                    or is_old_track_flag_changed(
+                        bulk_track.is_default, original_track.is_default
+                    )
+                ):
                     old_subtitle_command_list.append(
                         add_json_line("--default-track-flag")
                     )
                     old_subtitle_command_list.append(add_json_line(f"{track_id}:yes"))
-                elif bulk_track.is_default == 0:
+                elif bulk_track.is_default == 0 and (
+                    original_track is None
+                    or is_old_track_flag_changed(
+                        bulk_track.is_default, original_track.is_default
+                    )
+                ):
                     old_subtitle_command_list.append(
                         add_json_line("--default-track-flag")
                     )
                     old_subtitle_command_list.append(add_json_line(f"{track_id}:no"))
                 # add subtitle set forced
-                if bulk_track.is_forced == 2:
+                if bulk_track.is_forced == 2 and (
+                    original_track is None
+                    or is_old_track_flag_changed(
+                        bulk_track.is_forced, original_track.is_forced
+                    )
+                ):
                     old_subtitle_command_list.append(
                         add_json_line("--forced-display-flag")
                     )
                     old_subtitle_command_list.append(add_json_line(f"{track_id}:yes"))
-                elif bulk_track.is_forced == 0:
+                elif bulk_track.is_forced == 0 and (
+                    original_track is None
+                    or is_old_track_flag_changed(
+                        bulk_track.is_forced, original_track.is_forced
+                    )
+                ):
                     old_subtitle_command_list.append(
                         add_json_line("--forced-display-flag")
                     )
@@ -491,6 +601,11 @@ class GetJsonForMkvmergeJob:
         if GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_MODIFIED_ACTIVATED:
             for track_id in GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_BULK_SETTING.keys():
                 bulk_track = GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_BULK_SETTING[track_id]
+                original_track = (
+                    GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_BULK_SETTING_ORIGINAL.get(
+                        track_id
+                    )
+                )
                 if not bulk_track.is_enabled:
                     continue
                 found = False
@@ -501,31 +616,52 @@ class GetJsonForMkvmergeJob:
                 if not found:
                     continue
                 # add audio language
-                if bulk_track.language != "[Old]":
+                if is_old_track_language_changed(bulk_track, original_track):
                     old_audio_command_list.append(add_json_line("--language"))
                     old_audio_command_list.append(
                         add_json_line(
-                            f"{track_id}:" + ISO_639_2_LANGUAGES[bulk_track.language]
+                            f"{track_id}:"
+                            + resolve_old_track_language_code(bulk_track)
                         )
                     )
                 # add audio track name
-                if bulk_track.track_name != "[Old]":
+                if is_old_track_name_changed(bulk_track, original_track):
                     old_audio_command_list.append(add_json_line("--track-name"))
                     old_audio_command_list.append(
                         add_json_line(f"{track_id}:" + bulk_track.track_name)
                     )
                 # add audio set default
-                if bulk_track.is_default == 2:
+                if bulk_track.is_default == 2 and (
+                    original_track is None
+                    or is_old_track_flag_changed(
+                        bulk_track.is_default, original_track.is_default
+                    )
+                ):
                     old_audio_command_list.append(add_json_line("--default-track-flag"))
                     old_audio_command_list.append(add_json_line(f"{track_id}:yes"))
-                elif bulk_track.is_default == 0:
+                elif bulk_track.is_default == 0 and (
+                    original_track is None
+                    or is_old_track_flag_changed(
+                        bulk_track.is_default, original_track.is_default
+                    )
+                ):
                     old_audio_command_list.append(add_json_line("--default-track-flag"))
                     old_audio_command_list.append(add_json_line(f"{track_id}:no"))
                 # add audio set forced
-                if bulk_track.is_forced == 2:
+                if bulk_track.is_forced == 2 and (
+                    original_track is None
+                    or is_old_track_flag_changed(
+                        bulk_track.is_forced, original_track.is_forced
+                    )
+                ):
                     old_audio_command_list.append(add_json_line("--forced-display-flag"))
                     old_audio_command_list.append(add_json_line(f"{track_id}:yes"))
-                elif bulk_track.is_forced == 0:
+                elif bulk_track.is_forced == 0 and (
+                    original_track is None
+                    or is_old_track_flag_changed(
+                        bulk_track.is_forced, original_track.is_forced
+                    )
+                ):
                     old_audio_command_list.append(add_json_line("--forced-display-flag"))
                     old_audio_command_list.append(add_json_line(f"{track_id}:no"))
             self.old_audio_append_command = "".join(old_audio_command_list)
@@ -738,7 +874,9 @@ class GetJsonForMkvmergeJob:
                 for (
                     language
                 ) in GlobalSetting.MUX_SETTING_ONLY_KEEP_THOSE_SUBTITLES_TRACKS_LANGUAGES:
-                    only_keep_those_subtitle_list.append(ISO_639_2_LANGUAGES[language])
+                    only_keep_those_subtitle_list.append(
+                        language_display_to_code(language, fallback_raw=language)
+                    )
                 only_keep_those_subtitle_list = list(
                     dict.fromkeys(only_keep_those_subtitle_list)
                 )
@@ -805,7 +943,9 @@ class GetJsonForMkvmergeJob:
                 for (
                     audio
                 ) in GlobalSetting.MUX_SETTING_ONLY_KEEP_THOSE_AUDIOS_TRACKS_LANGUAGES:
-                    only_keep_those_audios_list.append(ISO_639_2_LANGUAGES[audio])
+                    only_keep_those_audios_list.append(
+                        language_display_to_code(audio, fallback_raw=audio)
+                    )
                 only_keep_those_audios_list = list(
                     dict.fromkeys(only_keep_those_audios_list)
                 )
@@ -874,9 +1014,11 @@ class GetJsonForMkvmergeJob:
                         if not found_subtitle_with_this_id:
                             subtitle_track_id = ""
                     elif track_type == "lang":
-                        subtitle_track_language = ISO_639_2_LANGUAGES[track_value]
+                        subtitle_track_language = language_display_to_code(
+                            track_value, fallback_raw=track_value
+                        )
                         for subtitle in self.subtitles_track_json_info:
-                            if subtitle.language == subtitle_track_language:
+                            if track_language_matches(subtitle, subtitle_track_language):
                                 subtitle_track_id = subtitle.id
                                 break
                     elif track_type == "name":
@@ -967,16 +1109,22 @@ class GetJsonForMkvmergeJob:
                                 change_default_subtitle_commands_list
                             )
                     elif track_type == "lang":
-                        subtitle_track_language = ISO_639_2_LANGUAGES[track_value]
+                        subtitle_track_language = language_display_to_code(
+                            track_value, fallback_raw=track_value
+                        )
                         found_subtitle_with_this_language = False
                         for subtitle in self.subtitles_track_json_info:
-                            if subtitle.language == subtitle_track_language:
+                            if track_language_matches(
+                                subtitle, subtitle_track_language
+                            ):
                                 found_subtitle_with_this_language = True
                                 break
                         if found_subtitle_with_this_language:
                             for subtitle in self.subtitles_track_json_info:
                                 if (
-                                    subtitle.language == subtitle_track_language
+                                    track_language_matches(
+                                        subtitle, subtitle_track_language
+                                    )
                                     and subtitle_track_id == ""
                                 ):
                                     subtitle_track_id = subtitle.id
@@ -1079,9 +1227,11 @@ class GetJsonForMkvmergeJob:
                         if not found_audio_with_this_id:
                             audio_track_id = ""
                     elif track_type == "lang":
-                        audio_track_language = ISO_639_2_LANGUAGES[track_value]
+                        audio_track_language = language_display_to_code(
+                            track_value, fallback_raw=track_value
+                        )
                         for audio in self.audios_track_json_info:
-                            if audio.language == audio_track_language:
+                            if track_language_matches(audio, audio_track_language):
                                 audio_track_id = audio.id
                                 break
                     elif track_type == "name":
@@ -1171,16 +1321,18 @@ class GetJsonForMkvmergeJob:
                                 change_default_audio_commands_list
                             )
                     elif track_type == "lang":
-                        audio_track_language = ISO_639_2_LANGUAGES[track_value]
+                        audio_track_language = language_display_to_code(
+                            track_value, fallback_raw=track_value
+                        )
                         found_audio_with_this_language = False
                         for audio in self.audios_track_json_info:
-                            if audio.language == audio_track_language:
+                            if track_language_matches(audio, audio_track_language):
                                 found_audio_with_this_language = True
                                 break
                         if found_audio_with_this_language:
                             for audio in self.audios_track_json_info:
                                 if (
-                                    audio.language == audio_track_language
+                                    track_language_matches(audio, audio_track_language)
                                     and audio_track_id == ""
                                 ):
                                     audio_track_id = audio.id
@@ -1302,6 +1454,45 @@ class GetJsonForMkvmergeJob:
         )
         input_video_commands_list.append(add_json_line(")"))
         self.input_video_command = "".join(input_video_commands_list)
+
+    def is_effectively_empty(self) -> bool:
+        """True when the job would make mkvmerge say 'Nothing to do'.
+
+        That happens when no new tracks are added and nothing about the
+        old ones is changed (no keep/reorder/discard/default/forced,
+        no chapters, no attachments, no default duration): only
+        ui-language + output + bare input (+ the always-emitted natural
+        --track-order, which is a no-op) remain. Launching it wastes a
+        run and reports a confusing success, so the caller must refuse
+        it with a clear message instead."""
+        has_new_content = bool(
+            self.new_audio_append_command
+            or self.new_subtitle_append_command
+            or self.attachments_attach_command
+            or self.chapter_attach_command
+        )
+        reorder_requested = bool(
+            GlobalSetting.VIDEO_OLD_TRACKS_VIDEOS_REORDER_ACTIVATED
+            or GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_REORDER_ACTIVATED
+            or GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_REORDER_ACTIVATED
+        )
+        # NOTE: track_order_command is excluded on purpose: the setup_*
+        # methods always emit the natural order even when no reorder was
+        # requested, which is a no-op for mkvmerge, not real work.
+        has_old_changes = bool(
+            self.old_video_append_command
+            or self.old_audio_append_command
+            or self.old_subtitle_append_command
+            or self.discard_old_attachments_command
+            or self.change_default_forced_subtitle_track_setting_source_video_command
+            or self.change_default_forced_audio_track_setting_source_video_command
+            or self.specify_video_track_source_video_command
+            or self.specify_subtitle_track_source_video_command
+            or self.specify_audio_track_source_video_command
+            or self.video_default_duration_fps_command
+            or (reorder_requested and self.track_order_command)
+        )
+        return not has_new_content and not has_old_changes
 
     def setup_final_command(self):
         self.final_command = "["

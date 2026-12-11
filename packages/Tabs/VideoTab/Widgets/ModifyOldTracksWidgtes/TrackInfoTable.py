@@ -13,6 +13,25 @@ from packages.Widgets.SingleOldTrackData import SingleOldTrackData
 from packages.Widgets.TableWidget import TableWidget
 
 
+def format_audio_channels(channels: str) -> str:
+    """Format a raw audio channel count (from mkvmerge -J) for display.
+
+    Conventional layouts: 6 channels is usually 5.1, 8 is usually 7.1.
+    Unusual counts fall through as-is.
+    """
+    friendly_names = {
+        "1": "1.0",
+        "2": "2.0",
+        "3": "2.1",
+        "4": "4.0",
+        "5": "5.0",
+        "6": "5.1",
+        "7": "6.1",
+        "8": "7.1",
+    }
+    return friendly_names.get(str(channels).strip(), str(channels))
+
+
 class TrackInfoTable(TableWidget):
     def __init__(self):
         super().__init__()
@@ -57,7 +76,7 @@ class TrackInfoTable(TableWidget):
 
     def setup_horizontal_header(self):
         self.horizontal_header.setSectionResizeMode(
-            self.column_ids.Video_Name, QHeaderView.ResizeMode.Interactive
+            self.column_ids.Video_Name, QHeaderView.ResizeMode.Stretch
         )
         self.horizontal_header.setSectionResizeMode(
             self.column_ids.Found, QHeaderView.ResizeMode.Fixed
@@ -72,10 +91,21 @@ class TrackInfoTable(TableWidget):
             self.column_ids.Track_Name, QHeaderView.ResizeMode.Interactive
         )
         self.horizontal_header.setSectionResizeMode(
-            self.column_ids.Track_Language, QHeaderView.ResizeMode.Stretch
+            self.column_ids.Track_Language, QHeaderView.ResizeMode.Interactive
+        )
+        self.horizontal_header.setSectionResizeMode(
+            self.column_ids.Format, QHeaderView.ResizeMode.Interactive
+        )
+        self.horizontal_header.setSectionResizeMode(
+            self.column_ids.Channels, QHeaderView.ResizeMode.Fixed
         )
 
-    def set_row_value_video_name(self, row_id: int, video_name: Path):
+    def set_channels_visible(self, visible: bool):
+        # Channels only carries audio data: hide the column elsewhere so it
+        # never takes space in the video/subtitle tabs.
+        self.setColumnHidden(self.column_ids.Channels, not visible)
+
+    def set_row_value_video_name(self, row_id: int, video_name: str | Path):
         item = QTableWidgetItem(str(video_name))
         item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
         self.setItem(row_id, self.column_ids.Video_Name, item)
@@ -123,7 +153,7 @@ class TrackInfoTable(TableWidget):
             self.setCellWidget(
                 row_id,
                 self.column_ids.Is_Forced,
-                RedCrossCell(tool_tip="The track is not default"),
+                RedCrossCell(tool_tip="The track is not forced"),
             )
 
     def set_row_value_track_name(self, new_row_id, track_name):
@@ -137,6 +167,18 @@ class TrackInfoTable(TableWidget):
         item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
         self.setItem(new_row_id, self.column_ids.Track_Language, item)
+
+    def set_row_value_track_format(self, new_row_id, track_codec):
+        item = QTableWidgetItem(track_codec)
+        item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        self.setItem(new_row_id, self.column_ids.Format, item)
+
+    def set_row_value_track_channels(self, new_row_id, track_channels):
+        item = QTableWidgetItem(format_audio_channels(track_channels))
+        item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        self.setItem(new_row_id, self.column_ids.Channels, item)
 
     def setup_video_names(self):
         self.setRowCount(len(self.video_names))
@@ -153,6 +195,8 @@ class TrackInfoTable(TableWidget):
                     self.set_row_value_is_forced_track(new_row_id, track.is_forced)
                     self.set_row_value_track_name(new_row_id, track.track_name)
                     self.set_row_value_track_language(new_row_id, track.language)
+                    self.set_row_value_track_format(new_row_id, track.codec)
+                    self.set_row_value_track_channels(new_row_id, track.channels)
                     found_track = True
                     break
             if not found_track:
@@ -161,10 +205,14 @@ class TrackInfoTable(TableWidget):
                 self.set_row_value_empty_cell(new_row_id, self.column_ids.Is_Forced)
                 self.set_row_value_empty_item(new_row_id, self.column_ids.Track_Name)
                 self.set_row_value_empty_item(new_row_id, self.column_ids.Track_Language)
+                self.set_row_value_empty_item(new_row_id, self.column_ids.Format)
+                self.set_row_value_empty_item(new_row_id, self.column_ids.Channels)
 
         self.check_if_video_name_need_resize_column_to_fit_content()
         self.check_if_track_name_need_resize_column_to_fit_content()
         self.resizeColumnToContents(self.column_ids.Track_Language)
+        self.resizeColumnToContents(self.column_ids.Format)
+        self.resizeColumnToContents(self.column_ids.Channels)
 
     def check_if_video_name_need_resize_column_to_fit_content(self):
         new_column_width = 0
@@ -205,7 +253,7 @@ class TrackInfoTable(TableWidget):
         self.check_if_video_name_need_resize_column_to_fit_content()
         self.check_if_track_name_need_resize_column_to_fit_content()
 
-    def update_video_name(self, new_video_names_list: list[Path]):
+    def update_video_name(self, new_video_names_list: list[str | Path]):
         self.video_names = new_video_names_list.copy()
         self.setup_video_names()
 

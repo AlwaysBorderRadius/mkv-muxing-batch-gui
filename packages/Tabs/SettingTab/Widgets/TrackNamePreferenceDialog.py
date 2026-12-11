@@ -14,12 +14,18 @@ from packages.Widgets.MyDialog import MyDialog
 
 
 class TrackNamePreferenceDialog(MyDialog):
-    def __init__(self, old_favorite, parent=None):
+    def __init__(
+        self,
+        old_favorite: list[str],
+        parent=None,
+        title: str = "Subtitle Track Names Preference",
+        label: str = "Favorite Subtitle Track Names:",
+    ):
         super().__init__(parent)
         self.old_favorite = old_favorite
         self.current_favorite = self.old_favorite.copy()
-        self.setWindowTitle("Subtitle Track Names Preference")
-        self.track_names_label = QLabel("Favorite Subtitle Track Names:")
+        self.setWindowTitle(title)
+        self.track_names_label = QLabel(label)
         self.track_names_list = ListWidget()
         self.track_names_list.addItems(self.old_favorite)
         self.track_names_list.setSelectionMode(
