@@ -117,8 +117,8 @@ git push fork upstream-last-reviewed --force
   preservan: el refresco de esqueleto nunca pisa ediciones manuales;
    regenerar todo exige orden explícita. La sección ES del cuerpo es
    verbatim de las notas del preview y el EN es su espejo 1:1 desplegado
-   (sin `<details>`); plantilla espejo del último changelog en
-   \.opencode/agents/releaser.md\.
+   (sin `<details>`); plantilla con emojis e instrucciones fijas en
+   `.opencode/agents/releaser.md`.
 - Publish manual en la web. Beta privada = ficheros de `.dist/` a mano,
   sin tag/draft/merge.
 - `README.es.md` = fuente, `README.md` = espejo EN vía `/translate`.
