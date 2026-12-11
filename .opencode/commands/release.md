@@ -45,20 +45,16 @@ Flujo /release (el agente principal lo ejecuta paso a paso, nada es automatico):
 6. Cuerpo del draft: delega en el subagente `releaser` pasandole en el prompt el LOG
    (`git log --no-merges --grep="^docs sync:" --invert-grep <ultimo-publicado>..vN --oneline`),
    FINAL_VERSION, FULL_NAME y comparativa de versiones (`Version.py` vs `pyproject.toml`).
+   REGLA DE FUENTE UNICA: la seccion ES del cuerpo es verbatim de las notas
+   del preview (`.dist/vN-notes.md`), ya cerradas; no se regenera. El EN es
+   espejo 1:1 del ES, siempre desplegado (sin `<details>` ni colapsables).
    Guarda su salida en `.dist/vN-body.md`.
-   Relee el ES antes de seguir (ortografia, links, placeholders `TODO-EN` /
-   `TODO-EN-INSTRUCTIONS` / `TODO-EN-TABLE`): no pases al paso 7 con texto pendiente de pulir.
+   Relee el ES antes de seguir (ortografia, links): no pases al paso 7 con texto pendiente de pulir.
 7. `gh release create vN --draft --title "vN" -R AlwaysBorderRadius/mkv-muxing-batch-gui -F .dist/vN-body.md .dist/vN/FULL_NAME`
    (`gh` apunta a `origin` por defecto, que aquí es solo lectura: siempre `-R` al `fork`.)
    Si existe draft del MISMO tag: respalda su cuerpo en `.dist/` y actualiza in place
    (`gh release edit -R ...fork` + re-subida del asset homonimo); si el cuerpo fue editado a mano
-   en la web, solo regenera el esqueleto fijo (nav de idiomas con anclas,
-   `<a id>`, separador `---`, headings `## 🇪🇸 Novedades` / `## 🇬🇧 What's new`
-   (wrapper `<details>` solo en EN), bloques `## 📦 Descargas` /
-   `## 📦 Downloads` y `## 🔄 Instrucciones para actualizar` /
-   `## 🔄 Update instructions`,
-   placeholders `TODO-EN` / `TODO-EN-INSTRUCTIONS` / `TODO-EN-TABLE` intactos)
-   y conserva las secciones ES editadas; nunca regeneres todo sin orden explicita.
-   Draft de OTRO tag: no tocar. Tag ya publicado: abortar. Jamas publicar
+   en la web, esa es la version buena y se conserva (el refresco de esqueleto
+   nunca pisa ediciones manuales); tag publicado = abortar. Jamas publicar
    (el publish es clic manual del usuario).
 8. Deja la URL del draft para revision humana. Sin mas gates: los gates ya pasaron en los pasos 1 y 3.

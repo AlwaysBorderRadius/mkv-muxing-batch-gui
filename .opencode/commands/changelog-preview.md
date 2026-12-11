@@ -2,7 +2,10 @@
 description: Vista previa del changelog ES para la proxima release (sin empaquetar ni subir)
 agent: releaser
 ---
-Genera SOLO el cuerpo del draft en modo preview (sin crear nada en GitHub).
+Genera el preview del changelog ES en modo sin efectos (sin crear nada en GitHub).
+Las notas son la FUENTE ÚNICA de la sección ES: redáctalas ya como texto
+final del cuerpo (no como borrador), porque el body las reutiliza verbatim
+y el README ES deriva de ellas.
 
 Base del rango: el tag del ultimo release PUBLICADO (ver con `gh release list -R
 AlwaysBorderRadius/mkv-muxing-batch-gui`; los tags legacy sin `v` no se repiten).

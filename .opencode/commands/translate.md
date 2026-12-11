@@ -12,10 +12,7 @@ Si se edita el ES, hay que regenerar el EN con este flujo antes del merge.
 2. Genera `README.md` (traduccion fiel del ES como portada en ingles, con cabecera
    `[🇬🇧 English](README.md) | 🇪🇸 Español` en ES y `🇬🇧 English | [🇪🇸 Español](README.es.md)`
    en EN). Ambos apuntan ya a `fork`; si el ES cambia, regenerar el EN, no editarlo a mano.
-3. Genera la seccion EN del cuerpo (rellena `TODO-EN` en `## 🇬🇧 What's new` completa +
-   `TODO-EN-INSTRUCTIONS` en `## 🔄 Update instructions` +
-   `TODO-EN-TABLE` en `## 📦 Downloads` espejo con los mismos enlaces) para pegar en el draft.
-   No toques el ES. Preserva tal cual nav con anclas, `<a id>`, wrapper `<details>` y emojis de headings.
-   No toques el ES.
+3. Genera la seccion EN del cuerpo como espejo 1:1 del ES (siempre desplegada,
+   sin `<details>` ni colapsables), con los mismos enlaces de descarga.
 4. Muestra el resultado para revision humana. No commitea solo: incluye los ficheros en
    el siguiente commit a `dev` tras el visto bueno.
