@@ -261,10 +261,12 @@ class OldTracksTable(TableWidget):
             self.horizontal_header.setMinimumSectionSize(header_width * 5 // 25)
             self.need_column_width_set = False
 
-        if self.columnWidth(0) > screen_size.width() // 7:
-            self.setColumnWidth(1, screen_size.width() // 14)
+        if self.columnWidth(self.column_ids.ID) > screen_size.width() // 7:
+            self.setColumnWidth(self.column_ids.Enable, screen_size.width() // 14)
         else:
-            self.setColumnWidth(1, self.columnWidth(0) // 2)
+            self.setColumnWidth(
+                self.column_ids.Enable, self.columnWidth(self.column_ids.ID) // 2
+            )
 
     def resize_track_name_column_to_fit_content(self):
         if self.column_ids.Track_Name in self._user_resized:
@@ -284,6 +286,9 @@ class OldTracksTable(TableWidget):
                 column_font_metrics.horizontalAdvance(combo_box.currentText()),
             )
         new_column_width += 10
+        # Editable combo needs extra room for its drop-down chrome
+        # (arrow + frame) on top of the text width.
+        new_column_width += 20
         new_column_width = max(
             new_column_width, self.header_text_width(self.column_ids.Track_Name)
         )
@@ -342,6 +347,9 @@ class OldTracksTable(TableWidget):
         track_name_combo.setEditable(enabled)
 
     def restore_defaults(self):
+        # Restoring values never clears a manual column width: widths the user
+        # dragged stay as-is for the session (see _user_resized). Only
+        # untouched columns are re-fitted below.
         if self.rowCount() == 0:
             return
         for row_id, track_id in enumerate(self.original_setting.keys(), start=0):

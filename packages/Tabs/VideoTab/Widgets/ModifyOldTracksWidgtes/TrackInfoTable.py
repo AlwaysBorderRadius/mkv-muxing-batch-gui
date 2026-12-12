@@ -13,6 +13,9 @@ from packages.Widgets.SingleOldTrackData import SingleOldTrackData
 from packages.Widgets.TableWidget import TableWidget
 
 
+_InfoKey = tuple[tuple[str, ...], tuple[tuple[str, ...], ...]]
+
+
 def format_audio_channels(channels: str) -> str:
     """Format a raw audio channel count (from mkvmerge -J) for display.
 
@@ -42,7 +45,7 @@ class TrackInfoTable(TableWidget):
         self.video_names = []
         self._user_resized: set[int] = set()
         self._auto_sizing = False
-        self._last_info_key: tuple | None = None
+        self._last_info_key: _InfoKey | None = None
         self.setRowCount(0)
         self.force_no_selection()
         self.create_horizontal_header()
@@ -51,13 +54,11 @@ class TrackInfoTable(TableWidget):
         self.connect_signals()
 
     def connect_signals(self):
+        # Only the user-resize marker listens to sectionResized. The growers
+        # below run from setup_info/resizeEvent only: connecting them here
+        # too made every programmatic resize look manual and re-grew columns
+        # as a side effect of dragging any other column.
         self.horizontalHeader().sectionResized.connect(self.mark_user_resized)
-        self.horizontalHeader().sectionResized.connect(
-            self.check_if_video_name_need_resize_column_to_fit_content
-        )
-        self.horizontalHeader().sectionResized.connect(
-            self.check_if_track_name_need_resize_column_to_fit_content
-        )
 
     def mark_user_resized(
         self, logical_index: int, old_size: int, new_size: int
@@ -115,10 +116,13 @@ class TrackInfoTable(TableWidget):
 
     def set_channels_visible(self, visible: bool):
         # Channels only carries audio data: hide the column elsewhere so it
-        # never takes space in the video/subtitle tabs.
+        # never takes space in the video/subtitle tabs. Refit on show so a
+        # previously hidden column never comes back truncated.
         self._auto_sizing = True
         try:
             self.setColumnHidden(self.column_ids.Channels, not visible)
+            if visible:
+                self.resize_column_to_contents_with_header_min(self.column_ids.Channels)
         finally:
             self._auto_sizing = False
 
@@ -133,7 +137,7 @@ class TrackInfoTable(TableWidget):
         if self.columnWidth(column_id) < header_minimum:
             self.setColumnWidth(column_id, header_minimum)
 
-    def content_signature(self) -> tuple:
+    def content_signature(self) -> _InfoKey:
         return (
             tuple(str(name) for name in self.video_names),
             tuple(
@@ -264,18 +268,23 @@ class TrackInfoTable(TableWidget):
             self._last_info_key = info_key
             self._auto_sizing = True
             try:
-                self.check_if_video_name_need_resize_column_to_fit_content()
-                self.check_if_track_name_need_resize_column_to_fit_content()
+                self.check_if_video_name_need_resize_column_to_fit_content(exact=True)
+                self.check_if_track_name_need_resize_column_to_fit_content(exact=True)
                 self.auto_size_content_columns()
             finally:
                 self._auto_sizing = False
 
-    def check_if_video_name_need_resize_column_to_fit_content(self):
+    def check_if_video_name_need_resize_column_to_fit_content(
+        self, exact: bool = False
+    ):
         if self.column_ids.Video_Name in self._user_resized:
             return
         new_column_width = 0
         for i in range(self.rowCount()):
-            column_font = self.item(i, self.column_ids.Video_Name).font()
+            item = self.item(i, self.column_ids.Video_Name)
+            if item is None:
+                continue
+            column_font = item.font()
             column_font_metrics = QFontMetrics(column_font)
             new_column_width = max(
                 new_column_width,
@@ -285,10 +294,12 @@ class TrackInfoTable(TableWidget):
         new_column_width = max(
             new_column_width, self.header_text_width(self.column_ids.Video_Name)
         )
-        if new_column_width >= self.columnWidth(self.column_ids.Video_Name):
+        if exact or new_column_width >= self.columnWidth(self.column_ids.Video_Name):
             self.setColumnWidth(self.column_ids.Video_Name, new_column_width)
 
-    def check_if_track_name_need_resize_column_to_fit_content(self):
+    def check_if_track_name_need_resize_column_to_fit_content(
+        self, exact: bool = False
+    ):
         if self.column_ids.Track_Name in self._user_resized:
             return
         new_column_width = 0
@@ -305,12 +316,11 @@ class TrackInfoTable(TableWidget):
                 ),
             )
         new_column_width += 10
-        if self.columnWidth(self.column_ids.Track_Name) < 100 or new_column_width < 100:
-            new_column_width = 100
+        new_column_width = max(new_column_width, 100)
         new_column_width = max(
             new_column_width, self.header_text_width(self.column_ids.Track_Name)
         )
-        if new_column_width >= self.columnWidth(self.column_ids.Track_Name):
+        if exact or new_column_width >= self.columnWidth(self.column_ids.Track_Name):
             self.setColumnWidth(self.column_ids.Track_Name, new_column_width)
 
     def resizeEvent(self, event: QResizeEvent):
