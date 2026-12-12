@@ -23,6 +23,18 @@ include_files = [
     ],
     ["Resources/Icons/", "Resources/Icons/"],
     ["Resources/Fonts/OpenSans.ttf", "Resources/Fonts/OpenSans.ttf"],
+    [
+        "packages/Tabs/SubtitleTab/Widgets/Compare/web/",
+        "packages/Tabs/SubtitleTab/Widgets/Compare/web/",
+    ],
+    [
+        "packages/Tabs/SubtitleTab/Widgets/Compare/engine/",
+        "packages/Tabs/SubtitleTab/Widgets/Compare/engine/",
+    ],
+    [
+        "packages/Tabs/SubtitleTab/Widgets/Compare/comparator_app.py",
+        "packages/Tabs/SubtitleTab/Widgets/Compare/comparator_app.py",
+    ],
 ]
 
 for tool in ["mkvmerge", "mkvpropedit", "mkvextract"]:
@@ -68,6 +80,13 @@ cx_Freeze.setup(
             "icon": f"Resources/Icons/App{icon_suffix}",
             "copyright": "Copyright (c) AlwaysBorderRadius",
             "target_name": "mkv-muxing-batch-gui",
-        }
+        },
+        {
+            "script": "packages/Tabs/SubtitleTab/Widgets/Compare/comparator_app.py",
+            "base": "gui" if sys.platform == "win32" else None,
+            "icon": f"Resources/Icons/App{icon_suffix}",
+            "copyright": "Copyright (c) AlwaysBorderRadius",
+            "target_name": "compare-subs",
+        },
     ],
 )

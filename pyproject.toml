@@ -10,6 +10,7 @@ dependencies = [
     "fonttools>=4.54.0",
     "psutil>=7.0.0",
     "pyside6>=6.9.2",
+    "pywebview>=5.1,<7",
 ]
 
 [dependency-groups]

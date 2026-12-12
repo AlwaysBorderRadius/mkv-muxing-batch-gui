@@ -132,6 +132,8 @@ class SubtitleTabManager(GlobalSetting):
         GlobalSetting.SUBTITLE_SET_AS_REFERENCE.pop(index_to_delete, None)
         GlobalSetting.SUBTITLE_SYNC_TO_REFERENCE.pop(index_to_delete, None)
         GlobalSetting.SUBTITLE_SYNC_START_OVERRIDES.pop(index_to_delete, None)
+        GlobalSetting.SUBTITLE_COMPARE_INTERNAL_TID.pop(index_to_delete, None)
+        GlobalSetting.SUBTITLE_COMPARE_INTERNAL_LABEL.pop(index_to_delete, None)
         GlobalSetting.SUBTITLE_TAB_ENABLED.pop(index_to_delete, None)
         GlobalSetting.SUBTITLE_LANGUAGE.pop(index_to_delete, None)
         self.current_tab_index = self.subtitle_tabs_indices[previous_tab_index]

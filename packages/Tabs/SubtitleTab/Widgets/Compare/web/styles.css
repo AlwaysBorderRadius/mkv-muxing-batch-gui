@@ -1,0 +1,136 @@
+:root {
+  color-scheme: light dark;
+  --accent: #0078d4;
+  --bg: #f3f3f3;
+  --panel: #ffffff;
+  --border: #e1e1e1;
+  --text: #1b1b1b;
+  --muted: #605e5c;
+  --green: #dff0d8;
+  --green-w: #9ed69a;
+  --red: #fbe3e3;
+  --orange: #fff2cf;
+  --hdr: #333333;
+  --delta: #b00020;
+  --sel: #cce4f7;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #202020;
+    --panel: #2b2b2b;
+    --border: #3a3a3a;
+    --text: #f3f3f3;
+    --muted: #a19f9d;
+    --green: #274d27;
+    --green-w: #3f7a3c;
+    --red: #5a2b2b;
+    --orange: #5a4a1e;
+    --hdr: #d6d6d6;
+    --delta: #ff8a9d;
+    --sel: #0f4563;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+}
+.screen { padding: 12px 16px 16px; max-width: 1400px; margin: 0 auto; }
+.topbar h1 { font-size: 18px; margin: 4px 0 10px; }
+.topbar .sub { color: var(--muted); font-weight: normal; font-size: 13px; }
+.warn { background: #fff4ce; color: #5a4a00; border: 1px solid #e0c200;
+  border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; }
+@media (prefers-color-scheme: dark) { .warn { background: #4a3f00; color: #ffe680; } }
+
+.panels { display: flex; gap: 10px; align-items: stretch; }
+.panel { flex: 1; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 10px; padding: 10px; min-width: 0; }
+.panel-head { display: flex; justify-content: space-between; align-items: center; }
+.panel-head h2 { font-size: 14px; margin: 0; }
+.filelist { height: 220px; overflow-y: auto; border: 1px solid var(--border);
+  border-radius: 8px; margin: 8px 0 4px; padding: 2px; background: var(--bg); }
+.filelist .row { padding: 3px 8px; border-radius: 6px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; cursor: default; user-select: none; }
+.filelist .row.sel { background: var(--sel); }
+.filelist .row .tag { color: var(--accent); font-weight: 600; margin-right: 6px; }
+.filelist.dropzone.dragover { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.count { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+.btnrow { display: flex; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+button, select, input[type=number] { font: inherit; color: var(--text);
+  background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+  padding: 5px 10px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent);
+  color: #fff; font-weight: 600; padding: 8px 22px; font-size: 15px; }
+button:disabled { opacity: .5; cursor: default; }
+.linkcol { align-self: center; font-size: 26px; color: var(--muted); }
+
+.opts { border: 1px solid var(--border); border-radius: 10px; margin-top: 10px;
+  padding: 8px 12px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap;
+  background: var(--panel); }
+.opts legend { padding: 0 6px; color: var(--muted); }
+#track-label { color: var(--muted); }
+.statusrow { display: flex; justify-content: space-between; align-items: center;
+  margin-top: 12px; }
+.statusbtns { display: flex; gap: 8px; align-items: center; }
+#status { color: var(--muted); }
+
+/* visor */
+.vbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  padding: 8px 10px; }
+.vbar .spacer { flex: 1; }
+.vbar select { max-width: 520px; }
+.vinfo { font-weight: 600; color: var(--accent); margin: 8px 2px; }
+.vprogress { color: var(--muted); font-size: 12px; }
+.vpanes { display: flex; gap: 10px; height: calc(100vh - 240px); min-height: 300px; }
+.vpane { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.vtitle { font-weight: 700; font-size: 12px; margin-bottom: 4px; color: var(--muted); }
+.vtext { flex: 1; overflow-y: auto; background: var(--panel);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+  font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px;
+  white-space: pre-wrap; word-break: break-word; }
+.cue { border-radius: 6px; padding: 4px 6px; margin-bottom: 8px; }
+.cue .hdr { color: var(--hdr); font-weight: 600; }
+.cue .hdr.tdiff { color: var(--delta); }
+.cue.k-modified, .cue.k-resync { background: var(--green); }
+.cue.k-added, .cue.k-removed { background: var(--red); }
+.cue.k-numbering { background: var(--orange); }
+.cue.gap { background: var(--red); color: var(--delta); font-style: italic; }
+.wdiff { background: var(--green-w); border-radius: 3px; }
+.vbot { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+.vbot .legend { margin-left: auto; color: var(--muted); font-size: 12px; }
+
+/* batches + sustitucion (GUI principal) */
+.batchbar { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.batchbar:empty { display: none; }
+.batchbar button { font-weight: 600; }
+.batchbar button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.replacebar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  padding: 8px 10px; margin: 8px 0; }
+
+/* modal */
+.modal { position: fixed; inset: 0; background: rgba(0,0,0,.45);
+  display: flex; align-items: center; justify-content: center; z-index: 50; }
+.modal[hidden] { display: none; }
+.modal-box { background: var(--panel); border: 1px solid var(--border);
+  border-radius: 12px; padding: 16px; width: min(640px, 92vw); }
+.modal-box h3 { margin: 0 0 8px; font-size: 15px; }
+.modal-list { max-height: 320px; overflow-y: auto; border: 1px solid var(--border);
+  border-radius: 8px; }
+.modal-list .row { padding: 7px 10px; cursor: pointer; user-select: none; }
+.modal-list .row.sel { background: var(--sel); }
+.modal-btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.modal-box.wide { width: min(760px, 94vw); }
+.brow-bar { display: flex; gap: 6px; margin-bottom: 8px; }
+.brow-bar input { flex: 1; }
+.brow-drives { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.brow-list { min-height: 240px; }
+.brow-list .row.dir { font-weight: 600; }
+.brow-btns { align-items: center; }
+.brow-count { margin-right: auto; color: var(--muted); font-size: 12px; }
