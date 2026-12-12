@@ -437,6 +437,8 @@ class OldTracksTable(TableWidget):
         self.selected_track_changed.emit(current_track)
 
     def move_row_up(self):
+        if not GlobalSetting.JOB_QUEUE_EMPTY:
+            return
         row_id = self.currentRow()
         if row_id == 0 or row_id == -1:  # -1 means no row is selected
             return
@@ -444,6 +446,8 @@ class OldTracksTable(TableWidget):
         self.replace_rows(new_row_id, row_id)
 
     def move_row_down(self):
+        if not GlobalSetting.JOB_QUEUE_EMPTY:
+            return
         row_id = self.currentRow()
         if row_id + 1 == self.rowCount() or row_id == -1:  # -1 means no row is selected:
             return

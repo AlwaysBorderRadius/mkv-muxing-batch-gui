@@ -1,5 +1,5 @@
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QTabWidget
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QHBoxLayout, QTabWidget, QToolButton, QVBoxLayout, QWidget
 
 from packages.Startup.Options import Options
 from packages.Startup.PreDefined import (
@@ -39,9 +39,12 @@ class ModifyOldTracksTabsManager(QTabWidget):
             all_languages=AllAudiosLanguages,
             all_track_names=Options.Audio_Favorite_Track_Names,
         )
-        self.addTab(self.video_tab, "Videos")
-        self.addTab(self.subtitle_tab, "Subtitles")
-        self.addTab(self.audio_tab, "Audios")
+        self.video_tab_page = self.make_tab_page(self.video_tab)
+        self.subtitle_tab_page = self.make_tab_page(self.subtitle_tab)
+        self.audio_tab_page = self.make_tab_page(self.audio_tab)
+        self.addTab(self.video_tab_page, "Videos")
+        self.addTab(self.subtitle_tab_page, "Subtitles")
+        self.addTab(self.audio_tab_page, "Audios")
         self.video_tab.selected_track_changed.connect(
             self.update_current_selected_video_track
         )
@@ -50,6 +53,48 @@ class ModifyOldTracksTabsManager(QTabWidget):
         )
         self.audio_tab.selected_track_changed.connect(
             self.update_current_selected_audio_track
+        )
+
+    def make_tab_page(self, table: OldTracksTable) -> QWidget:
+        page = QWidget()
+        layout = QHBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(table, stretch=10)
+        buttons_layout = QVBoxLayout()
+        buttons_layout.addStretch(stretch=1)
+        move_up_button = QToolButton()
+        move_up_button.setArrowType(Qt.ArrowType.UpArrow)
+        move_up_button.setToolTip("Move track up (Ctrl+Up)")
+        move_down_button = QToolButton()
+        move_down_button.setArrowType(Qt.ArrowType.DownArrow)
+        move_down_button.setToolTip("Move track down (Ctrl+Down)")
+        buttons_layout.addWidget(move_up_button)
+        buttons_layout.addWidget(move_down_button)
+        buttons_layout.addStretch(stretch=1)
+        layout.addLayout(buttons_layout)
+        table.move_up_button = move_up_button
+        table.move_down_button = move_down_button
+        move_up_button.clicked.connect(
+            lambda: (table.move_row_up(), self.update_move_buttons(table))
+        )
+        move_down_button.clicked.connect(
+            lambda: (table.move_row_down(), self.update_move_buttons(table))
+        )
+        table.currentCellChanged.connect(
+            lambda _cr, _cc, _pr, _pc, t=table: self.update_move_buttons(t)
+        )
+        self.update_move_buttons(table)
+        return page
+
+    def update_move_buttons(self, table: OldTracksTable) -> None:
+        if not GlobalSetting.JOB_QUEUE_EMPTY:
+            table.move_up_button.setEnabled(False)
+            table.move_down_button.setEnabled(False)
+            return
+        current_row = table.currentRow()
+        table.move_up_button.setEnabled(current_row > 0)
+        table.move_down_button.setEnabled(
+            0 <= current_row < table.rowCount() - 1
         )
 
     def update_current_selected_video_track(self, new_track_id):
@@ -99,3 +144,6 @@ class ModifyOldTracksTabsManager(QTabWidget):
         self.video_tab.restore_defaults()
         self.subtitle_tab.restore_defaults()
         self.audio_tab.restore_defaults()
+        self.update_move_buttons(self.video_tab)
+        self.update_move_buttons(self.subtitle_tab)
+        self.update_move_buttons(self.audio_tab)
