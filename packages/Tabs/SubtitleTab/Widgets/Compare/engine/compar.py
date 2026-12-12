@@ -419,12 +419,21 @@ def _renumbered(a_orig, b_orig, ai, bj):
 
 
 def align(a_cues, b_cues, opt):
-    # Stable sort by time: files sometimes list cues out of order and
-    # the anchored walk assumes monotonic times. Ordered files are
-    # unaffected (same order, nothing flagged). Original file numbers
-    # are kept for display; moved cues are flagged.
-    a_ord, a_orig, a_moved = _order_cues(a_cues)
-    b_ord, b_orig, b_moved = _order_cues(b_cues)
+    # Optional disorder tolerance (off = legacy byte-identical behavior):
+    # stable sort by time, since the anchored walk assumes monotonic
+    # times and files sometimes list cues out of order. Ordered files
+    # are unaffected either way (same order, nothing flagged).
+    # Original file numbers are kept for display; moved cues are flagged.
+    tolerate = bool(getattr(opt, "pair_identical_slots", False))
+    if tolerate:
+        a_ord, a_orig, a_moved = _order_cues(a_cues)
+        b_ord, b_orig, b_moved = _order_cues(b_cues)
+    else:
+        a_ord, b_ord = list(a_cues), list(b_cues)
+        a_orig = list(range(len(a_cues)))
+        b_orig = list(range(len(b_cues)))
+        a_moved = [False] * len(a_cues)
+        b_moved = [False] * len(b_cues)
     if not a_ord or not b_ord:
         pairs = []
         for k, cue in enumerate(a_ord):
@@ -443,7 +452,7 @@ def align(a_cues, b_cues, opt):
         if _anchored_ratio(pairs, a_ord, b_ord) < MIN_TIME_ANCHORED_RATIO:
             pairs = _align_content(a_ord, b_ord, opt, a_orig, b_orig)
     _annotate(pairs, a_orig, a_moved, b_orig, b_moved)
-    if getattr(opt, "pair_identical_slots", False):
+    if tolerate:
         pairs = _pair_identical_slots(pairs, opt)
     return pairs
 

@@ -37,7 +37,7 @@
     <label title="Ignora el número de línea (#) al comparar"><input type="checkbox" id="opt-num" checked> Ignorar numeración</label>
     <label title="Diferencia máxima de tiempos para considerar dos líneas iguales">Tolerancia (ms): <input type="number" id="opt-tol" value="500" min="0" max="10000" step="100"></label>
     <label title="Muestra los códigos {\...} de ASS tal cual; el resaltado sigue las opciones de comparación"><input type="checkbox" id="opt-codes"> Mostrar códigos ASS</label>
-    <label title="Une líneas no emparejadas con inicio y fin idénticos aunque estén desordenadas (igual si el texto coincide, modificado si cambió)"><input type="checkbox" id="opt-xpair"> Emparejar huecos idénticos</label>
+    <label title="Si algún fichero lista subtítulos fuera de orden temporal, los reordena para comparar (sin modificar el fichero) y une los huecos con inicio y fin idénticos: igual si el texto coincide, modificado si cambió. Apagado = comportamiento clásico"><input type="checkbox" id="opt-xpair"> Tolerar desorden temporal</label>
   </fieldset>
   <div id="v-loadbar" class="loadbar" hidden>
     <span id="v-loadlabel"></span>
