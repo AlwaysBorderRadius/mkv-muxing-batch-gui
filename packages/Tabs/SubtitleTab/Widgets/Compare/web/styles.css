@@ -4,8 +4,9 @@
   --bg: #f3f3f3;
   --panel: #ffffff;
   --border: #e1e1e1;
-  --hcell-bg: #dcdcdc;
-  --hcell-border: #b5b5b5;
+  --hcell-bg: #d4d4d4;
+  --hcell-border: #aaa;
+  --hcell-shadow: rgba(0, 0, 0, 0.18);
   --text: #1b1b1b;
   --muted: #605e5c;
   --green: #dff0d8;
@@ -22,8 +23,9 @@
     --bg: #202020;
     --panel: #2b2b2b;
     --border: #3a3a3a;
-    --hcell-bg: #1b1b1b;
+    --hcell-bg: #141414;
     --hcell-border: #4d4d4d;
+    --hcell-shadow: rgba(0, 0, 0, 0.45);
     --text: #f3f3f3;
     --muted: #a19f9d;
     --green: #274d27;
@@ -89,7 +91,7 @@ button:disabled { opacity: .5; cursor: default; }
 .vprogress { color: var(--muted); font-size: 12px; }
 /* visor en tabla: una fila por pareja, altura = max(izq, der) */
 .vtable { overflow-y: auto; background: var(--panel);
-  border: 1px solid var(--border); border-radius: 8px; padding: 2px 10px 8px;
+  border: 1px solid var(--border); border-radius: 8px; padding: 0 10px 8px;
   font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px;
   white-space: pre-wrap; word-break: break-word;
   flex: 1 1 auto; min-height: 0; height: auto;
@@ -97,15 +99,16 @@ button:disabled { opacity: .5; cursor: default; }
   user-select: text; -webkit-user-select: text; }
 .vhead { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px;
   background: none; padding: 0; }
-.vhead-sticky { position: sticky; top: -2px; background: var(--panel);
-  z-index: 2; padding: 2px 0 0; margin: 0 -2px; }
+.vhead-sticky { position: sticky; top: 0; background: var(--panel);
+  z-index: 2; padding: 1px 0 0; margin: 0; }
 .hcell { background: var(--hcell-bg); border: 1px solid var(--hcell-border);
-  border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; min-width: 0; }
-.vtitle { font-weight: 700; font-size: 17px; color: var(--text);
+  border-radius: 8px; padding: 6px 10px; margin-bottom: 2px; min-width: 0;
+  box-shadow: 0 2px 8px var(--hcell-shadow); }
+.vtitle { font-weight: 700; font-size: 17px; line-height: 1.2; color: var(--text);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vsrc { font-weight: 400; font-size: 12px; line-height: 1.3; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; color: var(--muted);
-  min-height: 1.3em; }
+  margin-top: 2px; min-height: 1.3em; }
 .vsrc:empty { visibility: hidden; }
 .vrow { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin-bottom: 8px;
   border-radius: 8px; }
