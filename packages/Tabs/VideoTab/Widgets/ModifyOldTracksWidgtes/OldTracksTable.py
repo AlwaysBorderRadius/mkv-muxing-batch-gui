@@ -41,6 +41,8 @@ class OldTracksTable(TableWidget):
         self.all_languages = all_languages
         self.all_track_names = list(all_track_names)
         self.tracks_info = tracks_info
+        self._user_resized: set[int] = set()
+        self._auto_sizing = False
         self.horizontal_header = None
         self.move_row_up_shortcut = None
         self.move_row_down_shortcut = None
@@ -69,11 +71,26 @@ class OldTracksTable(TableWidget):
         self.move_row_down_shortcut = QShortcut(QKeySequence("Ctrl+Down"), self)
 
     def connect_signals(self):
+        self.horizontalHeader().sectionResized.connect(self.mark_user_resized)
         self.itemChanged.connect(self.item_changed)
         self.currentCellChanged.connect(self.update_selected_track)
         if GlobalSetting.JOB_QUEUE_EMPTY:
             self.move_row_up_shortcut.activated.connect(self.move_row_up)
             self.move_row_down_shortcut.activated.connect(self.move_row_down)
+
+    def mark_user_resized(
+        self, logical_index: int, old_size: int, new_size: int
+    ) -> None:
+        # Manual header drags are remembered for the session so later
+        # automatic sizing never overrides them. Programmatic resizes run
+        # with _auto_sizing set and are ignored here.
+        if not self._auto_sizing and old_size != new_size:
+            self._user_resized.add(logical_index)
+
+    def header_text_width(self, column_id: int) -> int:
+        header_text = self.column_ids.columns_name[column_id]
+        header_metrics = QFontMetrics(self.horizontal_header.font())
+        return int(header_metrics.horizontalAdvance(header_text) + 16)
 
     def setup_columns(self):
         for column_id in range(len(self.column_ids.columns_name)):
@@ -250,7 +267,11 @@ class OldTracksTable(TableWidget):
             self.setColumnWidth(1, self.columnWidth(0) // 2)
 
     def resize_track_name_column_to_fit_content(self):
-        # Resize track_name Column Only
+        if self.column_ids.Track_Name in self._user_resized:
+            return
+        # Resize track_name Column Only, capped so a very long name cannot
+        # eat the whole table; Track_Language (Stretch) takes the rest.
+        max_column_width = screen_size.width() // 4
         new_column_width = 0
         for i in range(self.rowCount()):
             combo_box = self.cellWidget(i, self.column_ids.Track_Name)
@@ -263,6 +284,10 @@ class OldTracksTable(TableWidget):
                 column_font_metrics.horizontalAdvance(combo_box.currentText()),
             )
         new_column_width += 10
+        new_column_width = max(
+            new_column_width, self.header_text_width(self.column_ids.Track_Name)
+        )
+        new_column_width = min(new_column_width, max_column_width)
         if new_column_width != 0:
             self.setColumnWidth(self.column_ids.Track_Name, new_column_width)
 
@@ -334,8 +359,12 @@ class OldTracksTable(TableWidget):
             self.set_row_value_track_name(track_name, new_row_id)
             self.set_row_value_language(language, language_code, new_row_id)
             self.update_state_of_row(new_row_id, is_enabled_state)
-        self.update_widget()
-        self.resize_track_name_column_to_fit_content()
+        self._auto_sizing = True
+        try:
+            self.update_widget()
+            self.resize_track_name_column_to_fit_content()
+        finally:
+            self._auto_sizing = False
         self.selectRow(0)
         self.update_selected_track(0, 0, 0, 0)
 
