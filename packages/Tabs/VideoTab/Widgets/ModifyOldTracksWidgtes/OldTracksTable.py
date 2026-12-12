@@ -128,10 +128,10 @@ class OldTracksTable(TableWidget):
             self.column_ids.Set_Forced, QHeaderView.ResizeMode.Fixed
         )
         self.horizontal_header.setSectionResizeMode(
-            self.column_ids.Track_Name, QHeaderView.ResizeMode.Interactive
+            self.column_ids.Track_Language, QHeaderView.ResizeMode.Interactive
         )
         self.horizontal_header.setSectionResizeMode(
-            self.column_ids.Track_Language, QHeaderView.ResizeMode.Stretch
+            self.column_ids.Track_Name, QHeaderView.ResizeMode.Stretch
         )
 
     def setup_tracks(self):
@@ -167,7 +167,7 @@ class OldTracksTable(TableWidget):
             ):
                 is_there_reorder_tracks = True
         self.update_widget()
-        self.resize_track_name_column_to_fit_content()
+        self.resize_track_language_column_to_fit_content()
         self.is_there_different_track_setting = is_there_different_track_setting
         self.is_there_deleted_tracks = is_there_deleted_tracks
         self.is_there_reorder_tracks = is_there_reorder_tracks
@@ -268,15 +268,15 @@ class OldTracksTable(TableWidget):
                 self.column_ids.Enable, self.columnWidth(self.column_ids.ID) // 2
             )
 
-    def resize_track_name_column_to_fit_content(self):
-        if self.column_ids.Track_Name in self._user_resized:
+    def resize_track_language_column_to_fit_content(self):
+        if self.column_ids.Track_Language in self._user_resized:
             return
-        # Resize track_name Column Only, capped so a very long name cannot
-        # eat the whole table; Track_Language (Stretch) takes the rest.
+        # Resize track_language Column Only, capped so a very long code
+        # cannot eat the whole table; Track_Name (Stretch) takes the rest.
         max_column_width = screen_size.width() // 4
         new_column_width = 0
         for i in range(self.rowCount()):
-            combo_box = self.cellWidget(i, self.column_ids.Track_Name)
+            combo_box = self.cellWidget(i, self.column_ids.Track_Language)
             if combo_box is None:
                 continue
             column_font = combo_box.font()
@@ -286,15 +286,15 @@ class OldTracksTable(TableWidget):
                 column_font_metrics.horizontalAdvance(combo_box.currentText()),
             )
         new_column_width += 10
-        # Editable combo needs extra room for its drop-down chrome
+        # Combo needs extra room for its drop-down chrome
         # (arrow + frame) on top of the text width.
         new_column_width += 20
         new_column_width = max(
-            new_column_width, self.header_text_width(self.column_ids.Track_Name)
+            new_column_width, self.header_text_width(self.column_ids.Track_Language)
         )
         new_column_width = min(new_column_width, max_column_width)
         if new_column_width != 0:
-            self.setColumnWidth(self.column_ids.Track_Name, new_column_width)
+            self.setColumnWidth(self.column_ids.Track_Language, new_column_width)
 
     def item_changed(self, item: QTableWidgetItem):
         if item.column() == self.column_ids.Track_Name:
@@ -370,7 +370,7 @@ class OldTracksTable(TableWidget):
         self._auto_sizing = True
         try:
             self.update_widget()
-            self.resize_track_name_column_to_fit_content()
+            self.resize_track_language_column_to_fit_content()
         finally:
             self._auto_sizing = False
         self.selectRow(0)
