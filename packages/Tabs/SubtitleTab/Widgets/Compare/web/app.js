@@ -9,7 +9,26 @@ const state = {
   optKey: {},
 };
 function optsKey(o) {
-  return JSON.stringify([!!o.fmt, !!o.ws, !!o.num, o.tol | 0, !!o.fast, !!o.showCodes, !!o.pairSlots]);
+  return JSON.stringify([!!o.fmt, !!o.ws, !!o.num, o.tol | 0, !!o.fast,
+    !!o.showCodes, !!o.pairSlots]);
+}
+const STALE_TXT = "Opciones cambiadas — vuelve a comparar "
+  + "(Comparar batch / Comparar todos).";
+function setStatus(txt, stale) {
+  const el = document.getElementById("v-status");
+  el.dataset.stale = stale ? "1" : "";
+  el.textContent = txt;
+}
+function isStale() {
+  if (!state.begun[state.activeBatch]) return false;
+  const k = state.optKey[state.activeBatch];
+  return k !== undefined && k !== optsKey(readOpts());
+}
+function refreshStale() {
+  if (isStale()) setStatus(STALE_TXT, true);
+  else setStatus(
+    document.getElementById("v-status").dataset.stale === "1" ? "" :
+      document.getElementById("v-status").textContent, false);
 }
 function titleFor(ep) {
   const base = "● " + ep.short + (ep.error ? " — ERROR" : "");
@@ -17,11 +36,13 @@ function titleFor(ep) {
 }
 
 function readOpts() {
+  const rawTol = parseInt(document.getElementById("opt-tol").value || "500", 10);
+  const tol = Number.isFinite(rawTol) ? Math.max(0, rawTol) : 500;
   return {
     fmt: document.getElementById("opt-fmt").checked,
     ws: document.getElementById("opt-ws").checked,
     num: document.getElementById("opt-num").checked,
-    tol: Math.max(0, parseInt(document.getElementById("opt-tol").value || "500", 10)),
+    tol: tol,
     fast: document.getElementById("opt-fast").checked,
     showCodes: document.getElementById("opt-codes").checked,
     pairSlots: document.getElementById("opt-xpair").checked,
@@ -50,8 +71,8 @@ async function boot() {
     if (s.toolsWarn) { w.textContent = "AVISO: " + s.toolsWarn; w.hidden = false; }
     else w.hidden = true;
   } catch (e) {
-    document.getElementById("v-status").textContent =
-      "Error contactando con el motor: " + (e && e.message ? e.message : e);
+    setStatus("Error contactando con el motor: "
+      + (e && e.message ? e.message : e), false);
   }
   try {
     applyOpts(await api().ui_get_options());
@@ -113,12 +134,19 @@ function bump() {
   document.getElementById("v-progress").textContent = "";
   hideBar();
 }
+function setSources(a, b) {
+  const ea = document.getElementById("v-src-a");
+  const eb = document.getElementById("v-src-b");
+  ea.textContent = a || "";
+  eb.textContent = b || "";
+  ea.title = a || "Pista interna del MKV";
+  eb.title = b || "Pista externa del MKV";
+}
 function showIdleHint() {
-  document.getElementById("v-status").textContent = "";
   document.getElementById("v-info").textContent = "";
   hideBar();
-  document.getElementById("v-src-a").textContent = "";
-  document.getElementById("v-src-b").textContent = "";
+  setSources("", "");
+  refreshStale();
   document.getElementById("v-rows").innerHTML = "";
   state.diffEls = []; state.diffPos = -1;
   document.getElementById("v-pos").textContent = "";
@@ -131,18 +159,27 @@ async function ensureSession() {
   state.optKey[state.activeBatch] = optsKey(readOpts());
   return beginActive(false);
 }
+async function ensureFreshOpts() {
+  if (!state.begun[state.activeBatch]) return true; // begin covers it
+  if (state.optKey[state.activeBatch] === optsKey(readOpts())) return true;
+  if (!confirm("Las opciones cambiaron: ¿re-comparar este capítulo? "
+    + "(se conservan las marcas)")) return false;
+  state.cache = {}; state.renderedEp = null; state.selKey = null;
+  return beginActive(true);
+}
 async function beginActive(resetTitles) {
   let r;
   try { r = await api().ui_begin(readOpts()); }
   catch (e) { alert("Error: " + (e && e.message ? e.message : e)); return false; }
   if (r.error) { alert(r.error); return false; }
-  state.pairs = r.pairs; state.cache = {}; state.renderedEp = null;
+  state.pairs = r.pairs; state.cache = {}; state.renderedEp = null; state.selKey = null;
   if (state.activeBatch) {
     state.allPairs[state.activeBatch] = r.pairs;
     state.begun[state.activeBatch] = true;
     state.optKey[state.activeBatch] = optsKey(readOpts());
   }
   if (resetTitles) fillEpSelect(state.pairs);
+  refreshStale();
   return true;
 }
 async function compareTab() {
@@ -213,13 +250,7 @@ function setEpTitle(i, txt) {
 async function ensure(i) {
   if (!state.pairs.length || i < 0 || i >= state.pairs.length) return;
   if (!(await ensureSession())) return;
-  // Options changed since this batch began: re-begin (marks kept).
-  if (state.optKey[state.activeBatch] !== optsKey(readOpts())) {
-    if (!confirm("Las opciones cambiaron: ¿re-comparar este capítulo? (se conservan las marcas)")) return;
-    state.cache = {}; state.renderedEp = null;
-    if (!(await beginActive(true))) return;
-    setEpTitle(i, "○ " + state.pairs[i]);
-  }
+  if (!(await ensureFreshOpts())) return;
   if (state.ep !== i) state.selKey = null;
   state.ep = i;
   document.getElementById("v-ep").value = String(i);
@@ -231,8 +262,7 @@ async function ensure(i) {
 }
 function renderIdle() {
   if (state.ep < 0 || !state.pairs.length) { showIdleHint(); return; }
-  document.getElementById("v-status").textContent =
-    `${state.pairs[state.ep]} · pulsa ↻ Recargar para intentarlo`;
+  setStatus(`${state.pairs[state.ep]} · pulsa ↻ Recargar para intentarlo`, false);
   document.getElementById("v-info").textContent = "";
   document.getElementById("v-pos").textContent = "";
 }
@@ -266,6 +296,7 @@ function showProgress(p) {
 async function reloadEp() {
   if (state.ep < 0 || !state.pairs.length) return;
   if (!(await ensureSession())) return;
+  if (!(await ensureFreshOpts())) return;
   const i = state.ep;
   delete state.cache[i];
   setEpTitle(i, "○ " + state.pairs[i]);
@@ -330,8 +361,7 @@ function visibleKind(k) {
   return ["modified", "added", "removed"].includes(k);
 }
 function renderLoading() {
-  const info = document.getElementById("v-status");
-  info.textContent = "";
+  setStatus("", false);
   showBar(`${state.pairs[state.ep]} · extrayendo y comparando…`, null);
   const t = document.getElementById("v-rows");
   t.innerHTML = "";
@@ -405,10 +435,9 @@ function render() {
   state.diffEls = []; state.diffPos = -1;
   if (!ep) { renderLoading(); return; }
   const info = document.getElementById("v-info");
-  document.getElementById("v-status").textContent = "";
+  refreshStale();
   hideBar();
-  document.getElementById("v-src-a").textContent = ep.srcA || "";
-  document.getElementById("v-src-b").textContent = ep.srcB || "";
+  setSources(ep.srcA || "", ep.srcB || "");
   if (ep.error) {
     info.textContent = `${ep.short}: ERROR — ${ep.error}`;
     const row = document.createElement("div");
@@ -445,7 +474,7 @@ function updatePos() {
   if (n === 0) { document.getElementById("v-pos").textContent = "Sin diferencias en este filtro"; return; }
   document.getElementById("v-pos").textContent = state.diffPos >= 0
     ? `Diferencia ${state.diffPos + 1}/${n}`
-    : `Diferencia 0/${n} · pulsa F8`;
+    : `Diferencia 0/${n} · pulsa ▼`;
 }
 function gotoDiff(i) {
   const n = state.diffEls.length;
@@ -576,8 +605,10 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e.key === "Escape") {
       state.selKey = null;
       document.querySelectorAll("#v-rows .vrow.sel").forEach(x => x.classList.remove("sel"));
-      return;
     }
-    if (e.key === "F8") { e.preventDefault(); e.shiftKey ? gotoDiff(state.diffPos - 1) : gotoDiff(state.diffPos + 1); }
   });
+  for (const id of ["opt-fmt", "opt-ws", "opt-num", "opt-tol", "opt-codes", "opt-fast", "opt-xpair"]) {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener(el.type === "number" ? "input" : "change", refreshStale);
+  }
 });

@@ -18,6 +18,7 @@
     <button id="v-reload" title="Recargar capítulo actual">↻ Recargar</button>
     <button id="v-compare-tab" title="Comparar los capítulos del batch activo">Comparar batch</button>
     <button id="v-compare-all" title="Comparar los capítulos de todos los batches">Comparar todos</button>
+    <label title="Lee solo los bloques de subtítulos en vez del archivo entero (mucho más rápido; si falla usa mkvextract)"><input type="checkbox" id="opt-fast" checked> Extracción rápida</label>
     <span class="vprogress" id="v-progress"></span>
   </div>
   <div class="replacebar">
@@ -37,11 +38,6 @@
     <label title="Diferencia máxima de tiempos para considerar dos líneas iguales">Tolerancia (ms): <input type="number" id="opt-tol" value="500" min="0" max="10000" step="100"></label>
     <label title="Muestra los códigos {\...} de ASS tal cual; el resaltado sigue las opciones de comparación"><input type="checkbox" id="opt-codes"> Mostrar códigos ASS</label>
     <label title="Une líneas no emparejadas con inicio y fin idénticos aunque estén desordenadas (igual si el texto coincide, modificado si cambió)"><input type="checkbox" id="opt-xpair"> Emparejar huecos idénticos</label>
-    <label title="Lee solo los bloques de subtítulos en vez del archivo entero (mucho más rápido; si falla usa mkvextract)"><input type="checkbox" id="opt-fast" checked> Extracción rápida</label>
-    <span class="fsep"></span>
-    <label title="Muestra todas las líneas"><input type="radio" name="vf" value="all"> Todos</label>
-    <label title="Muestra solo líneas con cambios"><input type="radio" name="vf" value="diff" checked> Diferencias</label>
-    <label title="Oculta resync y solo-nº; muestra solo cambios de texto"><input type="radio" name="vf" value="text"> Solo texto</label>
   </fieldset>
   <div id="v-loadbar" class="loadbar" hidden>
     <span id="v-loadlabel"></span>
@@ -49,18 +45,26 @@
   </div>
   <div class="vtable" id="v-table">
     <div class="vhead vhead-sticky">
-      <div class="vtitle">Pista interna del MKV</div>
-      <div class="vtitle">Pista externa del MKV</div>
-      <div class="vsrc" id="v-src-a" title="Pista interna del MKV"></div>
-      <div class="vsrc" id="v-src-b" title="Pista externa del MKV"></div>
+      <div class="hcell">
+        <div class="vtitle">Pista interna del MKV</div>
+        <div class="vsrc" id="v-src-a"></div>
+      </div>
+      <div class="hcell">
+        <div class="vtitle">Pista externa del MKV</div>
+        <div class="vsrc" id="v-src-b"></div>
+      </div>
     </div>
     <div id="v-rows"></div>
   </div>
+  <div id="v-legend" class="legend legend-center">Verde=texto modificado · Naranja=desplazado en tiempo · Rojo=solo en un lado · Fondo naranja=solo nº</div>
   <div class="vbot">
-    <button id="v-prev-diff">▲ Diferencia anterior (Shift+F8)</button>
-    <button id="v-next-diff">▼ Diferencia siguiente (F8)</button>
+    <button id="v-prev-diff">▲ Diferencia anterior</button>
+    <button id="v-next-diff">▼ Diferencia siguiente</button>
     <span id="v-pos"></span>
-    <span class="legend">Verde=texto modificado · Naranja=desplazado en tiempo · Rojo=solo en un lado · Fondo naranja=solo nº</span>
+    <span class="spacer"></span>
+    <label title="Muestra todas las líneas"><input type="radio" name="vf" value="all"> Todos</label>
+    <label title="Muestra solo líneas con cambios"><input type="radio" name="vf" value="diff" checked> Diferencias</label>
+    <label title="Oculta resync y solo-nº; muestra solo cambios de texto"><input type="radio" name="vf" value="text"> Solo texto</label>
   </div>
   <div id="v-info" class="vinfo vinfo-bottom"></div>
 </section>
