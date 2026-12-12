@@ -33,6 +33,9 @@ from packages.Tabs.MuxSetting.Widgets.ProgreeBar import ProgressBar
 from packages.Tabs.MuxSetting.Widgets.SingleJobData import SingleJobData
 from packages.Tabs.MuxSetting.Widgets.StartMuxingWorker import StartMuxingWorker
 from packages.Tabs.MuxSetting.Widgets.StatusWidget import StatusWidget
+from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
+    get_replace_for_row,
+)
 from packages.Widgets.AudioInfoDialog import AudioInfoDialog
 from packages.Widgets.ChapterInfoDialog import ChapterInfoDialog
 from packages.Widgets.ErrorCell import ErrorCell
@@ -546,6 +549,21 @@ class JobQueueTable(TableWidget):
                 new_job.subtitle_set_default.append(GlobalSetting.SUBTITLE_SET_DEFAULT[i])
                 new_job.subtitle_set_forced.append(GlobalSetting.SUBTITLE_SET_FORCED[i])
                 new_job.subtitle_set_at_top.append(GlobalSetting.SUBTITLE_SET_ORDER[i])
+                new_job.subtitle_replace_old_tid.append(None)
+                new_job.subtitle_tab_index.append(i)
+
+                replace = (
+                    get_replace_for_row(new_job.video_name_absolute, i)
+                    if new_job.has_video
+                    else None
+                )
+                if replace is not None:
+                    position = len(new_job.subtitle_language) - 1
+                    new_job.subtitle_language[position] = replace["language"]
+                    new_job.subtitle_track_name[position] = replace["track_name"]
+                    new_job.subtitle_set_default[position] = replace["default"]
+                    new_job.subtitle_set_forced[position] = replace["forced"]
+                    new_job.subtitle_replace_old_tid[position] = replace["old_tid"]
 
                 subtitles_count += 1
         if subtitles_count > 1:
@@ -556,21 +574,26 @@ class JobQueueTable(TableWidget):
             )
         if subtitles_count == 1:
             new_job.subtitle_found = True
+            tool_tip = generate_tool_tip_for_subtitle_file(
+                subtitle_full_path=new_job.subtitle_name_absolute[0],
+                subtitle_name=new_job.subtitle_name[0],
+                subtitle_delay=new_job.subtitle_delay[0],
+                subtitle_language=new_job.subtitle_language[0],
+                subtitle_track_name=new_job.subtitle_track_name[0],
+                subtitle_set_default=new_job.subtitle_set_default[0],
+                subtitle_set_forced=new_job.subtitle_set_forced[0],
+                show_full_path=False,
+            )
+            if new_job.subtitle_replace_old_tid[0]:
+                tool_tip += (
+                    "\nReplaces internal TID "
+                    + str(new_job.subtitle_replace_old_tid[0])
+                    + " in place"
+                )
             self.setCellWidget(
                 new_row_id,
                 self.column_ids["Subtitle"],
-                InfoWithOptionsCell(
-                    tool_tip=generate_tool_tip_for_subtitle_file(
-                        subtitle_full_path=new_job.subtitle_name_absolute[0],
-                        subtitle_name=new_job.subtitle_name[0],
-                        subtitle_delay=new_job.subtitle_delay[0],
-                        subtitle_language=new_job.subtitle_language[0],
-                        subtitle_track_name=new_job.subtitle_track_name[0],
-                        subtitle_set_default=new_job.subtitle_set_default[0],
-                        subtitle_set_forced=new_job.subtitle_set_forced[0],
-                        show_full_path=False,
-                    )
-                ),
+                InfoWithOptionsCell(tool_tip=tool_tip),
             )
         elif subtitles_count == 0:
             new_job.subtitle_found = False
@@ -839,16 +862,22 @@ class JobQueueTable(TableWidget):
                         row_index, self.column_ids["Subtitle"]
                     )
                     if len(subtitle_info_dialog.current_subtitle_delay) == 1:
-                        current_cell_widget.update_tool_tip(
-                            tool_tip=generate_tool_tip_for_subtitle_file(
-                                subtitle_full_path=GlobalSetting.SUBTITLE_FILES_ABSOLUTE_PATH_LIST[
-                                    0
-                                ][
-                                    row_index
-                                ],
-                                subtitle_name=GlobalSetting.SUBTITLE_FILES_LIST[0][
-                                    row_index
-                                ],
+                        tab_of_row = 0
+                        try:
+                            tab_of_row = self.data[
+                                row_index
+                            ].subtitle_tab_index[0]
+                        except (IndexError, AttributeError):
+                            pass
+                        tool_tip = generate_tool_tip_for_subtitle_file(
+                            subtitle_full_path=GlobalSetting.SUBTITLE_FILES_ABSOLUTE_PATH_LIST[
+                                tab_of_row
+                            ][
+                                row_index
+                            ],
+                            subtitle_name=GlobalSetting.SUBTITLE_FILES_LIST[tab_of_row][
+                                row_index
+                            ],
                                 subtitle_delay=self.data[row_index].subtitle_delay[0],
                                 subtitle_language=self.data[row_index].subtitle_language[
                                     0
@@ -864,7 +893,20 @@ class JobQueueTable(TableWidget):
                                 ].subtitle_set_forced[0],
                                 show_full_path=False,
                             )
-                        )
+                        replace_tid = None
+                        try:
+                            replace_tid = self.data[
+                                row_index
+                            ].subtitle_replace_old_tid[0]
+                        except (IndexError, AttributeError):
+                            pass
+                        if replace_tid:
+                            tool_tip += (
+                                "\nReplaces internal TID "
+                                + str(replace_tid)
+                                + " in place"
+                            )
+                        current_cell_widget.update_tool_tip(tool_tip=tool_tip)
 
             else:
                 warning_dialog = WarningDialog(

@@ -2,11 +2,14 @@ from PySide6.QtWidgets import QPushButton
 
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.SubtitleTab.Widgets.Compare.launcher import CompareLauncher
+from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
+    save_compare_decisions,
+)
 from packages.Widgets.WarningDialog import WarningDialog
 
 
 class CompareButton(QPushButton):
-    """Abre la ventana comparadora con todos los batches configurados."""
+    """Open the compare window with every configured batch."""
 
     def __init__(self, tab_index: int, parent=None):
         super().__init__("Comparar...", parent)
@@ -30,14 +33,31 @@ class CompareButton(QPushButton):
             )
             dialog.execute()
             return
-        # Lanza con todos los batches configurados (ventana unica con pestanas).
+        # Launch with every configured batch (single window, tabs).
         self._launcher.launch(only_tab=None)
 
     def _on_decisions(self, decisions: list) -> None:
+        stored_keys, skipped = save_compare_decisions(decisions or [])
+        per_batch: dict[str, int] = {}
+        for key in stored_keys:
+            tab = key.rsplit("||", 1)[-1]
+            per_batch[tab] = per_batch.get(tab, 0) + 1
+        summary = ", ".join(
+            f"batch {tab}: {count}" for tab, count in sorted(per_batch.items())
+        )
+        message = (
+            f"Stored {len(stored_keys)} replacements"
+            + (f" ({summary})" if summary else "")
+            + ".\nRebuild the queue in Mux Setting to include them."
+        )
+        if skipped:
+            skipped_lines = "\n".join(f"- {reason}" for reason in skipped[:8])
+            message += "\n\nSkipped:\n" + skipped_lines
+            if len(skipped) > 8:
+                message += f"\n... and {len(skipped) - 8} more."
         dialog = WarningDialog(
             window_title="Compare",
-            info_message=f"Comparador devolvió {len(decisions)} sustituciones.\n"
-            "Aplicación a la cola: pendiente de fase 3 (mapa por job).",
+            info_message=message,
             parent=self.window(),
         )
         dialog.execute_wth_no_block()

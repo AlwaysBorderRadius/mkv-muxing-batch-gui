@@ -341,6 +341,7 @@ class GlobalSetting(QWidget):
     SUBTITLE_SYNC_START_OVERRIDES = defaultdict(dict)
     SUBTITLE_COMPARE_INTERNAL_TID = defaultdict(lambda: None)
     SUBTITLE_COMPARE_INTERNAL_LABEL = defaultdict(str)
+    SUBTITLE_REPLACE_DECISIONS: dict[str, dict] = {}
 
     AUDIO_ENABLED = False
     AUDIO_TAB_ENABLED = defaultdict(bool)

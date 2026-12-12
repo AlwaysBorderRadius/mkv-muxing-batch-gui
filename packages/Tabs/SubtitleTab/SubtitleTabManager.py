@@ -1,8 +1,11 @@
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QVBoxLayout, QHBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout
 
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.SubtitleTab.SubtitleSelection import SubtitleSelectionSetting
+from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
+    clear_replace_for_tab,
+)
 from packages.Tabs.SubtitleTab.Widgets.SubtitleTabComboBox import SubtitleTabComboBox
 from packages.Tabs.SubtitleTab.Widgets.SubtitleTabDeleteButton import (
     SubtitleTabDeleteButton,
@@ -134,6 +137,7 @@ class SubtitleTabManager(GlobalSetting):
         GlobalSetting.SUBTITLE_SYNC_START_OVERRIDES.pop(index_to_delete, None)
         GlobalSetting.SUBTITLE_COMPARE_INTERNAL_TID.pop(index_to_delete, None)
         GlobalSetting.SUBTITLE_COMPARE_INTERNAL_LABEL.pop(index_to_delete, None)
+        clear_replace_for_tab(index_to_delete)
         GlobalSetting.SUBTITLE_TAB_ENABLED.pop(index_to_delete, None)
         GlobalSetting.SUBTITLE_LANGUAGE.pop(index_to_delete, None)
         self.current_tab_index = self.subtitle_tabs_indices[previous_tab_index]

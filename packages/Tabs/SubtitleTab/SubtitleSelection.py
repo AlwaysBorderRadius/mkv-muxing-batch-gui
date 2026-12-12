@@ -51,6 +51,9 @@ from packages.Tabs.SubtitleTab.Widgets.Compare.CompareButton import CompareButto
 from packages.Tabs.SubtitleTab.Widgets.Compare.CompareInternalTrackComboBox import (
     CompareInternalTrackComboBox,
 )
+from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
+    clear_replace_for_tab,
+)
 from packages.Widgets.RefreshFilesButton import RefreshFilesButton
 from packages.Widgets.InvalidPathDialog import InvalidPathDialog
 from packages.Widgets.WarningDialog import WarningDialog
@@ -158,6 +161,7 @@ class SubtitleSelectionSetting(QGroupBox):
         GlobalSetting.SUBTITLE_SYNC_START_OVERRIDES[self.tab_index] = {}
         GlobalSetting.SUBTITLE_COMPARE_INTERNAL_TID[self.tab_index] = None
         GlobalSetting.SUBTITLE_COMPARE_INTERNAL_LABEL[self.tab_index] = ""
+        clear_replace_for_tab(self.tab_index)
         GlobalSetting.SUBTITLE_SET_ORDER[self.tab_index] = -1
         GlobalSetting.SUBTITLE_LANGUAGE[self.tab_index] = (
             Options.CurrentPreset.Default_Subtitle_Language
@@ -361,6 +365,7 @@ class SubtitleSelectionSetting(QGroupBox):
         GlobalSetting.SUBTITLE_SYNC_START_OVERRIDES[self.tab_index] = {}
         GlobalSetting.SUBTITLE_COMPARE_INTERNAL_TID[self.tab_index] = None
         GlobalSetting.SUBTITLE_COMPARE_INTERNAL_LABEL[self.tab_index] = ""
+        clear_replace_for_tab(self.tab_index)
         self.subtitle_compare_track_comboBox.set_tid(None)
         self.subtitle_refresh_files_button.update_current_path(new_path="")
         self.subtitle_refresh_files_button.setEnabled(True)
@@ -412,6 +417,7 @@ class SubtitleSelectionSetting(QGroupBox):
             GlobalSetting.SUBTITLE_SYNC_START_OVERRIDES[self.tab_index] = {}
             GlobalSetting.SUBTITLE_COMPARE_INTERNAL_TID[self.tab_index] = None
             GlobalSetting.SUBTITLE_COMPARE_INTERNAL_LABEL[self.tab_index] = ""
+            clear_replace_for_tab(self.tab_index)
             GlobalSetting.SUBTITLE_SET_ORDER[self.tab_index] = -1
             GlobalSetting.SUBTITLE_TAB_ENABLED[self.tab_index] = False
             GlobalSetting.SUBTITLE_LANGUAGE[self.tab_index] = ""
