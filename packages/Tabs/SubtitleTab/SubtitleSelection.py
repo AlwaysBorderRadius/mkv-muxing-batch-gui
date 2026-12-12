@@ -418,6 +418,7 @@ class SubtitleSelectionSetting(QGroupBox):
             GlobalSetting.SUBTITLE_COMPARE_INTERNAL_TID[self.tab_index] = None
             GlobalSetting.SUBTITLE_COMPARE_INTERNAL_LABEL[self.tab_index] = ""
             clear_replace_for_tab(self.tab_index)
+            self.subtitle_compare_track_comboBox.set_tid(None)
             GlobalSetting.SUBTITLE_SET_ORDER[self.tab_index] = -1
             GlobalSetting.SUBTITLE_TAB_ENABLED[self.tab_index] = False
             GlobalSetting.SUBTITLE_LANGUAGE[self.tab_index] = ""
@@ -449,7 +450,6 @@ class SubtitleSelectionSetting(QGroupBox):
         self.show_video_files_list()
         self.subtitle_track_name_comboBox.refresh_favorites()
         self.subtitle_compare_track_comboBox.refresh_tracks()
-        self.subtitle_compare_track_comboBox.auto_detect_by_language()
         self.update_sync_widgets_state()
         if not GlobalSetting.JOB_QUEUE_EMPTY:
             self.update_subtitle_set_default_forced_state()
@@ -616,7 +616,6 @@ class SubtitleSelectionSetting(QGroupBox):
         self.subtitle_language_comboBox.set_current_index()
         self.subtitle_extensions_comboBox.set_current_extensions()
         self.subtitle_compare_track_comboBox.refresh_tracks()
-        self.subtitle_compare_track_comboBox.auto_detect_by_language()
         self.set_default_directory()
 
     def update_theme_mode_state(self):

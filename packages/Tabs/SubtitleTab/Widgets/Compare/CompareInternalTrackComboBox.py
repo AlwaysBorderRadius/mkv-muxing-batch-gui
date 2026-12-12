@@ -14,7 +14,8 @@ def _track_label(track_id: str, language: str, name: str) -> str:
 class CompareInternalTrackComboBox(QComboBox):
     """Pista interna de referencia para comparar este batch.
 
-    Guarda TID en GlobalSetting.SUBTITLE_COMPARE_INTERNAL_TID[tab].
+    Session-only: TID lives in GlobalSetting.SUBTITLE_COMPARE_INTERNAL_TID[tab].
+    Never auto-selected: starts at "Sin comparar", user picks per session.
     None = este batch no viaja al comparador.
     """
 
@@ -72,25 +73,6 @@ class CompareInternalTrackComboBox(QComboBox):
             else:
                 out.append((tid, f"TID {tid} [varies by episode]"))
         return out
-
-    def auto_detect_by_language(self) -> None:
-        """Preselect TID whose language exactly matches the batch."""
-        if GlobalSetting.SUBTITLE_COMPARE_INTERNAL_TID.get(self.tab_index) is not None:
-            return
-        wanted = (GlobalSetting.SUBTITLE_LANGUAGE.get(self.tab_index) or "").strip().lower()
-        if not wanted:
-            return
-        for tid, _label in self._collect_tracks():
-            infos = GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_INFO
-            tracks = infos[0] if infos else []
-            for track in tracks or []:
-                if str(track.id) != tid:
-                    continue
-                lang = str(track.language or "").strip().lower()
-                code = str(getattr(track, "language_code", "") or "").strip().lower()
-                if wanted in (lang, code):
-                    self.set_tid(tid)
-                    return
 
     def set_tid(self, tid: str | None) -> None:
         idx = 0 if tid is None else self.findData(str(tid))

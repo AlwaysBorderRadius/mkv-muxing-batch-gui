@@ -118,9 +118,30 @@ def cleanup_font_caches_at_startup() -> None:
         logging.warning("Font cache startup cleanup failed: %s", error)
 
 
+def cleanup_compare_cache_at_startup() -> None:
+    try:
+        from packages.Tabs.SubtitleTab.Widgets.Compare.session_builder import (
+            cleanup_compare_cache,
+        )
+
+        try:
+            from packages.Startup.Options import Options
+
+            max_age = int(Options.Compare_Cache_Max_Age_Days)
+            max_files = int(Options.Compare_Cache_Max_Files)
+        except Exception:
+            max_age, max_files = 7, 1000
+        n, _mb = cleanup_compare_cache(max_age, max_files)
+        if n:
+            logging.info("Compare cache startup cleanup: %d files", n)
+    except Exception as error:
+        logging.warning("Compare cache startup cleanup failed: %s", error)
+
+
 if __name__ == "__main__":
     setup_logger()
     cleanup_font_caches_at_startup()
+    cleanup_compare_cache_at_startup()
     create_application()
     setup_application_font()
     create_window()

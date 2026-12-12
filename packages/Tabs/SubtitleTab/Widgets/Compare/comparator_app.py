@@ -1,21 +1,23 @@
-"""Comparador en batch (vendored) — UI pywebview + motor local.
+"""Batch subtitle comparator (vendored) — pywebview UI + local engine.
 
-Origen: proyecto externo Comparador de subtitulos, vendorizado bajo
-packages/.../Compare/engine/ + web/. Esta capa anade sesion multi-batch
-(--session) y decisiones de sustitucion (--result) para la GUI principal.
-Sin args se comporta como la app original (dos paneles vacios).
+Preloaded only: the Qt app writes session.json (batches + options) and
+reads result.json. The web UI is viewer-only (no file management);
+it starts empty and the user picks episodes or bulk-compares.
+The process exits(2) without --session.
 """
 import argparse
 import hashlib
 import json
 import os
-import re
 import sys
 import tempfile
 import threading
 import time
 
-_HERE = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
+if "__file__" in globals():
+    _HERE = os.path.dirname(os.path.abspath(__file__))
+else:
+    _HERE = os.getcwd()
 if getattr(sys, "frozen", False):
     # Frozen second executable: resources live next to the exe.
     _HERE = os.path.dirname(os.path.abspath(sys.executable))
@@ -64,15 +66,18 @@ BASE_DIR = _HERE
 WEB_DIR = os.path.join(BASE_DIR, "web")
 
 SUB_EXTS = (".ass", ".ssa", ".srt", ".vtt")
-ALL_EXTS = (".mkv",) + SUB_EXTS
 
 CACHE_DIR = os.path.join(tempfile.gettempdir(), "comparador_subs_cache")
 CACHE_TTL_DAYS = 7
 CACHE_MAX_FILES = 1000
 
 
-def cleanup_cache():
+def cleanup_cache(max_age_days=None, max_files=None):
     """Drop stale extractions and cap the total. Return (removed, mb)."""
+    if max_age_days is None:
+        max_age_days = CACHE_TTL_DAYS
+    if max_files is None:
+        max_files = CACHE_MAX_FILES
     if not os.path.isdir(CACHE_DIR):
         return 0, 0.0
     n, freed = 0, 0
@@ -88,7 +93,7 @@ def cleanup_cache():
     now = time.time()
     for mtime, fp in entries:
         try:
-            stale_days = 1 if fp.endswith(".part") else CACHE_TTL_DAYS
+            stale_days = 1 if fp.endswith(".part") else max_age_days
             if now - mtime < stale_days * 86400:
                 continue
             freed += os.path.getsize(fp)
@@ -98,7 +103,7 @@ def cleanup_cache():
             pass
     try:
         remaining = sorted((m, p) for m, p in entries if os.path.isfile(p))
-        for _, fp in remaining[:-CACHE_MAX_FILES]:
+        for _, fp in remaining[:-max_files]:
             try:
                 freed += os.path.getsize(fp)
                 os.remove(fp)
@@ -108,20 +113,6 @@ def cleanup_cache():
     except OSError:
         pass
     return n, freed / 1048576
-
-
-def cache_info():
-    n, size = 0, 0
-    if os.path.isdir(CACHE_DIR):
-        for f in os.listdir(CACHE_DIR):
-            fp = os.path.join(CACHE_DIR, f)
-            try:
-                if os.path.isfile(fp) and not f.endswith(".part"):
-                    n += 1
-                    size += os.path.getsize(fp)
-            except OSError:
-                pass
-    return {"files": n, "mb": round(size / 1048576, 1)}
 
 
 def ext_for_codec(codec_id):
@@ -134,17 +125,6 @@ def is_mkv(path):
 
 def is_sub(path):
     return os.path.splitext(path)[1].lower() in SUB_EXTS
-
-
-def natural_key(s):
-    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", s)]
-
-
-def matches_lang(basename, filt):
-    f = (filt or "").strip().lower()
-    if f in ("", "todas", "todos", "*", "all"):
-        return True
-    return f in basename.lower()
 
 
 def _drop_cache_file(dest):
@@ -215,7 +195,10 @@ def pair_to_dict(p, show_codes=False):
         tb = [[text(p.b), False]] if p.b else None
     delta = None
     if p.time_diff:
-        delta = f"[\u0394 {compar.delta_str(p.d_start)} / " f"{compar.delta_str(p.d_end)}]"
+        delta = (
+            f"[\u0394 {compar.delta_str(p.d_start)} / "
+            f"{compar.delta_str(p.d_end)}]"
+        )
     return {
         "kind": p.kind,
         "a": side(p.a, (p.a_idx + 1) if p.a_idx is not None else 0, ta),
@@ -251,32 +234,52 @@ def ep_to_dict(r):
 
 class Api:
     def __init__(self):
-        self.paths_a = []
-        self.paths_b = []
-        self.lang_a = "spa"
-        self.lang_b = "spa"
-        self.chosen_track = None
-        self.last_tracks = []
-        self.last_mkv = ""
         self._window = None
         self._session = None
         self._lock = threading.Lock()
         self._extract_sema = threading.Semaphore(4)
-        # Multi-batch (GUI principal): key -> {label, lang, ...}.
-        self._batches = {}
-        self._active_key = None
-        self._batch_order = []
+        # Multi-batch: key -> {label, lang, videos, externals, track...}.
+        self._batches: dict[str, dict] = {}
+        self._active_key: str | None = None
+        self._batch_order: list[str] = []
         self._result_path = None
+        self._default_opts: dict = {}
 
-    # -- sesion multi-batch -------------------------------------------
-    def load_batches(self, batches, result_path=None):
-        """Precarga batches desde session.json. A=videos, B=externas."""
+    # -- multi-batch session -------------------------------------------
+    def _resolve_batch_track(self, b: dict) -> None:
+        """Resolve the muxer-chosen TID against the first MKV (once)."""
+        if b.get("chosen_track") is not None:
+            return
+        wanted = b.get("chosen_tid")
+        if wanted is None:
+            return
+        try:
+            wanted_id = int(wanted)
+        except (TypeError, ValueError):
+            return
+        mkv = next((p for p in b.get("paths_a", []) if is_mkv(p)), None)
+        if not mkv:
+            return
+        try:
+            subs, err = list_sub_tracks(mkv)
+        except Exception:
+            return
+        if err or not subs:
+            return
+        for t in subs:
+            if t["id"] == wanted_id:
+                b["chosen_track"] = t
+                return
+
+    def load_batches(self, batches, result_path=None, options=None):
+        """Preload batches from session.json. No compare starts here."""
         self._result_path = result_path
+        self._default_opts = dict(options or {})
         self._batches = {}
         self._batch_order = []
         for b in batches:
             key = str(b["key"])
-            self._batches[key] = {
+            entry = {
                 "label": b["label"],
                 "lang": b.get("lang", ""),
                 "paths_a": list(b.get("videos", [])),
@@ -285,9 +288,12 @@ class Api:
                 "chosen_tid": (b.get("internal_ref") or {}).get("id"),
                 "session": None,
             }
+            self._resolve_batch_track(entry)
+            self._batches[key] = entry
             self._batch_order.append(key)
         if self._batch_order:
-            self.ui_select_batch(self._batch_order[0])
+            self._active_key = self._batch_order[0]
+            self._session = None
         return {"batches": self.ui_batches()}
 
     def ui_batches(self):
@@ -302,17 +308,14 @@ class Api:
                     "countA": len(b.get("paths_a", [])),
                     "countB": len(b.get("paths_b", [])),
                     "active": key == self._active_key,
+                    "begun": b.get("session") is not None,
                 }
             )
         return out
 
     def _stash_active(self):
         if self._active_key and self._active_key in self._batches:
-            b = self._batches[self._active_key]
-            b["paths_a"] = list(self.paths_a)
-            b["paths_b"] = list(self.paths_b)
-            b["chosen_track"] = self.chosen_track
-            b["session"] = self._session
+            self._batches[self._active_key]["session"] = self._session
 
     def ui_select_batch(self, key):
         key = str(key)
@@ -320,40 +323,13 @@ class Api:
             return {"error": f"Batch desconocido: {key}"}
         with self._lock:
             self._stash_active()
-            b = self._batches[key]
             self._active_key = key
-            self.paths_a = list(b.get("paths_a", []))
-            self.paths_b = list(b.get("externals", b.get("paths_b", [])))
-            # lists kept under both names for web compat
-            b["paths_b"] = list(self.paths_b)
-            self.chosen_track = b.get("chosen_track")
-            self._session = b.get("session")
-            # Auto-pick TID de referencia si viene en session.json.
-            wanted = b.get("chosen_tid")
-            if wanted is not None and self.chosen_track is None:
-                try:
-                    wanted_id = int(wanted)
-                except (TypeError, ValueError):
-                    wanted_id = None
-                mkv = next((p for p in self.paths_a if is_mkv(p)), None) if wanted_id is not None else None
-                if mkv:
-                    subs, err = list_sub_tracks(mkv)
-                    if not err and subs:
-                        for t in subs:
-                            if t["id"] == wanted_id:
-                                self.chosen_track = t
-                                self.last_tracks = subs
-                                self.last_mkv = mkv
-                                b["chosen_track"] = t
-                                break
+            self._session = self._batches[key].get("session")
         st = self.ui_state()
         st["batches"] = self.ui_batches()
         return st
 
-    # -- estado --------------------------------------------------------
-    def _items(self, paths):
-        return [{"name": os.path.basename(p), "mkv": is_mkv(p)} for p in paths]
-
+    # -- state (direct viewer, no file-management screen) ------------------
     def _tools_warn(self):
         mm = find_exe("mkvmerge.exe")
         me = find_exe("mkvextract.exe")
@@ -363,213 +339,44 @@ class Api:
             return "mkvmerge ok, but mkvextract missing (install MKVToolNix)"
         return ""
 
-    def track_label_text(self):
-        if self.chosen_track:
-            return track_label(self.chosen_track)
-        return "Sin elegir (obligatorio si hay .mkv)"
+    def _active_batch(self):
+        if self._active_key and self._active_key in self._batches:
+            return self._batches[self._active_key]
+        return None
 
     def ui_state(self):
+        b = self._active_batch()
+        track = (b or {}).get("chosen_track")
         return {
-            "a": self._items(self.paths_a),
-            "b": self._items(self.paths_b),
-            "langA": self.lang_a,
-            "langB": self.lang_b,
-            "trackLabel": self.track_label_text(),
-            "hasTrack": self.chosen_track is not None,
             "toolsWarn": self._tools_warn(),
             "batches": self.ui_batches(),
             "activeBatch": self._active_key,
+            "trackLabel": track_label(track) if track else "",
+            "hasTrack": track is not None,
+            "begun": (b or {}).get("session") is not None,
         }
 
-    def _panel(self, side):
-        return self.paths_a if side == "a" else self.paths_b
+    def ui_get_options(self):
+        d = dict(self._default_opts or {})
+        d.setdefault("fmt", True)
+        d.setdefault("ws", False)
+        d.setdefault("num", True)
+        d.setdefault("tol", 500)
+        d.setdefault("fast", True)
+        d.setdefault("showCodes", False)
+        return d
 
-    def _apply_files(self, side, files):
-        filt = self.lang_a if side == "a" else self.lang_b
-        panel = self._panel(side)
-        added, ignored = 0, 0
-        for f in files:
-            if is_sub(f) and not matches_lang(os.path.basename(f), filt):
-                ignored += 1
-                continue
-            if f not in panel:
-                panel.append(f)
-                added += 1
-        st = self.ui_state()
-        st.update({"added": added, "ignored": ignored})
-        return st
+    # -- compare session (starts empty, user launches it) -------
+    def _batch_pairs(self, b):
+        pairs = list(zip(b.get("paths_a", []), b.get("paths_b", [])))
+        n = min(len(b.get("paths_a", [])), len(b.get("paths_b", [])))
+        return pairs[:n]
 
-    def ingest(self, side, paths):
-        """Entrada por arrastrar y soltar (rutas completas)."""
-        files = []
-        for p in paths:
-            if not p or not os.path.exists(p):
-                continue
-            if os.path.isdir(p):
-                for f in sorted(os.listdir(p), key=natural_key):
-                    fp = os.path.join(p, f)
-                    if os.path.isfile(fp) and os.path.splitext(f)[1].lower() in ALL_EXTS:
-                        files.append(fp)
-            elif os.path.isfile(p):
-                if os.path.splitext(p)[1].lower() in ALL_EXTS:
-                    files.append(p)
-        return self._apply_files(side, files)
-
-    def ui_drives(self):
-        import string
-
-        drives = [f"{d}:\\" for d in string.ascii_uppercase if os.path.isdir(f"{d}:\\")]
-        return {"drives": drives, "home": os.path.expanduser("~")}
-
-    def ui_browse(self, path):
-        try:
-            with os.scandir(path) as it:
-                entries = list(it)
-        except OSError as e:
-            return {"error": str(e)}
-        dirs, files = [], []
-        for e in entries:
-            try:
-                is_dir = e.is_dir(follow_symlinks=False)
-            except OSError:
-                continue
-            if is_dir:
-                dirs.append(e.name)
-            elif os.path.splitext(e.name)[1].lower() in ALL_EXTS:
-                files.append(e.name)
-        dirs.sort(key=natural_key)
-        files.sort(key=natural_key)
-        ap = os.path.abspath(path)
-        parent = os.path.dirname(ap) if os.path.dirname(ap) != ap else None
-        return {"path": ap, "parent": parent, "dirs": dirs, "files": files}
-
-    def ui_browse_add(self, side, paths):
-        files = []
-        for p in paths or []:
-            np = os.path.normpath(p) if isinstance(p, str) else p
-            if os.path.isfile(np) and os.path.splitext(np)[1].lower() in ALL_EXTS:
-                files.append(np)
-        return self._apply_files(side, files)
-
-    def ui_remove(self, side, indices):
-        panel = self._panel(side)
-        for i in sorted((int(x) for x in indices), reverse=True):
-            if 0 <= i < len(panel):
-                del panel[i]
-        return self.ui_state()
-
-    def ui_move(self, side, indices, delta):
-        panel = self._panel(side)
-        sel = sorted(int(x) for x in indices)
-        sel = [i for i in sel if 0 <= len(panel) - 1 >= i >= 0]
-        if not sel:
-            return self.ui_state()
-        d = int(delta)
-        if d < 0 and sel[0] == 0:
-            return self.ui_state()
-        if d > 0 and sel[-1] == len(panel) - 1:
-            return self.ui_state()
-        order = sel if d < 0 else list(reversed(sel))
-        for i in order:
-            j = i + d
-            panel[i], panel[j] = panel[j], panel[i]
-        return self.ui_state()
-
-    def ui_sort(self, side):
-        panel = self._panel(side)
-        panel.sort(key=lambda p: natural_key(os.path.basename(p)))
-        return self.ui_state()
-
-    def ui_clear(self, side):
-        self._panel(side).clear()
-        return self.ui_state()
-
-    def ui_set_lang(self, side, lang):
-        if side == "a":
-            self.lang_a = lang
-        else:
-            self.lang_b = lang
-        return {"ok": True}
-
-    def ui_ready(self):
-        threading.Thread(target=self._bind_retry, daemon=True).start()
-        return {"dnd": "pending"}
-
-    def _bind_retry(self):
-        try:
-            mode = bind_drops(self._window, self)
-            for _ in range(20):
-                if mode.startswith("ok"):
-                    break
-                time.sleep(0.5)
-                mode = bind_drops(self._window, self)
-            if mode == "retry":
-                mode = bind_drops(self._window, self, force_fallback=True)
-            print(f"[dnd] modo: {mode}", flush=True)
-        except Exception as e:
-            print(f"[dnd] error: {e}", flush=True)
-
-    # -- pista mkv ------------------------------------------------------
-    def _first_mkv(self):
-        for p in self.paths_a + self.paths_b:
-            if is_mkv(p):
-                return p
-        return None
-
-    def ui_tracks(self):
-        mkv = self._first_mkv()
-        if not mkv:
-            return {"error": "Añade primero al menos un .mkv a algún panel."}
-        subs, err = list_sub_tracks(mkv)
-        if err:
-            return {"error": err}
-        if not subs:
-            return {"error": "Ese mkv no tiene pistas de subtítulos."}
-        self.last_tracks = subs
-        self.last_mkv = mkv
-        cur = self.chosen_track.get("id") if self.chosen_track else None
-        return {
-            "mkv": os.path.basename(mkv),
-            "tracks": [{**t, "label": track_label(t)} for t in subs],
-            "current": cur,
-        }
-
-    def ui_set_track(self, tid):
-        for t in self.last_tracks:
-            if t["id"] == int(tid):
-                self.chosen_track = t
-                break
-        return self.ui_state()
-
-    # -- sesion de comparacion -------------------------------------------
-    def _validate(self):
-        a, b = self.paths_a, self.paths_b
-        if not a or not b:
-            return {"error": "Necesitas archivos en ambos paneles."}
-        n = min(len(a), len(b))
-        confirm = None
-        if len(a) != len(b):
-            confirm = (
-                f"Panel A tiene {len(a)} filas y B tiene {len(b)}. "
-                f"Se compararán las {n} primeras parejas por orden. ¿Continuar?"
-            )
-        if any(is_mkv(p) for p in a[:n] + b[:n]) and not self.chosen_track:
-            return {"error": "Hay .mkv pero no elegiste pista.", "needTrack": True}
-        return {"ok": True, "confirm": confirm, "n": n}
-
-    def ui_validate(self, opts):
-        return self._validate()
-
-    def ui_begin(self, opts):
-        v = self._validate()
-        if v.get("error"):
-            return v
-        n = v["n"]
-        pairs = list(zip(self.paths_a[:n], self.paths_b[:n]))
+    def _make_opt(self, opts):
         try:
             tol = max(0, int(opts.get("tol", 500) or 0))
         except (TypeError, ValueError):
-            return {"error": "Tolerancia no válida (tiene que ser un número)"}
+            return None, {"error": "Tolerancia no válida (tiene que ser un número)"}
         opt = Options(
             bool(opts.get("fmt", True)),
             bool(opts.get("ws", False)),
@@ -577,7 +384,10 @@ class Api:
             tol,
             show_codes=bool(opts.get("showCodes", False)),
         )
-        self._session = {
+        return opt, None
+
+    def _new_session(self, pairs, opt, opts):
+        return {
             "pairs": pairs,
             "opt": opt,
             "cache": {},
@@ -588,21 +398,90 @@ class Api:
             "gen": {},
             "replace": {},
             "fast": bool(opts.get("fast", True)),
+            "owner": self._active_key,
+            "track": (self._active_batch() or {}).get("chosen_track"),
         }
-        if self._active_key and self._active_key in self._batches:
-            self._batches[self._active_key]["session"] = self._session
-        shorts = [
+
+    def _shorts(self, pairs):
+        return [
             f"{i + 1:02d} · {os.path.basename(pa)}  ↔  {os.path.basename(pb)}"
             for i, (pa, pb) in enumerate(pairs)
         ]
-        return {"pairs": shorts}
 
-    # -- carga bajo demanda (hilo secundario + polling desde JS) ---------
+    def ui_begin(self, opts):
+        with self._lock:
+            b = self._active_batch()
+            if b is None:
+                return {"error": "Sin batch activo"}
+            if not b.get("paths_a") or not b.get("paths_b"):
+                return {"error": "Este batch no tiene vídeos y externos."}
+            pairs = self._batch_pairs(b)
+            if not pairs:
+                return {"error": "Sin parejas en este batch."}
+            if any(is_mkv(pa) or is_mkv(pb) for pa, pb in pairs):
+                if b.get("chosen_track") is None:
+                    return {"error": "Este batch no tiene pista interna elegida."}
+            opt, err = self._make_opt(opts or {})
+            if err:
+                return err
+            s = self._new_session(pairs, opt, opts or {})
+            s["owner"] = self._active_key
+            s["track"] = b.get("chosen_track")
+            self._session = s
+            b["session"] = s
+            return {"pairs": self._shorts(pairs)}
+
+    def ui_begin_all(self, opts):
+        out = {}
+        with self._lock:
+            self._stash_active()
+            for key in self._batch_order:
+                b = self._batches[key]
+                if not b.get("paths_a") or not b.get("paths_b"):
+                    continue
+                pairs = self._batch_pairs(b)
+                if not pairs:
+                    continue
+                if any(is_mkv(pa) or is_mkv(pb) for pa, pb in pairs):
+                    if b.get("chosen_track") is None:
+                        continue
+                opt, err = self._make_opt(opts or {})
+                if err:
+                    return err
+                s = {
+                    "pairs": pairs,
+                    "opt": opt,
+                    "cache": {},
+                    "loading": set(),
+                    "bulk_running": False,
+                    "bulk_ready": [],
+                    "progress": {},
+                    "gen": {},
+                    "replace": {},
+                    "fast": bool((opts or {}).get("fast", True)),
+                    "owner": key,
+                    "track": b.get("chosen_track"),
+                }
+                b["session"] = s
+                if key == self._active_key:
+                    self._session = s
+                out[key] = self._shorts(pairs)
+        if not out:
+            return {"error": "Ningún batch tiene pista + archivos."}
+        return {"batches": out}
+
+    # -- on-demand loading (worker thread + polling from JS) ---------
     def _cache_dest(self, mkv_path, tid, track):
         st = os.stat(mkv_path)
         codec = (track.get("codec_id") or "") if track else ""
         key = "|".join(
-            [os.path.abspath(mkv_path), str(st.st_size), str(st.st_mtime_ns), str(tid), codec]
+            [
+                os.path.abspath(mkv_path),
+                str(st.st_size),
+                str(st.st_mtime_ns),
+                str(tid),
+                codec,
+            ]
         )
         name = hashlib.sha1(key.encode("utf-8")).hexdigest()
         return os.path.join(CACHE_DIR, name + ext_for_codec(codec))
@@ -615,10 +494,12 @@ class Api:
         except OSError:
             return False
 
-    def _load_cues(self, path, on_stage=None, use_fast=True):
-        """Devuelve (cues|None, error|None, aviso|None, track|None)."""
+    def _load_cues(self, path, chosen=None, on_stage=None, use_fast=True):
+        """Return (cues|None, error|None, warn|None, track|None)."""
         if is_mkv(path):
-            tid, warn0, err, track = resolve_tid(path, self.chosen_track)
+            if chosen is None:
+                return None, "Sin pista interna elegida para este batch.", None, None
+            tid, warn0, err, track = resolve_tid(path, chosen)
             if err:
                 return None, err, None, None
             fb_warn = None
@@ -718,27 +599,37 @@ class Api:
             return None, "Sin diálogos", None, None
         return cues, None, None, None
 
+    def _owns(self, s):
+        owner = (s or {}).get("owner")
+        if owner is None:
+            return s is self._session
+        b = self._batches.get(owner)
+        return b is not None and b.get("session") is s
+
     def _compute(self, s, idx):
         pa, pb = s["pairs"][idx]
         short = f"{idx + 1:02d} · {os.path.basename(pa)}  ↔  {os.path.basename(pb)}"
 
         def stage_a(stage, pct):
             with self._lock:
-                if self._session is s:
-                    s["progress"][idx] = {"stage": stage, "pct": pct}
+                s["progress"][idx] = {"stage": stage, "pct": pct}
 
         def stage_b(stage, pct):
             if stage == "extract" and pct is not None and pct >= 0:
                 pct = 50 + pct // 2
             with self._lock:
-                if self._session is s:
-                    s["progress"][idx] = {"stage": stage, "pct": pct}
+                s["progress"][idx] = {"stage": stage, "pct": pct}
 
         try:
             use_fast = s.get("fast", True)
-            ca, ea, wa, ta = self._load_cues(pa, on_stage=stage_a, use_fast=use_fast)
+            chosen = s.get("track")
+            ca, ea, wa, ta = self._load_cues(
+                pa, chosen=chosen, on_stage=stage_a, use_fast=use_fast
+            )
             if ea is None:
-                cb, eb, wb, _tb = self._load_cues(pb, on_stage=stage_b, use_fast=use_fast)
+                cb, eb, wb, _tb = self._load_cues(
+                    pb, chosen=chosen, on_stage=stage_b, use_fast=use_fast
+                )
             else:
                 cb, eb, wb, _tb = None, None, None, None
             if ea:
@@ -747,12 +638,11 @@ class Api:
                 return EpisodeResult(short, error=f"B: {eb}")
             warn = "; ".join(w for w in (wa, wb) if w) or None
             with self._lock:
-                if self._session is s:
-                    s["progress"][idx] = {"stage": "align", "pct": -1}
+                s["progress"][idx] = {"stage": "align", "pct": -1}
             aligned = compar.align(ca, cb, s["opt"])
             res = EpisodeResult(short, aligned, compar.stats(aligned), warn=warn)
             res.show_codes = bool(s["opt"].show_codes)
-            # TID interna resuelta (solo lado .mkv): para heredar props al sustituir.
+            # Resolved internal TID (.mkv side only): inherit props on replace.
             if is_mkv(pa) and ta:
                 res.tid = ta.get("id")
                 res.track = ta
@@ -774,12 +664,13 @@ class Api:
             except Exception as e:
                 try:
                     pa, pb = s["pairs"][idx]
-                    short = f"{idx + 1:02d} · {os.path.basename(pa)}  ↔  {os.path.basename(pb)}"
+                    base_a, base_b = os.path.basename(pa), os.path.basename(pb)
+                    short = f"{idx + 1:02d} · {base_a}  ↔  {base_b}"
                 except Exception:
                     short = f"{idx + 1:02d} · …"
                 res = EpisodeResult(short, error=f"Fallo interno: {e}")
         with self._lock:
-            if self._session is not s:
+            if not self._owns(s):
                 return
             if s["gen"].get(idx, 0) != gen:
                 return
@@ -832,31 +723,10 @@ class Api:
         with self._lock:
             return dict(s["progress"].get(idx, {"stage": None, "pct": -1}))
 
-    def ui_cache_info(self):
-        return cache_info()
-
-    def ui_cache_clear(self):
-        n, size = 0, 0
-        if os.path.isdir(CACHE_DIR):
-            for f in os.listdir(CACHE_DIR):
-                fp = os.path.join(CACHE_DIR, f)
-                try:
-                    if os.path.isfile(fp):
-                        sz = os.path.getsize(fp)
-                        os.remove(fp)
-                        size += sz
-                        n += 1
-                except OSError:
-                    pass
-        with self._lock:
-            if self._session:
-                self._session["cache"].clear()
-        return {"cleared": n, "mb": round(size / 1048576, 1)}
-
     def ui_all(self):
         s = self._session
         if not s:
-            return {"error": "Sin sesión"}
+            return {"error": "Sin sesión: pulsa Comparar pestaña primero"}
         with self._lock:
             if s["bulk_running"]:
                 return {"started": False}
@@ -865,17 +735,37 @@ class Api:
                 return {"started": False}
             s["bulk_running"] = True
             s["bulk_ready"] = []
-        threading.Thread(target=self._bg_all, args=(missing,), daemon=True).start()
+        threading.Thread(target=self._bg_all, args=(s, missing), daemon=True).start()
         return {"started": True}
 
-    def _bg_all(self, missing):
-        s = self._session
-        if not s:
-            return
+    def ui_all_batches(self):
+        started = []
+        with self._lock:
+            targets = [
+                (key, b.get("session"))
+                for key, b in ((k, self._batches[k]) for k in self._batch_order)
+                if b.get("session") is not None
+            ]
+            if not targets:
+                return {"error": "Sin sesión: pulsa Comparar todo primero"}
+            for key, s in targets:
+                if s["bulk_running"]:
+                    continue
+                missing = [i for i in range(len(s["pairs"])) if i not in s["cache"]]
+                if not missing:
+                    continue
+                s["bulk_running"] = True
+                s["bulk_ready"] = []
+                started.append((s, missing))
+        for s, missing in started:
+            threading.Thread(target=self._bg_all, args=(s, missing), daemon=True).start()
+        return {"started": bool(started)}
+
+    def _bg_all(self, s, missing):
         try:
             for idx in missing:
                 with self._lock:
-                    if self._session is not s:
+                    if not self._owns(s):
                         return
                     if idx in s["cache"] or idx in s["loading"]:
                         continue
@@ -884,7 +774,7 @@ class Api:
                 self._bg_load(s, idx, gen)
         finally:
             with self._lock:
-                if self._session is s:
+                if self._owns(s):
                     s["bulk_running"] = False
 
     def ui_bulk(self):
@@ -899,7 +789,29 @@ class Api:
             total = len(s["pairs"])
         return {"running": running, "done": done, "total": total, "ready": ready}
 
-    # -- sustitucion ------------------------------------------------------
+    def ui_bulk_all(self):
+        with self._lock:
+            total_done, total_n, running, ready = 0, 0, False, []
+            for key in self._batch_order:
+                s = self._batches[key].get("session")
+                if s is None:
+                    continue
+                total_done += len(s["cache"])
+                total_n += len(s["pairs"])
+                running = running or s["bulk_running"]
+            active = self._batches.get(self._active_key or "", {})
+            s = (active or {}).get("session")
+            if s is not None:
+                ready = list(s["bulk_ready"])
+                s["bulk_ready"] = []
+        return {
+            "running": running,
+            "done": total_done,
+            "total": total_n,
+            "ready": ready,
+        }
+
+    # -- replacement ------------------------------------------------------
     def ui_set_replace(self, idx, replace):
         s = self._session
         if not s:
@@ -931,7 +843,7 @@ class Api:
             pending = len(s.get("pairs", [])) - len(s.get("cache", {}))
         out = {"ok": True, "marked": count if replace else 0, "pending": max(pending, 0)}
         if replace and pending > 0:
-            out["warn"] = f"{pending} episodes not compared yet (press Comparar todo)."
+            out["warn"] = f"{pending} sin comparar (pulsa Comparar)."
         return out
 
     def ui_get_replace(self):
@@ -947,36 +859,40 @@ class Api:
             return {"error": "Missing result path (--result absent)."}
         if not _valid_result_path(self._result_path):
             return {"error": "Refusing to write outside CompareSessions dir."}
-        decisions = []
-        batches = self._batch_order or [None]
-        seen = []
-        self._stash_active()
-        for key in batches:
-            if key is None:
-                s = self._session
-                b = None
-            else:
-                b = self._batches.get(key)
-                if not b:
+        with self._lock:
+            self._stash_active()
+            # Snapshot under lock; workers only append new cache entries.
+            snap = []
+            for key in self._batch_order or [None]:
+                if key is None:
+                    s, b = self._session, None
+                else:
+                    b = self._batches.get(key)
+                    s = b.get("session") if b else None
+                if not s:
                     continue
-                s = b.get("session")
-            if not s:
-                continue
-            seen.append((key, b, s))
-        for key, b, s in seen:
-            pairs = s.get("pairs", [])
-            rep = s.get("replace", {})
+                snap.append(
+                    (
+                        key,
+                        (b or {}).get("label", ""),
+                        list(s.get("pairs", [])),
+                        dict(s.get("replace", {})),
+                        dict(s.get("cache", {})),
+                    )
+                )
+        decisions = []
+        for key, label, pairs, rep, cache in snap:
             for idx, (pa, pb) in enumerate(pairs):
                 if not rep.get(idx):
                     continue
-                res = s.get("cache", {}).get(idx)
+                res = cache.get(idx)
                 if res is None or res.error:
                     continue
                 track = res.track or {}
                 decisions.append(
                     {
                         "batch_key": key,
-                        "batch_label": (b or {}).get("label", ""),
+                        "batch_label": label,
                         "video": pa if is_mkv(pa) else (pb if is_mkv(pb) else pa),
                         "external": pb if is_sub(pb) else (pa if is_sub(pa) else pb),
                         "internal_tid": res.tid,
@@ -1013,7 +929,9 @@ def _valid_result_path(path) -> bool:
         p = os.path.abspath(path)
         if os.name == "nt":
             appdata = os.environ.get("APPDATA", "")
-            base = os.path.abspath(os.path.join(appdata, "MKV Muxing Batch GUI", "CompareSessions"))
+            base = os.path.abspath(
+                os.path.join(appdata, "MKV Muxing Batch GUI", "CompareSessions")
+            )
         else:
             base = os.path.abspath(
                 os.path.expanduser("~/.local/share/MKV Muxing Batch GUI/CompareSessions")
@@ -1021,95 +939,6 @@ def _valid_result_path(path) -> bool:
         return p.startswith(base + os.sep)
     except Exception:
         return False
-
-
-def bind_drops(window, api, force_fallback=False):
-    """Arrastre desde el explorador con rutas completas (lado Python)."""
-    try:
-        from webview.dom import DOMEventHandler
-    except ImportError:
-        return "error: sin-dom"
-    if not hasattr(bind_drops, "_bound"):
-        bind_drops._bound = set()
-    bound = bind_drops._bound
-
-    def make_handler(side):
-        def _refresh_ui():
-            for attempt in range(3):
-                try:
-                    window.evaluate_js("refresh()")
-                    return
-                except Exception as e:
-                    if attempt == 2:
-                        print(f"[dnd] no se pudo refrescar: {e}", flush=True)
-                    else:
-                        time.sleep(1.0)
-
-        def _on_drop(e):
-            try:
-                files = (e.get("dataTransfer") or {}).get("files") or []
-                paths = [
-                    f.get("pywebviewFullPath")
-                    for f in files
-                    if isinstance(f, dict) and f.get("pywebviewFullPath")
-                ]
-                if paths:
-                    api.ingest(side, paths)
-                    threading.Thread(target=_refresh_ui, daemon=True).start()
-            except Exception:
-                pass
-
-        return _on_drop
-
-    for sel, side in (("#lista-a", "a"), ("#lista-b", "b")):
-        if side in bound or force_fallback:
-            continue
-        try:
-            el = window.dom.get_element(sel)
-            if el is None:
-                continue
-            el.events.drop += DOMEventHandler(make_handler(side), True, True)
-            el.events.dragover += DOMEventHandler(lambda e: None, True, True, debounce=200)
-            bound.add(side)
-        except Exception:
-            pass
-    if bound == {"a", "b"}:
-        return "ok:a,b"
-    if bound and not force_fallback:
-        return "retry"
-
-    def _on_drop_doc(e):
-        try:
-            files = (e.get("dataTransfer") or {}).get("files") or []
-            paths = [
-                f.get("pywebviewFullPath")
-                for f in files
-                if isinstance(f, dict) and f.get("pywebviewFullPath")
-            ]
-            if not paths:
-                return
-            try:
-                side = window.evaluate_js("window.__dropSide") or "a"
-            except Exception:
-                side = "a"
-            if side not in ("a", "b"):
-                side = "a"
-            api.ingest(side, paths)
-            try:
-                window.evaluate_js("refresh()")
-            except Exception:
-                pass
-        except Exception:
-            pass
-
-    try:
-        window.dom.document.events.drop += DOMEventHandler(_on_drop_doc, True, True)
-        window.dom.document.events.dragover += DOMEventHandler(
-            lambda e: None, True, True, debounce=200
-        )
-        return "fallback-doc"
-    except Exception as ex:
-        return f"error: {ex}"
 
 
 def main():
@@ -1121,27 +950,34 @@ def main():
     if webview is None:
         print("Falta pywebview: pip install pywebview", file=sys.stderr)
         raise SystemExit(2)
+    if not args.session:
+        print("Falta --session (este visor solo abre precargado).", file=sys.stderr)
+        raise SystemExit(2)
 
     api = Api()
-    if args.session:
-        try:
-            data = load_session_file(args.session)
-        except (OSError, ValueError, TypeError) as e:
-            print(f"No se pudo leer la sesión: {e}", file=sys.stderr)
-            raise SystemExit(2)
-        tool_dir = None
-        for b in data.get("batches", []):
-            td = (b.get("internal_ref") or {}).get("tool_dir")
-            if td and os.path.isdir(td):
-                tool_dir = td
-                break
-        if tool_dir and not os.environ.get("MKVTOOLNIX_PATH"):
-            os.environ["MKVTOOLNIX_PATH"] = tool_dir
-        api.load_batches(data.get("batches", []), result_path=args.result)
-    else:
-        api._result_path = args.result
     try:
-        n, mb = cleanup_cache()
+        data = load_session_file(args.session)
+    except (OSError, ValueError, TypeError) as e:
+        print(f"No se pudo leer la sesión: {e}", file=sys.stderr)
+        raise SystemExit(2)
+    tool_dir = None
+    for b in data.get("batches", []):
+        td = (b.get("internal_ref") or {}).get("tool_dir")
+        if td and os.path.isdir(td):
+            tool_dir = td
+            break
+    if tool_dir and not os.environ.get("MKVTOOLNIX_PATH"):
+        os.environ["MKVTOOLNIX_PATH"] = tool_dir
+    api.load_batches(
+        data.get("batches", []),
+        result_path=args.result,
+        options=data.get("options", {}),
+    )
+    try:
+        n, mb = cleanup_cache(
+            (data.get("options", {}) or {}).get("cacheTtl"),
+            (data.get("options", {}) or {}).get("cacheMax"),
+        )
         if n:
             print(f"[cache] {n} extracciones caducadas borradas ({mb:.1f} MB)")
     except Exception as e:

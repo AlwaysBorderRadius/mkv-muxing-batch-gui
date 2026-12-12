@@ -2,6 +2,7 @@
 
 import json
 import logging
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -12,6 +13,65 @@ from packages.Tabs.GlobalSetting import GlobalSetting
 SESSIONS_DIRNAME = "CompareSessions"
 SESSION_MAX_AGE_DAYS = 7
 SESSION_KEEP_NEWEST = 20
+
+COMPARE_CACHE_DIRNAME = "comparador_subs_cache"
+COMPARE_CACHE_DEFAULT_TTL_DAYS = 7
+COMPARE_CACHE_DEFAULT_MAX_FILES = 1000
+
+
+def compare_cache_dir() -> Path:
+    """Extractor cache dir (same tempfile location the comparator uses)."""
+    return Path(tempfile.gettempdir()) / COMPARE_CACHE_DIRNAME
+
+
+def cleanup_compare_cache(
+    max_age_days: int | None = None, max_files: int | None = None
+) -> tuple[int, float]:
+    """Delete stale comparator extractions. Called at app startup."""
+    if max_age_days is None:
+        max_age_days = COMPARE_CACHE_DEFAULT_TTL_DAYS
+    if max_files is None:
+        max_files = COMPARE_CACHE_DEFAULT_MAX_FILES
+    cache = compare_cache_dir()
+    if not cache.is_dir():
+        return 0, 0.0
+    n, freed = 0, 0
+    entries: list[tuple[float, Path]] = []
+    try:
+        for f in cache.iterdir():
+            try:
+                if f.is_file():
+                    entries.append((f.stat().st_mtime, f))
+            except OSError:
+                pass
+    except OSError as e:
+        logging.warning("Could not list compare cache: %s", e)
+        return 0, 0.0
+    now = time.time()
+    for mtime, fp in entries:
+        try:
+            stale_days = 1 if fp.suffix == ".part" else max_age_days
+            if now - mtime < stale_days * 86400:
+                continue
+            freed += fp.stat().st_size
+            fp.unlink(missing_ok=True)
+            n += 1
+        except OSError:
+            pass
+    try:
+        remaining = sorted(
+            (m, p) for m, p in entries if p.is_file() and not p.name.endswith(".part")
+        )
+        for _, fp in remaining[:-max_files]:
+            try:
+                freed += fp.stat().st_size
+                fp.unlink(missing_ok=True)
+                n += 1
+            except OSError:
+                pass
+    except OSError as e:
+        logging.warning("Could not cap compare cache: %s", e)
+    return n, freed / 1048576
 
 
 def _str_list(values) -> list[str]:
@@ -67,6 +127,34 @@ def collect_compare_batches(
     return batches, warnings
 
 
+def _compare_options_from_settings() -> dict:
+    """Seed session.json options from persisted defaults (Options.py)."""
+    try:
+        from packages.Startup.Options import Options
+
+        return {
+            "fmt": bool(Options.Compare_Ignore_Format),
+            "ws": bool(Options.Compare_Ignore_Whitespace),
+            "num": bool(Options.Compare_Ignore_Numbering),
+            "tol": int(Options.Compare_Tolerance_Ms),
+            "fast": bool(Options.Compare_Fast_Extract),
+            "showCodes": bool(Options.Compare_Show_Codes),
+            "cacheTtl": int(Options.Compare_Cache_Max_Age_Days),
+            "cacheMax": int(Options.Compare_Cache_Max_Files),
+        }
+    except Exception:
+        return {
+            "fmt": True,
+            "ws": False,
+            "num": True,
+            "tol": 500,
+            "fast": True,
+            "showCodes": False,
+            "cacheTtl": 7,
+            "cacheMax": 1000,
+        }
+
+
 def _sessions_root() -> Path:
     return GlobalFiles.AppDataFolderPath.resolve() / SESSIONS_DIRNAME
 
@@ -113,7 +201,7 @@ def write_compare_session(
     result_path = base / "result.json"
     payload = {
         "batches": batches,
-        "options": {"fmt": True, "ws": False, "num": True, "tol": 500, "fast": True},
+        "options": _compare_options_from_settings(),
     }
     with open(session_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)

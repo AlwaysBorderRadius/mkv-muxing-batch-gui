@@ -87,6 +87,15 @@ class Options(QWidget):
     Update_Check_Tools_Enabled = True
     Update_Tools_Skipped_Version = ""
     Update_Tools_Last_Check = ""
+    Compare_Ignore_Format = True
+    Compare_Ignore_Whitespace = False
+    Compare_Ignore_Numbering = True
+    Compare_Tolerance_Ms = 500
+    Compare_Show_Codes = False
+    Compare_Fast_Extract = True
+    Compare_Cache_Max_Age_Days = 7
+    Compare_Cache_Max_Files = 1000
+    Font_Cache_Max_Age_Days = 2
     Subtitle_Karaoke_Tag_Filter = True
     Subtitle_Karaoke_Style_Keywords = DEFAULT_SUBTITLE_KARAOKE_STYLE_KEYWORDS.copy()
     Subtitle_Karaoke_Effect_Keywords = DEFAULT_SUBTITLE_KARAOKE_EFFECT_KEYWORDS.copy()
@@ -162,6 +171,15 @@ def save_options():
         "Update_Check_Tools_Enabled": Options.Update_Check_Tools_Enabled,
         "Update_Tools_Skipped_Version": Options.Update_Tools_Skipped_Version,
         "Update_Tools_Last_Check": Options.Update_Tools_Last_Check,
+        "Compare_Ignore_Format": Options.Compare_Ignore_Format,
+        "Compare_Ignore_Whitespace": Options.Compare_Ignore_Whitespace,
+        "Compare_Ignore_Numbering": Options.Compare_Ignore_Numbering,
+        "Compare_Tolerance_Ms": Options.Compare_Tolerance_Ms,
+        "Compare_Show_Codes": Options.Compare_Show_Codes,
+        "Compare_Fast_Extract": Options.Compare_Fast_Extract,
+        "Compare_Cache_Max_Age_Days": Options.Compare_Cache_Max_Age_Days,
+        "Compare_Cache_Max_Files": Options.Compare_Cache_Max_Files,
+        "Font_Cache_Max_Age_Days": Options.Font_Cache_Max_Age_Days,
         "Subtitle_Karaoke_Tag_Filter": Options.Subtitle_Karaoke_Tag_Filter,
         "Subtitle_Karaoke_Style_Keywords": Options.Subtitle_Karaoke_Style_Keywords,
         "Subtitle_Karaoke_Effect_Keywords": Options.Subtitle_Karaoke_Effect_Keywords,
@@ -346,6 +364,93 @@ def read_option_file(option_file):
                 )
                 or ""
             )
+            Options.Compare_Ignore_Format = bool(
+                get_data_from_json(
+                    json_data=data,
+                    attribute="Compare_Ignore_Format",
+                    default_value=True,
+                )
+            )
+            Options.Compare_Ignore_Whitespace = bool(
+                get_data_from_json(
+                    json_data=data,
+                    attribute="Compare_Ignore_Whitespace",
+                    default_value=False,
+                )
+            )
+            Options.Compare_Ignore_Numbering = bool(
+                get_data_from_json(
+                    json_data=data,
+                    attribute="Compare_Ignore_Numbering",
+                    default_value=True,
+                )
+            )
+            try:
+                Options.Compare_Tolerance_Ms = max(
+                    0,
+                    int(
+                        get_data_from_json(
+                            json_data=data,
+                            attribute="Compare_Tolerance_Ms",
+                            default_value=500,
+                        )
+                    ),
+                )
+            except (TypeError, ValueError):
+                Options.Compare_Tolerance_Ms = 500
+            Options.Compare_Show_Codes = bool(
+                get_data_from_json(
+                    json_data=data,
+                    attribute="Compare_Show_Codes",
+                    default_value=False,
+                )
+            )
+            Options.Compare_Fast_Extract = bool(
+                get_data_from_json(
+                    json_data=data,
+                    attribute="Compare_Fast_Extract",
+                    default_value=True,
+                )
+            )
+            try:
+                Options.Compare_Cache_Max_Age_Days = max(
+                    1,
+                    int(
+                        get_data_from_json(
+                            json_data=data,
+                            attribute="Compare_Cache_Max_Age_Days",
+                            default_value=7,
+                        )
+                    ),
+                )
+            except (TypeError, ValueError):
+                Options.Compare_Cache_Max_Age_Days = 7
+            try:
+                Options.Compare_Cache_Max_Files = max(
+                    100,
+                    int(
+                        get_data_from_json(
+                            json_data=data,
+                            attribute="Compare_Cache_Max_Files",
+                            default_value=1000,
+                        )
+                    ),
+                )
+            except (TypeError, ValueError):
+                Options.Compare_Cache_Max_Files = 1000
+            try:
+                Options.Font_Cache_Max_Age_Days = max(
+                    1,
+                    int(
+                        get_data_from_json(
+                            json_data=data,
+                            attribute="Font_Cache_Max_Age_Days",
+                            default_value=2,
+                        )
+                    ),
+                )
+            except (TypeError, ValueError):
+                Options.Font_Cache_Max_Age_Days = 2
             Options.Subtitle_Karaoke_Tag_Filter = get_data_from_json(
                 json_data=data,
                 attribute="Subtitle_Karaoke_Tag_Filter",

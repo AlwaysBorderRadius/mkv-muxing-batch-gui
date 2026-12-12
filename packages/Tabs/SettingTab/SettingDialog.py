@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QSpinBox,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -287,6 +288,45 @@ class SettingDialog(MyDialog):
         self.refresh_update_skipped_label()
         self.refresh_tools_skipped_label()
 
+        self.caches_groupBox = QGroupBox("Caches (cleaned on startup)")
+        self.compare_fast_check_box = QCheckBox("Fast subtitle extraction (comparator)")
+        self.compare_fast_check_box.setToolTip(
+            "Read only subtitle blocks instead of the whole file. "
+            "Falls back to mkvextract when it fails."
+        )
+        self.compare_fast_check_box.setChecked(Options.Compare_Fast_Extract)
+        self.compare_cache_age_spin = QSpinBox()
+        self.compare_cache_age_spin.setRange(1, 365)
+        self.compare_cache_age_spin.setValue(Options.Compare_Cache_Max_Age_Days)
+        self.compare_cache_age_spin.setToolTip("Delete comparator extractions older than this (days)")
+        self.compare_cache_max_spin = QSpinBox()
+        self.compare_cache_max_spin.setRange(100, 100000)
+        self.compare_cache_max_spin.setValue(Options.Compare_Cache_Max_Files)
+        self.compare_cache_max_spin.setToolTip("Keep at most this many comparator extractions")
+        self.compare_cache_clear_button = QPushButton("Clear now")
+        self.compare_cache_info_label = QLabel("")
+        self.font_cache_age_spin = QSpinBox()
+        self.font_cache_age_spin.setRange(1, 90)
+        self.font_cache_age_spin.setValue(Options.Font_Cache_Max_Age_Days)
+        self.font_cache_age_spin.setToolTip("Delete font-analysis caches older than this (days)")
+        self.font_cache_clear_button = QPushButton("Clear now")
+        self.font_cache_info_label = QLabel("")
+        self.caches_layout = QGridLayout()
+        self.caches_layout.addWidget(self.compare_fast_check_box, 0, 0, 1, 3)
+        self.caches_layout.addWidget(QLabel("Comparator cache: older than (days)"), 1, 0)
+        self.caches_layout.addWidget(self.compare_cache_age_spin, 1, 1)
+        self.caches_layout.addWidget(self.compare_cache_info_label, 1, 2)
+        self.caches_layout.addWidget(QLabel("Comparator cache: keep at most (files)"), 2, 0)
+        self.caches_layout.addWidget(self.compare_cache_max_spin, 2, 1)
+        self.caches_layout.addWidget(self.compare_cache_clear_button, 2, 2)
+        self.caches_layout.addWidget(QLabel("Font cache: older than (days)"), 3, 0)
+        self.caches_layout.addWidget(self.font_cache_age_spin, 3, 1)
+        self.caches_layout.addWidget(self.font_cache_clear_button, 3, 2)
+        self.caches_layout.addWidget(self.font_cache_info_label, 4, 0, 1, 3)
+        self.caches_layout.setContentsMargins(5, 5, 5, 5)
+        self.caches_groupBox.setLayout(self.caches_layout)
+        self.refresh_cache_labels()
+
         self.main_layout = QGridLayout()
         self.options_tabs = QTabWidget()
         self.presets_page = QWidget()
@@ -303,6 +343,7 @@ class SettingDialog(MyDialog):
         self.general_page_layout.addWidget(self.karaoke_settings_groupBox)
         self.general_page_layout.addWidget(self.window_groupBox)
         self.general_page_layout.addWidget(self.update_groupBox)
+        self.general_page_layout.addWidget(self.caches_groupBox)
         self.general_page_layout.addStretch(stretch=1)
         self.general_page.setLayout(self.general_page_layout)
         self.track_names_page_layout = QVBoxLayout()
@@ -380,6 +421,10 @@ class SettingDialog(MyDialog):
         self.update_clear_tools_skipped_button.clicked.connect(
             self.clear_tools_skipped_version
         )
+        self.compare_cache_clear_button.clicked.connect(
+            self.clear_compare_cache_now
+        )
+        self.font_cache_clear_button.clicked.connect(self.clear_font_cache_now)
 
     def update_track_names_preview(self):
         self.track_names_preview_lineEdit.setText(
@@ -451,6 +496,67 @@ class SettingDialog(MyDialog):
         Options.Update_Tools_Skipped_Version = ""
         self.refresh_tools_skipped_label()
 
+    def refresh_cache_labels(self) -> None:
+        try:
+            from packages.Tabs.SubtitleTab.Widgets.Compare.session_builder import (
+                compare_cache_dir,
+            )
+
+            cache = compare_cache_dir()
+            n = sum(1 for f in cache.iterdir() if f.is_file()) if cache.is_dir() else 0
+            self.compare_cache_info_label.setText(f"Comparator cache: {n} files")
+        except Exception:
+            self.compare_cache_info_label.setText("Comparator cache: unknown")
+        try:
+            from packages.Startup.GlobalFiles import (
+                EmbeddedExtractedFolderPath,
+                TrimmedFontsFolderPath,
+            )
+
+            n = 0
+            for folder in (TrimmedFontsFolderPath, EmbeddedExtractedFolderPath):
+                try:
+                    if not folder.is_dir():
+                        continue
+                    for entry in folder.iterdir():
+                        if entry.is_file():
+                            n += 1
+                        elif entry.is_dir():
+                            n += sum(1 for _ in entry.iterdir())
+                except OSError:
+                    pass
+            self.font_cache_info_label.setText(f"Font cache: {n} files")
+        except Exception:
+            self.font_cache_info_label.setText("Font cache: unknown")
+
+    def clear_compare_cache_now(self) -> None:
+        try:
+            from packages.Tabs.SubtitleTab.Widgets.Compare.session_builder import (
+                cleanup_compare_cache,
+            )
+
+            n, mb = cleanup_compare_cache(
+                int(self.compare_cache_age_spin.value()),
+                int(self.compare_cache_max_spin.value()),
+            )
+            self.compare_cache_info_label.setText(
+                f"Comparator cache: cleared {n} files ({mb:.1f} MB)"
+            )
+        except Exception as e:
+            self.compare_cache_info_label.setText(f"Clear failed: {e}")
+
+    def clear_font_cache_now(self) -> None:
+        try:
+            from packages.Tabs.AttachmentTab.FontAnalysis import (
+                cleanup_old_font_caches,
+            )
+
+            cleanup_old_font_caches(int(self.font_cache_age_spin.value()))
+            self.refresh_cache_labels()
+            self.font_cache_info_label.setText("Font cache: cleared")
+        except Exception as e:
+            self.font_cache_info_label.setText(f"Clear failed: {e}")
+
     def reset_karaoke_style_keywords(self):
         self.karaoke_style_keywords_lineEdit.setText(
             ", ".join(DEFAULT_SUBTITLE_KARAOKE_STYLE_KEYWORDS)
@@ -499,6 +605,10 @@ class SettingDialog(MyDialog):
         Options.Update_Check_Enabled = self.update_notify_check_box.isChecked()
         Options.Update_Check_Auto = self.update_auto_check_box.isChecked()
         Options.Update_Check_Tools_Enabled = self.update_tools_check_box.isChecked()
+        Options.Compare_Fast_Extract = self.compare_fast_check_box.isChecked()
+        Options.Compare_Cache_Max_Age_Days = int(self.compare_cache_age_spin.value())
+        Options.Compare_Cache_Max_Files = int(self.compare_cache_max_spin.value())
+        Options.Font_Cache_Max_Age_Days = int(self.font_cache_age_spin.value())
         Options.FavoritePresetId = self.preset_tab_comboBox.activated_preset_id
         save_options()
         invalidate_subtitle_cue_cache()
