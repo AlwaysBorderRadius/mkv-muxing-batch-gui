@@ -36,9 +36,13 @@ class TrackNamePreferenceDialog(MyDialog):
         self.new_track_name_lineEdit.setClearButtonEnabled(True)
         self.add_name_button = QPushButton("Add")
         self.remove_names_button = QPushButton("Remove Selected")
+        self.move_up_button = QPushButton("Move Up")
+        self.move_down_button = QPushButton("Move Down")
+        self.edit_name_button = QPushButton("Edit Selected")
         self.ok_button = QPushButton("OK")
         self.cancel_button = QPushButton("Cancel")
         self.selected_items_from_track_names = []
+        self.editing_row: int | None = None
         self.add_name_layout = QHBoxLayout()
         self.list_buttons_layout = QHBoxLayout()
         self.dialog_buttons_layout = QHBoxLayout()
@@ -58,8 +62,14 @@ class TrackNamePreferenceDialog(MyDialog):
 
     def setup_list_buttons_layout(self):
         self.list_buttons_layout.addStretch()
+        self.list_buttons_layout.addWidget(self.move_up_button)
+        self.list_buttons_layout.addWidget(self.move_down_button)
+        self.list_buttons_layout.addWidget(self.edit_name_button)
         self.list_buttons_layout.addWidget(self.remove_names_button)
         self.remove_names_button.setEnabled(False)
+        self.move_up_button.setEnabled(False)
+        self.move_down_button.setEnabled(False)
+        self.edit_name_button.setEnabled(False)
 
     def setup_dialog_buttons_layout(self):
         self.dialog_buttons_layout.addStretch()
@@ -82,17 +92,43 @@ class TrackNamePreferenceDialog(MyDialog):
         self.add_name_button.clicked.connect(self.add_name_button_clicked)
         self.new_track_name_lineEdit.returnPressed.connect(self.add_name_button_clicked)
         self.remove_names_button.clicked.connect(self.remove_names_button_clicked)
+        self.move_up_button.clicked.connect(self.move_up_button_clicked)
+        self.move_down_button.clicked.connect(self.move_down_button_clicked)
+        self.edit_name_button.clicked.connect(self.edit_name_button_clicked)
+        self.track_names_list.itemDoubleClicked.connect(
+            self.track_name_item_double_clicked
+        )
         self.track_names_list.itemSelectionChanged.connect(
             self.update_selected_track_names_selected
         )
 
     def update_selected_track_names_selected(self):
-        self.selected_items_from_track_names = [
-            item.text() for item in self.track_names_list.selectedItems()
-        ]
-        self.remove_names_button.setEnabled(len(self.selected_items_from_track_names) > 0)
+        selected_items = self.track_names_list.selectedItems()
+        self.selected_items_from_track_names = [item.text() for item in selected_items]
+        if self.editing_row is not None:
+            selected_rows = [self.track_names_list.row(item) for item in selected_items]
+            if selected_rows != [self.editing_row]:
+                self.cancel_edit_mode()
+        self.refresh_list_buttons_state()
+
+    def refresh_list_buttons_state(self):
+        selected_items = self.track_names_list.selectedItems()
+        count = self.track_names_list.count()
+        self.remove_names_button.setEnabled(len(selected_items) > 0)
+        single_selection = len(selected_items) == 1
+        self.edit_name_button.setEnabled(single_selection)
+        if not single_selection:
+            self.move_up_button.setEnabled(False)
+            self.move_down_button.setEnabled(False)
+            return
+        row = self.track_names_list.row(selected_items[0])
+        self.move_up_button.setEnabled(row > 0)
+        self.move_down_button.setEnabled(row < count - 1)
 
     def add_name_button_clicked(self):
+        if self.editing_row is not None:
+            self.save_edited_name()
+            return
         new_name = self.new_track_name_lineEdit.text().strip()
         if new_name == "":
             return
@@ -103,17 +139,103 @@ class TrackNamePreferenceDialog(MyDialog):
         self.new_track_name_lineEdit.clear()
         self.new_track_name_lineEdit.setFocus()
 
+    def track_name_item_double_clicked(self, item):
+        row = self.track_names_list.row(item)
+        if row == self.editing_row:
+            return
+        self.start_edit_mode(row)
+
+    def edit_name_button_clicked(self):
+        selected_items = self.track_names_list.selectedItems()
+        if len(selected_items) != 1:
+            return
+        row = self.track_names_list.row(selected_items[0])
+        if row == self.editing_row:
+            self.cancel_edit_mode()
+            self.track_names_list.clearSelection()
+            return
+        self.start_edit_mode(row)
+
+    def start_edit_mode(self, row: int):
+        item = self.track_names_list.item(row)
+        if item is None:
+            return
+        self.editing_row = row
+        self.new_track_name_lineEdit.setText(item.text())
+        self.new_track_name_lineEdit.setFocus()
+        self.new_track_name_lineEdit.selectAll()
+        self.add_name_button.setText("Save")
+        self.new_track_name_label.setText("Edit name:")
+
+    def save_edited_name(self):
+        if self.editing_row is None:
+            return
+        item = self.track_names_list.item(self.editing_row)
+        if item is None:
+            self.cancel_edit_mode()
+            return
+        new_name = self.new_track_name_lineEdit.text().strip()
+        if new_name == "":
+            return
+        for i in range(self.track_names_list.count()):
+            if i != self.editing_row and self.track_names_list.item(i).text() == new_name:
+                return
+        item.setText(new_name)
+        row = self.editing_row
+        self.cancel_edit_mode()
+        self.track_names_list.setCurrentRow(row)
+
+    def cancel_edit_mode(self):
+        self.editing_row = None
+        self.new_track_name_lineEdit.clear()
+        self.add_name_button.setText("Add")
+        self.new_track_name_label.setText("New name:")
+
+    def keyPressEvent(self, a0: QtGui.QKeyEvent) -> None:
+        if self.editing_row is not None and a0.key() == Qt.Key.Key_Escape:
+            self.cancel_edit_mode()
+            self.track_names_list.clearSelection()
+            return
+        super().keyPressEvent(a0)
+
+    def move_up_button_clicked(self):
+        self.move_selected_row(-1)
+
+    def move_down_button_clicked(self):
+        self.move_selected_row(1)
+
+    def move_selected_row(self, direction: int):
+        selected_items = self.track_names_list.selectedItems()
+        if len(selected_items) != 1:
+            return
+        if self.editing_row is not None:
+            self.cancel_edit_mode()
+        row = self.track_names_list.row(selected_items[0])
+        new_row = row + direction
+        if new_row < 0 or new_row >= self.track_names_list.count():
+            return
+        item = self.track_names_list.takeItem(row)
+        self.track_names_list.insertItem(new_row, item)
+        self.track_names_list.setCurrentRow(new_row)
+        self.refresh_list_buttons_state()
+
     def remove_names_button_clicked(self):
+        if self.editing_row is not None:
+            self.cancel_edit_mode()
         for item in list(self.track_names_list.selectedItems()):
             self.track_names_list.takeItem(self.track_names_list.row(item))
         self.setup_new_items_after_removal()
 
     def setup_new_items_after_removal(self):
         self.selected_items_from_track_names = []
-        self.remove_names_button.setEnabled(False)
         self.track_names_list.clearSelection()
+        self.refresh_list_buttons_state()
 
     def click_yes(self):
+        if self.editing_row is not None:
+            self.save_edited_name()
+            if self.editing_row is not None:
+                self.cancel_edit_mode()
         self.current_favorite = []
         for i in range(self.track_names_list.count()):
             self.current_favorite.append(self.track_names_list.item(i).text())
