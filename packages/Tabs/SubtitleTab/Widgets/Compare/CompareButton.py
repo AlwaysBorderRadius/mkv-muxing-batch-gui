@@ -63,12 +63,8 @@ class CompareButton(QPushButton):
         dialog.execute_wth_no_block()
 
     def _on_empty(self, message: str) -> None:
-        dialog = WarningDialog(
-            window_title="Compare",
-            info_message=message,
-            parent=self.window(),
-        )
-        dialog.execute_wth_no_block()
+        # Review-only closes (no decisions) stay silent on purpose.
+        return
 
     def _on_failed(self, message: str) -> None:
         dialog = WarningDialog(

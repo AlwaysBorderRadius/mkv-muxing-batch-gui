@@ -10,6 +10,7 @@
 
 <!-- ============ VISOR (única pantalla; precargado desde el muxer) ============ -->
 <section id="screen-viewer" class="screen">
+  <div id="batch-bar" class="batchbar"></div>
   <div class="vbar">
     <button id="v-prev-ep" title="Capítulo anterior">◀</button>
     <select id="v-ep"></select>
@@ -23,9 +24,8 @@
     <label><input type="radio" name="vf" value="diff" checked> Diferencias</label>
     <label><input type="radio" name="vf" value="text"> Solo texto</label>
   </div>
-  <div id="batch-bar" class="batchbar"></div>
   <div id="tools-warn" class="warn" hidden></div>
-  <div id="v-info" class="vinfo"></div>
+  <div id="v-status" class="vinfo"></div>
   <fieldset class="opts">
     <legend>Opciones de comparación (como SubtitleEdit)</legend>
     <label><input type="checkbox" id="opt-fmt" checked> Ignorar formato</label>
@@ -44,6 +44,8 @@
   </div>
   <div class="vtable" id="v-table">
     <div class="vhead vhead-sticky">
+      <div class="vsrc" id="v-src-a"></div>
+      <div class="vsrc" id="v-src-b"></div>
       <div>IZQUIERDA (interna MKV)</div>
       <div>DERECHA (externa)</div>
     </div>
@@ -55,6 +57,7 @@
     <span id="v-pos"></span>
     <span class="legend">Verde=texto modificado · Naranja=desplazado en tiempo · Rojo=solo en un lado · Fondo naranja=solo nº</span>
   </div>
+  <div id="v-info" class="vinfo vinfo-bottom"></div>
 </section>
 
 <script src="app.js"></script>

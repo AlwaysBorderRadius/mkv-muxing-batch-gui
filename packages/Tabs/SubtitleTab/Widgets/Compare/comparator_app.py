@@ -176,6 +176,8 @@ class EpisodeResult:
         self.tid = None
         self.track = None
         self.show_codes = False
+        self.src_a = None
+        self.src_b = None
 
 
 def pair_to_dict(p, show_codes=False):
@@ -210,6 +212,10 @@ def pair_to_dict(p, show_codes=False):
 
 def ep_to_dict(r):
     d = {"short": r.short, "error": r.error, "warn": r.warn}
+    if getattr(r, "src_a", None):
+        d["srcA"] = r.src_a
+    if getattr(r, "src_b", None):
+        d["srcB"] = r.src_b
     if r.tid is not None:
         d["tid"] = r.tid
     if r.track:
@@ -347,6 +353,7 @@ class Api:
     def ui_state(self):
         b = self._active_batch()
         track = (b or {}).get("chosen_track")
+        pairs = self._shorts(self._batch_pairs(b)) if b else []
         return {
             "toolsWarn": self._tools_warn(),
             "batches": self.ui_batches(),
@@ -354,6 +361,7 @@ class Api:
             "trackLabel": track_label(track) if track else "",
             "hasTrack": track is not None,
             "begun": (b or {}).get("session") is not None,
+            "pairs": pairs,
         }
 
     def ui_get_options(self):
@@ -427,6 +435,8 @@ class Api:
             s = self._new_session(pairs, opt, opts or {})
             s["owner"] = self._active_key
             s["track"] = b.get("chosen_track")
+            # Keep user marks across re-compare (same file pairs).
+            s["replace"] = dict((b.get("session") or {}).get("replace", {}))
             self._session = s
             b["session"] = s
             return {"pairs": self._shorts(pairs)}
@@ -462,6 +472,8 @@ class Api:
                     "owner": key,
                     "track": b.get("chosen_track"),
                 }
+                # Keep user marks across re-compare (same file pairs).
+                s["replace"] = dict((b.get("session") or {}).get("replace", {}))
                 b["session"] = s
                 if key == self._active_key:
                     self._session = s
@@ -606,6 +618,16 @@ class Api:
         b = self._batches.get(owner)
         return b is not None and b.get("session") is s
 
+    @staticmethod
+    def _src_label(path, track):
+        """Source caption: internal TID label for MKV, basename otherwise."""
+        if is_mkv(path) and track is not None:
+            try:
+                return track_label(track)
+            except Exception:
+                pass
+        return os.path.basename(path)
+
     def _compute(self, s, idx):
         pa, pb = s["pairs"][idx]
         short = f"{idx + 1:02d} · {os.path.basename(pa)}  ↔  {os.path.basename(pb)}"
@@ -633,9 +655,15 @@ class Api:
             else:
                 cb, eb, wb, _tb = None, None, None, None
             if ea:
-                return EpisodeResult(short, error=f"A: {ea}")
+                res = EpisodeResult(short, error=f"A: {ea}")
+                res.src_a = self._src_label(pa, chosen)
+                res.src_b = self._src_label(pb, chosen)
+                return res
             if eb:
-                return EpisodeResult(short, error=f"B: {eb}")
+                res = EpisodeResult(short, error=f"B: {eb}")
+                res.src_a = self._src_label(pa, ta)
+                res.src_b = self._src_label(pb, chosen)
+                return res
             warn = "; ".join(w for w in (wa, wb) if w) or None
             with self._lock:
                 s["progress"][idx] = {"stage": "align", "pct": -1}
@@ -649,9 +677,19 @@ class Api:
             elif is_mkv(pb) and _tb:
                 res.tid = _tb.get("id")
                 res.track = _tb
+            res.src_a = self._src_label(pa, ta)
+            res.src_b = self._src_label(pb, _tb)
             return res
         except Exception as e:
-            return EpisodeResult(short, error=f"Fallo interno: {e}")
+            res = EpisodeResult(short, error=f"Fallo interno: {e}")
+            try:
+                _pa, _pb = s["pairs"][idx]
+                chosen = (s or {}).get("track")
+                res.src_a = self._src_label(_pa, chosen)
+                res.src_b = self._src_label(_pb, chosen)
+            except Exception:
+                pass
+            return res
         finally:
             with self._lock:
                 s["loading"].discard(idx)

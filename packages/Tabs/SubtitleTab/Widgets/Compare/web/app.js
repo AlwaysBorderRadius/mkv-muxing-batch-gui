@@ -5,8 +5,16 @@ const api = (...a) => window.pywebview.api;
 const state = {
   pairs: [], ep: -1, vseq: 0, cache: {}, diffEls: [], diffPos: -1,
   pollTimer: null, bulkTimer: null, renderedEp: null,
-  batches: [], activeBatch: null, allPairs: {},
+  batches: [], activeBatch: null, allPairs: {}, begun: {}, selKey: null,
+  optKey: {},
 };
+function optsKey(o) {
+  return JSON.stringify([!!o.fmt, !!o.ws, !!o.num, o.tol | 0, !!o.fast, !!o.showCodes]);
+}
+function titleFor(ep) {
+  const base = ep.error ? ep.short + " — ERROR" : `${ep.short} — ${ep.summary}`;
+  return base + (ep.replace ? " [SUSTITUIR]" : "");
+}
 
 function readOpts() {
   return {
@@ -33,18 +41,20 @@ async function boot() {
     const s = await api().ui_state();
     state.batches = s.batches || [];
     state.activeBatch = s.activeBatch || null;
+    state.pairs = s.pairs || [];
+    if (state.activeBatch) state.begun[state.activeBatch] = !!s.begun;
     paintBatches();
     const w = document.getElementById("tools-warn");
     if (s.toolsWarn) { w.textContent = "AVISO: " + s.toolsWarn; w.hidden = false; }
     else w.hidden = true;
   } catch (e) {
-    document.getElementById("v-info").textContent =
+    document.getElementById("v-status").textContent =
       "Error contactando con el motor: " + (e && e.message ? e.message : e);
   }
   try {
     applyOpts(await api().ui_get_options());
   } catch (e) {}
-  fillEpSelect([]);
+  fillEpSelect(state.pairs);
   showIdleHint();
 }
 function paintBatches() {
@@ -61,26 +71,30 @@ function paintBatches() {
 async function selectBatch(key) {
   try {
     bump();
+    const vs = state.vseq;
     const s = await api().ui_select_batch(key);
+    if (vs !== state.vseq) return;
     if (s && s.error) { alert(s.error); return; }
     state.activeBatch = key;
     state.batches = s.batches || state.batches;
     paintBatches();
-    state.cache = {}; state.renderedEp = null;
-    state.pairs = state.allPairs[key] || [];
+    state.cache = {}; state.renderedEp = null; state.selKey = null;
+    state.pairs = state.allPairs[key] || s.pairs || [];
+    state.begun[key] = !!s.begun;
     fillEpSelect(state.pairs);
     showIdleHint();
     // Pick up episodes already compared in background (Comparar todo).
     if (state.pairs.length) {
       try {
         const b = await api().ui_bulk();
+        if (vs !== state.vseq) return;
         for (const idx of (b.ready || [])) {
           try {
             const g = await api().ui_get(idx);
+            if (vs !== state.vseq) return;
             if (g.status === "ready") {
               state.cache[idx] = g.ep;
-              setEpTitle(idx, g.ep.error ? g.ep.short + " — ERROR"
-                : `${g.ep.short} — ${g.ep.summary}`);
+              setEpTitle(idx, titleFor(g.ep));
             }
           } catch (e) {}
         }
@@ -97,8 +111,11 @@ function bump() {
   document.getElementById("v-progress").textContent = "";
 }
 function showIdleHint() {
-  document.getElementById("v-info").textContent =
+  document.getElementById("v-status").textContent =
     "Elige un capítulo o pulsa «Comparar pestaña» / «Comparar todo».";
+  document.getElementById("v-info").textContent = "";
+  document.getElementById("v-src-a").textContent = "";
+  document.getElementById("v-src-b").textContent = "";
   document.getElementById("v-rows").innerHTML = "";
   state.diffEls = []; state.diffPos = -1;
   document.getElementById("v-pos").textContent = "";
@@ -106,16 +123,28 @@ function showIdleHint() {
 }
 
 /* ---------- comparar ---------- */
+async function ensureSession() {
+  if (state.begun[state.activeBatch]) return true;
+  state.optKey[state.activeBatch] = optsKey(readOpts());
+  return beginActive(false);
+}
+async function beginActive(resetTitles) {
+  let r;
+  try { r = await api().ui_begin(readOpts()); }
+  catch (e) { alert("Error: " + (e && e.message ? e.message : e)); return false; }
+  if (r.error) { alert(r.error); return false; }
+  state.pairs = r.pairs; state.cache = {}; state.renderedEp = null;
+  if (state.activeBatch) {
+    state.allPairs[state.activeBatch] = r.pairs;
+    state.begun[state.activeBatch] = true;
+    state.optKey[state.activeBatch] = optsKey(readOpts());
+  }
+  if (resetTitles) fillEpSelect(state.pairs);
+  return true;
+}
 async function compareTab() {
   bump();
-  const opts = readOpts();
-  let r;
-  try { r = await api().ui_begin(opts); }
-  catch (e) { alert("Error: " + (e && e.message ? e.message : e)); return; }
-  if (r.error) { alert(r.error); return; }
-  state.pairs = r.pairs; state.cache = {}; state.renderedEp = null;
-  if (state.activeBatch) state.allPairs[state.activeBatch] = r.pairs;
-  fillEpSelect(state.pairs);
+  if (!(await beginActive(true))) return;
   try {
     const b = await api().ui_all();
     if (b && b.error) alert(b.error);
@@ -131,7 +160,11 @@ async function compareAll() {
   if (r.error) { alert(r.error); return; }
   state.allPairs = r.batches || {};
   state.pairs = state.allPairs[state.activeBatch] || [];
-  state.cache = {}; state.renderedEp = null;
+  state.cache = {}; state.renderedEp = null; state.selKey = null;
+  for (const k of Object.keys(state.allPairs)) {
+    state.begun[k] = true;
+    state.optKey[k] = optsKey(readOpts());
+  }
   fillEpSelect(state.pairs);
   showIdleHint();
   try {
@@ -146,7 +179,7 @@ function fillEpSelect(shorts) {
   s.innerHTML = "";
   const ph = document.createElement("option");
   ph.value = "-1";
-  ph.textContent = shorts.length ? "Elegir capítulo…" : "Sin comparar: pulsa un botón";
+  ph.textContent = shorts.length ? "Elegir capítulo…" : "Sin capítulos en este lote";
   s.appendChild(ph);
   shorts.forEach((short, i) => {
     const o = document.createElement("option");
@@ -155,7 +188,7 @@ function fillEpSelect(shorts) {
     s.appendChild(o);
   });
   s.value = "-1";
-  state.ep = -1;
+  state.ep = -1; state.selKey = null;
 }
 function setEpTitle(i, txt) {
   const s = document.getElementById("v-ep");
@@ -163,6 +196,15 @@ function setEpTitle(i, txt) {
 }
 async function ensure(i) {
   if (!state.pairs.length || i < 0 || i >= state.pairs.length) return;
+  if (!(await ensureSession())) return;
+  // Options changed since this batch began: re-begin (marks kept).
+  if (state.optKey[state.activeBatch] !== optsKey(readOpts())) {
+    if (!confirm("Las opciones cambiaron: ¿re-comparar este capítulo? (se conservan las marcas)")) return;
+    state.cache = {}; state.renderedEp = null;
+    if (!(await beginActive(true))) return;
+    setEpTitle(i, state.pairs[i] + " — pendiente");
+  }
+  if (state.ep !== i) state.selKey = null;
   state.ep = i;
   document.getElementById("v-ep").value = String(i);
   if (state.cache[i]) { render(); return; }
@@ -173,8 +215,9 @@ async function ensure(i) {
 }
 function renderIdle() {
   if (state.ep < 0 || !state.pairs.length) { showIdleHint(); return; }
-  document.getElementById("v-info").textContent =
+  document.getElementById("v-status").textContent =
     `${state.pairs[state.ep]} · pulsa ↻ Recargar para intentarlo`;
+  document.getElementById("v-info").textContent = "";
   document.getElementById("v-pos").textContent = "";
 }
 async function pollEp() {
@@ -186,8 +229,7 @@ async function pollEp() {
   if (i !== state.ep || vs !== state.vseq) return; // visor cambiado
   if (r.status === "ready") {
     state.cache[i] = r.ep;
-    setEpTitle(i, r.ep.error ? r.ep.short + " — ERROR"
-      : `${r.ep.short} — ${r.ep.summary}`);
+    setEpTitle(i, titleFor(r.ep));
     render();
   } else {
     try {
@@ -203,10 +245,11 @@ function showProgress(p) {
   if (p.stage === "extract" && p.pct >= 0) txt = base + `extrayendo pista… ${p.pct}%`;
   else if (p.stage === "align") txt = base + "alineando…";
   else if (p.stage === "parse" || p.stage === "cache") txt = base + "leyendo subtítulos…";
-  document.getElementById("v-info").textContent = txt;
+  document.getElementById("v-status").textContent = txt;
 }
 async function reloadEp() {
   if (state.ep < 0 || !state.pairs.length) return;
+  if (!(await ensureSession())) return;
   const i = state.ep;
   delete state.cache[i];
   setEpTitle(i, state.pairs[i] + " — pendiente");
@@ -227,8 +270,7 @@ async function pollBulk() {
         const g = await api().ui_get(idx);
         if (g.status === "ready") {
           state.cache[idx] = g.ep;
-          setEpTitle(idx, g.ep.error ? g.ep.short + " — ERROR"
-            : `${g.ep.short} — ${g.ep.summary}`);
+          setEpTitle(idx, titleFor(g.ep));
         }
       } catch (e) {}
     }
@@ -250,8 +292,7 @@ async function pollBulkAll() {
         const g = await api().ui_get(idx);
         if (g.status === "ready") {
           state.cache[idx] = g.ep;
-          setEpTitle(idx, g.ep.error ? g.ep.short + " — ERROR"
-            : `${g.ep.short} — ${g.ep.summary}`);
+          setEpTitle(idx, titleFor(g.ep));
         }
       } catch (e) {}
     }
@@ -273,7 +314,7 @@ function visibleKind(k) {
   return ["modified", "added", "removed"].includes(k);
 }
 function renderLoading() {
-  const info = document.getElementById("v-info");
+  const info = document.getElementById("v-status");
   info.textContent = `${state.pairs[state.ep]} · extrayendo y comparando…`;
   const t = document.getElementById("v-rows");
   t.innerHTML = "";
@@ -315,9 +356,10 @@ function cueDiv(side, data, kind, tdiff, delta) {
   d.appendChild(t);
   return d;
 }
-function rowDiv(l, r) {
+function rowDiv(l, r, key) {
   const row = document.createElement("div");
   row.className = "vrow";
+  if (key) row.dataset.key = key;
   const cl = document.createElement("div");
   cl.className = "vcell";
   cl.appendChild(l);
@@ -326,6 +368,9 @@ function rowDiv(l, r) {
   cr.appendChild(r);
   row.appendChild(cl); row.appendChild(cr);
   return row;
+}
+function pairKey(p) {
+  return (p.a ? p.a.num : "-") + ":" + (p.b ? p.b.num : "-");
 }
 function render() {
   const ep = state.cache[state.ep];
@@ -338,6 +383,9 @@ function render() {
   state.diffEls = []; state.diffPos = -1;
   if (!ep) { renderLoading(); return; }
   const info = document.getElementById("v-info");
+  document.getElementById("v-status").textContent = "";
+  document.getElementById("v-src-a").textContent = ep.srcA || "";
+  document.getElementById("v-src-b").textContent = ep.srcB || "";
   if (ep.error) {
     info.textContent = `${ep.short}: ERROR — ${ep.error}`;
     const row = document.createElement("div");
@@ -361,7 +409,8 @@ function render() {
     if (!visibleKind(p.kind)) continue;
     const l = cueDiv(0, p.a, p.kind, p.tdiff, p.delta);
     const r = cueDiv(1, p.b, p.kind, p.tdiff, p.delta);
-    const row = rowDiv(l, r);
+    const row = rowDiv(l, r, pairKey(p));
+    if (state.selKey && row.dataset.key === state.selKey) row.classList.add("sel");
     t.appendChild(row);
     if (p.kind !== "equal") state.diffEls.push(row);
   }
@@ -447,6 +496,7 @@ async function applyReplace() {
   try {
     const r = await api().ui_apply_replace();
     if (!r || r.error) { alert((r && r.error) || "No se pudo aplicar"); return; }
+    if (!r.count) { alert("No hay capítulos marcados para sustituir."); return; }
     alert(`Sustitución preparada: ${r.count} capítulos.\nVuelve a la GUI principal.`);
   } catch (e) {
     alert("Error: " + (e && e.message ? e.message : e));
@@ -468,7 +518,22 @@ document.addEventListener("DOMContentLoaded", () => {
   if (vApply) vApply.addEventListener("click", applyReplace);
 
   // visor
-  document.getElementById("v-ep").addEventListener("change", e => ensure(+e.target.value));
+  document.getElementById("v-rows").addEventListener("click", e => {
+    const row = e.target.closest(".vrow");
+    if (!row || !row.dataset.key) return;
+    try {
+      if (window.getSelection && window.getSelection().toString()) return;
+    } catch (err) {}
+    const was = row.classList.contains("sel");
+    document.querySelectorAll("#v-rows .vrow.sel").forEach(x => x.classList.remove("sel"));
+    if (was) state.selKey = null;
+    else { row.classList.add("sel"); state.selKey = row.dataset.key; }
+  });
+  document.getElementById("v-ep").addEventListener("change", e => {
+    const v = +e.target.value;
+    if (v < 0) { state.ep = -1; showIdleHint(); }
+    else ensure(v);
+  });
   document.getElementById("v-prev-ep").addEventListener("click", () =>
     { if (state.ep > 0) ensure(state.ep - 1); });
   document.getElementById("v-next-ep").addEventListener("click", () =>
@@ -481,6 +546,11 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("v-prev-diff").addEventListener("click", () => gotoDiff(state.diffPos - 1));
   document.getElementById("v-next-diff").addEventListener("click", () => gotoDiff(state.diffPos + 1));
   document.addEventListener("keydown", e => {
+    if (e.key === "Escape") {
+      state.selKey = null;
+      document.querySelectorAll("#v-rows .vrow.sel").forEach(x => x.classList.remove("sel"));
+      return;
+    }
     if (e.key === "F8") { e.preventDefault(); e.shiftKey ? gotoDiff(state.diffPos - 1) : gotoDiff(state.diffPos + 1); }
   });
 });

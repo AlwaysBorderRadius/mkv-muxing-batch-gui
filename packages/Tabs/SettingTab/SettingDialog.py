@@ -502,9 +502,10 @@ class SettingDialog(MyDialog):
                 compare_cache_dir,
             )
 
-            cache = compare_cache_dir()
-            n = sum(1 for f in cache.iterdir() if f.is_file()) if cache.is_dir() else 0
-            self.compare_cache_info_label.setText(f"Comparator cache: {n} files")
+            n, size = self._folder_usage(compare_cache_dir())
+            self.compare_cache_info_label.setText(
+                f"Comparator cache: {n} files ({size / 1048576:.1f} MB)"
+            )
         except Exception:
             self.compare_cache_info_label.setText("Comparator cache: unknown")
         try:
@@ -513,21 +514,34 @@ class SettingDialog(MyDialog):
                 TrimmedFontsFolderPath,
             )
 
-            n = 0
+            n, size = (0, 0)
             for folder in (TrimmedFontsFolderPath, EmbeddedExtractedFolderPath):
-                try:
-                    if not folder.is_dir():
-                        continue
-                    for entry in folder.iterdir():
-                        if entry.is_file():
-                            n += 1
-                        elif entry.is_dir():
-                            n += sum(1 for _ in entry.iterdir())
-                except OSError:
-                    pass
-            self.font_cache_info_label.setText(f"Font cache: {n} files")
+                count, total = self._folder_usage(folder)
+                n += count
+                size += total
+            self.font_cache_info_label.setText(
+                f"Font cache: {n} files ({size / 1048576:.1f} MB)"
+            )
         except Exception:
             self.font_cache_info_label.setText("Font cache: unknown")
+
+    @staticmethod
+    def _folder_usage(folder) -> tuple[int, int]:
+        """Count files and bytes under folder (any depth)."""
+        from pathlib import Path
+
+        root = Path(folder)
+        if not root.is_dir():
+            return 0, 0
+        n, size = 0, 0
+        for f in root.rglob("*"):
+            try:
+                if f.is_file():
+                    n += 1
+                    size += f.stat().st_size
+            except OSError:
+                pass
+        return n, size
 
     def clear_compare_cache_now(self) -> None:
         try:
@@ -539,6 +553,7 @@ class SettingDialog(MyDialog):
                 int(self.compare_cache_age_spin.value()),
                 int(self.compare_cache_max_spin.value()),
             )
+            self.refresh_cache_labels()
             self.compare_cache_info_label.setText(
                 f"Comparator cache: cleared {n} files ({mb:.1f} MB)"
             )
@@ -553,7 +568,9 @@ class SettingDialog(MyDialog):
 
             cleanup_old_font_caches(int(self.font_cache_age_spin.value()))
             self.refresh_cache_labels()
-            self.font_cache_info_label.setText("Font cache: cleared")
+            self.font_cache_info_label.setText(
+                self.font_cache_info_label.text() + " — cleared"
+            )
         except Exception as e:
             self.font_cache_info_label.setText(f"Clear failed: {e}")
 
