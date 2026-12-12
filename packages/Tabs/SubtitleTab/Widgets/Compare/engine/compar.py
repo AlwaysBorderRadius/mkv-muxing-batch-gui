@@ -28,16 +28,19 @@ MIN_OFFSET_ANCHORS = 5
 
 class Options:
     def __init__(self, ignore_formatting=True, ignore_whitespace=False,
-                 ignore_numbering=True, tolerance_ms=500):
+                 ignore_numbering=True, tolerance_ms=500, show_codes=False):
         self.ignore_formatting = ignore_formatting
         self.ignore_whitespace = ignore_whitespace
         self.ignore_numbering = ignore_numbering
         self.tolerance_ms = int(tolerance_ms)
+        # Display only: diff/highlight raw ASS codes instead of plain text.
+        # Alignment always uses norm(); classification always uses norm().
+        self.show_codes = bool(show_codes)
 
 
 class Pair:
     __slots__ = ("a_idx", "b_idx", "a", "b", "kind",
-                 "d_start", "d_end", "time_diff", "word_ops")
+                 "d_start", "d_end", "time_diff")
 
     def __init__(self, a_idx, b_idx, a, b, kind="equal"):
         self.a_idx = a_idx
@@ -48,7 +51,6 @@ class Pair:
         self.d_start = 0
         self.d_end = 0
         self.time_diff = False
-        self.word_ops = None  # word opcodes for highlighting
 
 
 def norm(cue, opt):
@@ -70,12 +72,58 @@ def _time_diff(a, b, tol):
     return abs(ds) > tol or abs(de) > tol, ds, de
 
 
-def word_diff_ops(a_text, b_text):
-    """Opcodes at word level (keeping spaces for painting)."""
+def _char_runs(a_chunk, b_chunk):
+    """Char-level diff of two non-blank chunks; returns (a,b) runs."""
+    sm = difflib.SequenceMatcher(None, a_chunk, b_chunk, autojunk=False)
+    a_runs, b_runs = [], []
+    for tag, x1, x2, y1, y2 in sm.get_opcodes():
+        if tag == "equal":
+            a_runs.append([a_chunk[x1:x2], False])
+            b_runs.append([b_chunk[y1:y2], False])
+        elif tag == "delete":
+            a_runs.append([a_chunk[x1:x2], True])
+        elif tag == "insert":
+            b_runs.append([b_chunk[y1:y2], True])
+        else:
+            a_runs.append([a_chunk[x1:x2], True])
+            b_runs.append([b_chunk[y1:y2], True])
+    return a_runs, b_runs
+
+
+def diff_token_sides(a_text, b_text):
+    """Word split with char-level refinement; returns (a,b) token lists."""
     ta = re.split(r"(\s+)", a_text)
     tb = re.split(r"(\s+)", b_text)
     sm = difflib.SequenceMatcher(None, ta, tb, autojunk=False)
-    return sm.get_opcodes()
+    a_out, b_out = [], []
+    for tag, a1, a2, b1, b2 in sm.get_opcodes():
+        ca = "".join(ta[a1:a2])
+        cb = "".join(tb[b1:b2])
+        if tag == "equal":
+            if ca:
+                a_out.append([ca, False])
+            if cb:
+                b_out.append([cb, False])
+        elif tag == "delete":
+            if ca:
+                a_out.append([ca, True])
+        elif tag == "insert":
+            if cb:
+                b_out.append([cb, True])
+        elif ca.strip() and cb.strip():
+            ra, rb = _char_runs(ca, cb)
+            a_out.extend(ra)
+            b_out.extend(rb)
+        else:
+            if ca:
+                a_out.append([ca, True])
+            if cb:
+                b_out.append([cb, True])
+    if not a_out:
+        a_out.append(["", True])
+    if not b_out:
+        b_out.append(["", True])
+    return a_out, b_out
 
 
 def _overlaps(a0, a1, b0, b1):
@@ -95,8 +143,6 @@ def _classify_pair(a_idx, b_idx, a, b, ta, tb, opt):
     # carries no signal. Both numbers are still shown in the header.
     p = Pair(a_idx, b_idx, a, b, kind)
     p.d_start, p.d_end, p.time_diff = ds, de, td
-    if kind == "modified":
-        p.word_ops = word_diff_ops(a.plain, b.plain)
     return p
 
 
@@ -315,7 +361,6 @@ def _align_content(a_cues, b_cues, opt):
                 td, ds, de = _time_diff(a, b, opt.tolerance_ms)
                 if ao[i1 + k] != bo[j1 + k]:
                     p = Pair(i1 + k, j1 + k, a, b, "modified")
-                    p.word_ops = word_diff_ops(a.plain, b.plain)
                 else:
                     p = Pair(i1 + k, j1 + k, a, b, "equal")
                 p.d_start, p.d_end, p.time_diff = ds, de, td
@@ -342,7 +387,6 @@ def _align_content(a_cues, b_cues, opt):
                     td, ds, de = _time_diff(a, b, opt.tolerance_ms)
                     p = Pair(ai, bj, a, b, "modified")
                     p.d_start, p.d_end, p.time_diff = ds, de, td
-                    p.word_ops = word_diff_ops(a.plain, b.plain)
                     pairs.append(p)
                 elif ai is not None:
                     pairs.append(Pair(ai, None, a_cues[ai], None, "removed"))

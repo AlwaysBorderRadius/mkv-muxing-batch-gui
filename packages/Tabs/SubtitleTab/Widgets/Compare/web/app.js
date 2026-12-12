@@ -274,6 +274,7 @@ function readOpts() {
     num: document.getElementById("opt-num").checked,
     tol: Math.max(0, parseInt(document.getElementById("opt-tol").value || "500", 10)),
     fast: document.getElementById("opt-fast").checked,
+    showCodes: document.getElementById("opt-codes").checked,
   };
 }
 async function doCompare() {

@@ -156,23 +156,23 @@ def _drop_cache_file(dest):
 
 
 def load_session_file(path):
-    """Read GUI session.json with schema checks (raise ValueError)."""
+    """Read GUI session.json with schema checks (raise TypeError)."""
     with open(path, "r", encoding="utf-8") as f:
         data = json.load(f)
     raw_batches = data.get("batches", [])
     if not isinstance(raw_batches, list):
-        raise ValueError("session.json: 'batches' must be a list.")
+        raise TypeError("session.json: 'batches' must be a list.")
     out = []
     for b in raw_batches:
         if not isinstance(b, dict):
-            raise ValueError("session.json: each batch must be an object.")
+            raise TypeError("session.json: each batch must be an object.")
         videos = b.get("videos", [])
         externals = b.get("externals", [])
-        if isinstance(videos, (str, bytes)) or isinstance(externals, (str, bytes)):
-            raise ValueError("session.json: 'videos'/'externals' must be lists.")
+        if not isinstance(videos, list) or not isinstance(externals, list):
+            raise TypeError("session.json: 'videos'/'externals' must be lists.")
         ref = b.get("internal_ref") or {}
         if not isinstance(ref, dict):
-            raise ValueError("session.json: 'internal_ref' must be an object.")
+            raise TypeError("session.json: 'internal_ref' must be an object.")
         out.append(
             {
                 "key": str(b.get("key", b.get("label", "?"))),
@@ -195,35 +195,24 @@ class EpisodeResult:
         self.warn = warn
         self.tid = None
         self.track = None
+        self.show_codes = False
 
 
-def tokens_from_ops(plain, ops, side):
-    """Convierte opcodes a [[texto, cambiado]]."""
-    toks = re.split(r"(\s+)", plain)
-    out = []
-    for tag, a1, a2, b1, b2 in ops:
-        if side == 0:
-            chunk = "".join(toks[a1:a2])
-        else:
-            chunk = "".join(toks[b1:b2])
-        if chunk:
-            out.append([chunk, tag != "equal"])
-    return out
-
-
-def pair_to_dict(p):
+def pair_to_dict(p, show_codes=False):
     def side(cue, num, tokens):
         if cue is None:
             return None
         hdr = f"#{num}  {format_ms(cue.start)} --> {format_ms(cue.end)}"
         return {"num": num, "hdr": hdr, "tokens": tokens}
 
-    if p.kind == "modified" and p.word_ops is not None:
-        ta = tokens_from_ops(p.a.plain, p.word_ops, 0)
-        tb = tokens_from_ops(p.b.plain, p.word_ops, 1)
+    def text(cue):
+        return cue.raw if show_codes else cue.plain
+
+    if p.kind == "modified" and p.a is not None and p.b is not None:
+        ta, tb = compar.diff_token_sides(text(p.a), text(p.b))
     else:
-        ta = [[p.a.plain, False]] if p.a else None
-        tb = [[p.b.plain, False]] if p.b else None
+        ta = [[text(p.a), False]] if p.a else None
+        tb = [[text(p.b), False]] if p.b else None
     delta = None
     if p.time_diff:
         delta = f"[\u0394 {compar.delta_str(p.d_start)} / " f"{compar.delta_str(p.d_end)}]"
@@ -255,7 +244,8 @@ def ep_to_dict(r):
         d["equalCount"] = r.stats.get("equal", 0)
         d["total"] = r.stats.get("total", 0)
         d["diffCount"] = r.stats.get("diff", 0)
-        d["pairs"] = [pair_to_dict(p) for p in r.pairs]
+        show = bool(getattr(r, "show_codes", False))
+        d["pairs"] = [pair_to_dict(p, show) for p in r.pairs]
     return d
 
 
@@ -585,6 +575,7 @@ class Api:
             bool(opts.get("ws", False)),
             bool(opts.get("num", True)),
             tol,
+            show_codes=bool(opts.get("showCodes", False)),
         )
         self._session = {
             "pairs": pairs,
@@ -760,6 +751,7 @@ class Api:
                     s["progress"][idx] = {"stage": "align", "pct": -1}
             aligned = compar.align(ca, cb, s["opt"])
             res = EpisodeResult(short, aligned, compar.stats(aligned), warn=warn)
+            res.show_codes = bool(s["opt"].show_codes)
             # TID interna resuelta (solo lado .mkv): para heredar props al sustituir.
             if is_mkv(pa) and ta:
                 res.tid = ta.get("id")
@@ -785,7 +777,7 @@ class Api:
                     short = f"{idx + 1:02d} · {os.path.basename(pa)}  ↔  {os.path.basename(pb)}"
                 except Exception:
                     short = f"{idx + 1:02d} · …"
-                res = EpisodeResult(short, error=f"Internal failure: {e}")
+                res = EpisodeResult(short, error=f"Fallo interno: {e}")
         with self._lock:
             if self._session is not s:
                 return
@@ -1134,7 +1126,7 @@ def main():
     if args.session:
         try:
             data = load_session_file(args.session)
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, TypeError) as e:
             print(f"No se pudo leer la sesión: {e}", file=sys.stderr)
             raise SystemExit(2)
         tool_dir = None
