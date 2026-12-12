@@ -59,7 +59,6 @@ class ModifyOldTracksTabsManager(QTabWidget):
         page = QWidget()
         layout = QHBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(table, stretch=10)
         buttons_layout = QVBoxLayout()
         buttons_layout.addStretch(stretch=1)
         move_up_button = QToolButton()
@@ -72,6 +71,7 @@ class ModifyOldTracksTabsManager(QTabWidget):
         buttons_layout.addWidget(move_down_button)
         buttons_layout.addStretch(stretch=1)
         layout.addLayout(buttons_layout)
+        layout.addWidget(table, stretch=10)
         table.move_up_button = move_up_button
         table.move_down_button = move_down_button
         move_up_button.clicked.connect(
