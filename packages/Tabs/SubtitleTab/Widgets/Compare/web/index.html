@@ -13,16 +13,16 @@
   <div id="batch-bar" class="batchbar"></div>
   <div class="vbar">
     <button id="v-prev-ep" title="Capítulo anterior">◀</button>
-    <select id="v-ep" title="Elige un capítulo o pulsa Comparar pestaña / Comparar todo"></select>
+    <select id="v-ep" title="Elige un capítulo o pulsa Comparar batch / Comparar todos"></select>
     <button id="v-next-ep" title="Capítulo siguiente">▶</button>
     <button id="v-reload" title="Recargar capítulo actual">↻ Recargar</button>
-    <button id="v-compare-tab" title="Comparar los capítulos de la pestaña activa">Comparar pestaña</button>
-    <button id="v-compare-all" title="Comparar los capítulos de todas las pestañas">Comparar todo</button>
+    <button id="v-compare-tab" title="Comparar los capítulos del batch activo">Comparar batch</button>
+    <button id="v-compare-all" title="Comparar los capítulos de todos los batches">Comparar todos</button>
     <span class="vprogress" id="v-progress"></span>
   </div>
   <div class="replacebar">
     <label><input type="checkbox" id="v-replace"> Sustituir este capítulo</label>
-    <button id="v-replace-all" title="Marca los capítulos con cambios de la pestaña activa">Marcar todos con cambios</button>
+    <button id="v-replace-all" title="Marca los capítulos con cambios del batch activo">Marcar todos con cambios</button>
     <button id="v-replace-clear" title="Desmarca todo">Desmarcar todo</button>
     <button id="v-apply" class="primary" title="Escribe result.json y cierra">Aplicar sustitución</button>
     <span class="vprogress" id="v-replace-count"></span>
@@ -48,10 +48,10 @@
   </div>
   <div class="vtable" id="v-table">
     <div class="vhead vhead-sticky">
-      <div class="vsrc" id="v-src-a"></div>
-      <div class="vsrc" id="v-src-b"></div>
-      <div>IZQUIERDA (interna MKV)</div>
-      <div>DERECHA (externa)</div>
+      <div class="vtitle">Pista interna del MKV</div>
+      <div class="vtitle">Pista externa del MKV</div>
+      <div class="vsrc" id="v-src-a" title="Pista interna del MKV"></div>
+      <div class="vsrc" id="v-src-b" title="Pista externa del MKV"></div>
     </div>
     <div id="v-rows"></div>
   </div>

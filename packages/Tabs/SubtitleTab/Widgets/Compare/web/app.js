@@ -83,7 +83,7 @@ async function selectBatch(key) {
     state.begun[key] = !!s.begun;
     fillEpSelect(state.pairs);
     showIdleHint();
-    // Pick up episodes already compared in background (Comparar todo).
+    // Pick up episodes already compared in background (Comparar todos).
     if (state.pairs.length) {
       try {
         const b = await api().ui_bulk();
@@ -254,6 +254,7 @@ async function pollEp() {
   }
 }
 function showProgress(p) {
+  if (state.ep < 0 || !state.pairs.length) return;
   const base = state.pairs[state.ep];
   if (p.stage === "extract" && p.pct >= 0) showBar(`${base} · extrayendo pista… ${p.pct}%`, p.pct);
   else if (p.stage === "align") showBar(`${base} · alineando…`, null);
@@ -289,7 +290,7 @@ async function pollBulk() {
     }
   }
   document.getElementById("v-progress").textContent =
-    b.running ? `Comparando pestaña… ${b.done}/${b.total}` : "";
+    b.running ? `Comparando batch… ${b.done}/${b.total}` : "";
   if (b.running) { if (vs === state.vseq) state.bulkTimer = setTimeout(pollBulk, 500); }
   else if (state.ep >= 0 && state.cache[state.ep]) render();
 }
@@ -311,7 +312,7 @@ async function pollBulkAll() {
     }
   }
   document.getElementById("v-progress").textContent =
-    b.running ? `Comparando todo… ${b.done}/${b.total}` : "";
+    b.running ? `Comparando todos… ${b.done}/${b.total}` : "";
   if (b.running) { if (vs === state.vseq) state.bulkTimer = setTimeout(pollBulkAll, 500); }
   else if (state.ep >= 0 && state.cache[state.ep]) render();
 }
@@ -472,7 +473,7 @@ function updateReplaceCount() {
   for (const k of Object.keys(state.cache)) {
     if (state.cache[k] && state.cache[k].replace) n++;
   }
-  el.textContent = n ? `${n} marcados en esta pestaña` : "";
+  el.textContent = n ? `${n} marcados en este batch` : "";
 }
 async function toggleReplace(on) {
   try {
@@ -503,7 +504,7 @@ async function replaceAll(on) {
     }
     syncReplaceUI(state.cache[state.ep] || {});
     if (r && on) {
-      const extra = r.pending ? ` (${r.pending} sin comparar: pulsa Comparar pestaña)` : "";
+      const extra = r.pending ? ` (${r.pending} sin comparar: pulsa Comparar batch)` : "";
       alert(`Marcados ${r.marked} capítulos con cambios${extra}.`);
     }
   } catch (e) {
@@ -511,7 +512,7 @@ async function replaceAll(on) {
   }
 }
 async function applyReplace() {
-  if (!confirm("¿Escribir result.json con lo marcado en TODAS las pestañas y cerrar?")) return;
+  if (!confirm("¿Escribir result.json con lo marcado en TODOS los batches y cerrar?")) return;
   try {
     const r = await api().ui_apply_replace();
     if (!r || r.error) { alert((r && r.error) || "No se pudo aplicar"); return; }

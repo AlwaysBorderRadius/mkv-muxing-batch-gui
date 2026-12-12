@@ -298,13 +298,17 @@ class SettingDialog(MyDialog):
         self.compare_cache_age_spin = QSpinBox()
         self.compare_cache_age_spin.setRange(1, 365)
         self.compare_cache_age_spin.setValue(Options.Compare_Cache_Max_Age_Days)
-        self.compare_cache_age_spin.setToolTip("Delete comparator extractions older than this (days)")
+        self.compare_cache_age_spin.setToolTip(
+            "Delete comparator extractions older than this (days)"
+        )
         self.compare_cache_clear_button = QPushButton("Clear now")
         self.compare_cache_info_label = QLabel("")
         self.font_cache_age_spin = QSpinBox()
         self.font_cache_age_spin.setRange(1, 90)
         self.font_cache_age_spin.setValue(Options.Font_Cache_Max_Age_Days)
-        self.font_cache_age_spin.setToolTip("Delete font-analysis caches older than this (days)")
+        self.font_cache_age_spin.setToolTip(
+            "Delete font-analysis caches older than this (days)"
+        )
         self.font_cache_clear_button = QPushButton("Clear now")
         self.font_cache_info_label = QLabel("")
         self.caches_layout = QGridLayout()
@@ -504,13 +508,8 @@ class SettingDialog(MyDialog):
         except Exception:
             self.compare_cache_info_label.setText("Comparator cache: unknown")
         try:
-            from packages.Startup.GlobalFiles import (
-                EmbeddedExtractedFolderPath,
-                TrimmedFontsFolderPath,
-            )
-
             n, size = (0, 0)
-            for folder in (TrimmedFontsFolderPath, EmbeddedExtractedFolderPath):
+            for folder in self._font_cache_folders():
                 count, total = self._folder_usage(folder)
                 n += count
                 size += total
@@ -519,6 +518,15 @@ class SettingDialog(MyDialog):
             )
         except Exception:
             self.font_cache_info_label.setText("Font cache: unknown")
+
+    @staticmethod
+    def _font_cache_folders():
+        from packages.Startup.GlobalFiles import (
+            EmbeddedExtractedFolderPath,
+            TrimmedFontsFolderPath,
+        )
+
+        return (TrimmedFontsFolderPath, EmbeddedExtractedFolderPath)
 
     @staticmethod
     def _folder_usage(folder) -> tuple[int, int]:
@@ -558,10 +566,16 @@ class SettingDialog(MyDialog):
                 cleanup_old_font_caches,
             )
 
+            before_n, before_size = self._folder_usage(
+                self._font_cache_folders()
+            )
             cleanup_old_font_caches(int(self.font_cache_age_spin.value()))
+            after_n, after_size = self._folder_usage(self._font_cache_folders())
             self.refresh_cache_labels()
             self.font_cache_info_label.setText(
-                self.font_cache_info_label.text() + " — cleared"
+                "Font cache: cleared "
+                f"{before_n - after_n} files "
+                f"({(before_size - after_size) / 1048576:.1f} MB)"
             )
         except Exception as e:
             self.font_cache_info_label.setText(f"Clear failed: {e}")

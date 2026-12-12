@@ -212,6 +212,14 @@ def pair_to_dict(p, show_codes=False):
     }
 
 
+def ep_label(idx, video_path, max_len=80):
+    """Chapter label for lists and titles (video side only)."""
+    name = os.path.basename(video_path or "") or "…"
+    if len(name) > max_len:
+        name = name[: max_len - 1] + "…"
+    return f"{idx + 1:02d} · {name}"
+
+
 def ep_to_dict(r):
     d = {"short": r.short, "error": r.error, "warn": r.warn}
     if getattr(r, "src_a", None):
@@ -400,7 +408,7 @@ class Api:
         )
         return opt, None
 
-    def _new_session(self, pairs, opt, opts):
+    def _new_session(self, pairs, opt, opts, owner=None, track=None):
         return {
             "pairs": pairs,
             "opt": opt,
@@ -411,16 +419,16 @@ class Api:
             "progress": {},
             "gen": {},
             "replace": {},
-            "fast": bool(opts.get("fast", True)),
-            "owner": self._active_key,
-            "track": (self._active_batch() or {}).get("chosen_track"),
+            "fast": bool((opts or {}).get("fast", True)),
+            "owner": owner if owner is not None else self._active_key,
+            "track": track
+            if track is not None
+            else (self._active_batch() or {}).get("chosen_track"),
         }
 
     def _shorts(self, pairs):
         # Chapter labels (video side only); no state/summary here.
-        return [
-            f"{i + 1:02d} · {os.path.basename(pa)}" for i, (pa, _pb) in enumerate(pairs)
-        ]
+        return [ep_label(i, pa) for i, (pa, _pb) in enumerate(pairs)]
 
     def ui_begin(self, opts):
         with self._lock:
@@ -438,9 +446,10 @@ class Api:
             opt, err = self._make_opt(opts or {})
             if err:
                 return err
-            s = self._new_session(pairs, opt, opts or {})
-            s["owner"] = self._active_key
-            s["track"] = b.get("chosen_track")
+            s = self._new_session(
+                pairs, opt, opts or {},
+                owner=self._active_key, track=b.get("chosen_track"),
+            )
             # Keep user marks across re-compare (same file pairs).
             s["replace"] = dict((b.get("session") or {}).get("replace", {}))
             self._session = s
@@ -464,20 +473,9 @@ class Api:
                 opt, err = self._make_opt(opts or {})
                 if err:
                     return err
-                s = {
-                    "pairs": pairs,
-                    "opt": opt,
-                    "cache": {},
-                    "loading": set(),
-                    "bulk_running": False,
-                    "bulk_ready": [],
-                    "progress": {},
-                    "gen": {},
-                    "replace": {},
-                    "fast": bool((opts or {}).get("fast", True)),
-                    "owner": key,
-                    "track": b.get("chosen_track"),
-                }
+                s = self._new_session(
+                    pairs, opt, opts or {}, owner=key, track=b.get("chosen_track"),
+                )
                 # Keep user marks across re-compare (same file pairs).
                 s["replace"] = dict((b.get("session") or {}).get("replace", {}))
                 b["session"] = s
@@ -637,7 +635,7 @@ class Api:
 
     def _compute(self, s, idx):
         pa, pb = s["pairs"][idx]
-        short = f"{idx + 1:02d} · {os.path.basename(pa)}  ↔  {os.path.basename(pb)}"
+        short = ep_label(idx, pa)
 
         def stage_a(stage, pct):
             with self._lock:
@@ -709,11 +707,11 @@ class Api:
             except Exception as e:
                 try:
                     pa, pb = s["pairs"][idx]
+                    short = ep_label(idx, pa)
                     base_a, base_b = os.path.basename(pa), os.path.basename(pb)
-                    short = f"{idx + 1:02d} · {base_a}"
                 except Exception:
                     pa, pb, base_a, base_b = None, None, "", ""
-                    short = f"{idx + 1:02d} · …"
+                    short = ep_label(idx, "")
                 res = EpisodeResult(short, error=f"Fallo interno: {e}")
                 res.src_a = self._src_label(pa, (s or {}).get("track")) if pa else base_a
                 res.src_b = self._src_label(pb, (s or {}).get("track")) if pb else base_b
@@ -774,7 +772,7 @@ class Api:
     def ui_all(self):
         s = self._session
         if not s:
-            return {"error": "Sin sesión: pulsa Comparar pestaña primero"}
+            return {"error": "Sin sesión: pulsa Comparar batch primero"}
         with self._lock:
             if s["bulk_running"]:
                 return {"started": False}
@@ -795,7 +793,7 @@ class Api:
                 if b.get("session") is not None
             ]
             if not targets:
-                return {"error": "Sin sesión: pulsa Comparar todo primero"}
+                return {"error": "Sin sesión: pulsa Comparar todos primero"}
             for key, s in targets:
                 if s["bulk_running"]:
                     continue
