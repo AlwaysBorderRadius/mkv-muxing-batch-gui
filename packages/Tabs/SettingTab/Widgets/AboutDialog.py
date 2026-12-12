@@ -73,6 +73,10 @@ class AboutDialog(MyDialog):
         )
         self.update_status_label = QLabel("")
         self.update_tools_status_label = QLabel("")
+        self.update_tools_status_label.setToolTip(
+            "Version from the official latest-release.xml feed, "
+            "which may lag behind the downloads page"
+        )
         self.update_checker = CombinedUpdateCheck(parent=self)
         self.update_checker.done.connect(self.on_updates_done)
         self.buttons_layout = QHBoxLayout()
