@@ -1,6 +1,8 @@
-"""Motor de comparacion estilo SubtitleEdit: alineado por contenido + diff por palabras."""
+"""Comparison engine, SubtitleEdit style: time-anchored align + word diff."""
 import difflib
 import re
+from collections import Counter
+from statistics import median
 
 try:
     from .subs import normalize_text
@@ -15,6 +17,13 @@ KIND_LABEL = {
     "added": "Añadido",
     "removed": "Eliminado",
 }
+
+# Anchor search bounds (mid-file insertions/deletions).
+LOOKAHEAD_LINES = 100
+LOOKAHEAD_MS = 180000
+MIN_ANCHOR_LEN = 10
+MIN_TIME_ANCHORED_RATIO = 0.2
+MIN_OFFSET_ANCHORS = 5
 
 
 class Options:
@@ -39,7 +48,7 @@ class Pair:
         self.d_start = 0
         self.d_end = 0
         self.time_diff = False
-        self.word_ops = None  # opcodes de palabras para resaltar
+        self.word_ops = None  # word opcodes for highlighting
 
 
 def norm(cue, opt):
@@ -53,14 +62,220 @@ def _time_diff(a, b, tol):
 
 
 def word_diff_ops(a_text, b_text):
-    """Opcodes a nivel de palabras (conservando espacios para pintar)."""
+    """Opcodes at word level (keeping spaces for painting)."""
     ta = re.split(r"(\s+)", a_text)
     tb = re.split(r"(\s+)", b_text)
     sm = difflib.SequenceMatcher(None, ta, tb, autojunk=False)
     return sm.get_opcodes()
 
 
-def align(a_cues, b_cues, opt):
+def _overlaps(a0, a1, b0, b1):
+    return a0 < b1 and b0 < a1
+
+
+def _classify_pair(a_idx, b_idx, a, b, ta, tb, opt):
+    """Build an equal/modified pair; time flag from raw cue times."""
+    td, ds, de = _time_diff(a, b, opt.tolerance_ms)
+    kind = "equal"
+    if ta != tb:
+        kind = "modified"
+    elif td:
+        kind = "resync"
+    # NOTE: no "numbering" kind in time-anchored mode. Once a block is
+    # inserted/removed upstream, every later index differs, so the index
+    # carries no signal. Both numbers are still shown in the header.
+    p = Pair(a_idx, b_idx, a, b, kind)
+    p.d_start, p.d_end, p.time_diff = ds, de, td
+    if kind == "modified":
+        p.word_ops = word_diff_ops(a.plain, b.plain)
+    return p
+
+
+def estimate_global_offset(a_cues, b_cues, opt):
+    """Median start delta over texts unique on both sides (ms).
+
+    Returns 0 when there is no consensus (too few anchors or the
+    median fits inside the tolerance already).
+    """
+    an = [norm(c, opt) for c in a_cues]
+    bn = [norm(c, opt) for c in b_cues]
+    ca, cb = Counter(an), Counter(bn)
+    first_a = {}
+    for idx, text in enumerate(an):
+        if text.strip() and len(text.strip()) >= MIN_ANCHOR_LEN:
+            first_a.setdefault(text, idx)
+    first_b = {}
+    for idx, text in enumerate(bn):
+        if text.strip() and len(text.strip()) >= MIN_ANCHOR_LEN:
+            first_b.setdefault(text, idx)
+    deltas = []
+    for text, i in first_a.items():
+        if ca[text] == 1 and cb.get(text, 0) == 1:
+            deltas.append(a_cues[i].start - b_cues[first_b[text]].start)
+    if len(deltas) < MIN_OFFSET_ANCHORS:
+        return 0
+    med = int(median(deltas))
+    if abs(med) <= opt.tolerance_ms:
+        return 0
+    return med
+
+
+def _build_text_index(texts):
+    index = {}
+    for pos, text in enumerate(texts):
+        if text.strip() and len(text.strip()) >= MIN_ANCHOR_LEN:
+            index.setdefault(text, []).append(pos)
+    return index
+
+
+# Pair exact long texts directly even without overlap, but only for
+# modest deltas: whole-episode moves beyond this go through the global
+# offset estimate instead. Confirmation avoids hijacks by repeated lines
+# (e.g. a chorus missing in one file pairing with its later occurrence).
+REBASE_MAX_DELTA_MS = 30000
+
+
+def _anchor_confirmed(an, bn, ai, bj):
+    """Second exact match right after (or file end): not a coincidence.
+
+    The confirming line must also be indexable (>= MIN_ANCHOR_LEN);
+    file tail auto-confirms (nothing left to contradict it).
+    """
+    if ai + 1 >= len(an) or bj + 1 >= len(bn):
+        return True
+    return an[ai + 1] == bn[bj + 1] and len(an[ai + 1].strip()) >= MIN_ANCHOR_LEN
+
+
+def _exact_pair_ok(an, bn, ai, bj):
+    if ai >= len(an) or bj >= len(bn):
+        return False
+    if an[ai] != bn[bj] or len(an[ai].strip()) < MIN_ANCHOR_LEN:
+        return False
+    return _anchor_confirmed(an, bn, ai, bj)
+
+
+def _find_anchor(an, bn, a_cues, b_cues, a_index, b_index, i, j, shift, opt):
+    """Find an exact-text re-anchor point ahead. Return (ai, bj) or None.
+
+    Prefers anchors confirmed by a second consecutive exact match, so a
+    repeated everyday phrase cannot hijack the alignment on its own.
+    """
+    n, m = len(an), len(bn)
+    a0 = a_cues[i].start if i < n else None
+    b0 = (b_cues[j].start + shift) if j < m else None
+    best = None  # (unconfirmed, far, skipped_total, -text_len, ai, bj)
+    for k in range(min(LOOKAHEAD_LINES, n - i)):
+        ai = i + k
+        if a0 is not None and a_cues[ai].start - a0 > LOOKAHEAD_MS:
+            break
+        for bj in b_index.get(an[ai], ())[:12]:
+            if bj < j:
+                continue
+            if b0 is not None and (b_cues[bj].start + shift) - b0 > LOOKAHEAD_MS:
+                continue
+            raw_delta = abs(a_cues[ai].start - (b_cues[bj].start + shift))
+            unconfirmed = 0 if _anchor_confirmed(an, bn, ai, bj) else 1
+            far = 0 if raw_delta <= opt.tolerance_ms else 1
+            cand = (unconfirmed, far, k + (bj - j), -len(an[ai]), ai, bj)
+            if best is None or cand < best:
+                best = cand
+    for k in range(min(LOOKAHEAD_LINES, m - j)):
+        bj = j + k
+        if b0 is not None and (b_cues[bj].start + shift) - b0 > LOOKAHEAD_MS:
+            break
+        for ai in a_index.get(bn[bj], ())[:12]:
+            if ai < i:
+                continue
+            if a0 is not None and a_cues[ai].start - a0 > LOOKAHEAD_MS:
+                continue
+            raw_delta = abs(a_cues[ai].start - (b_cues[bj].start + shift))
+            unconfirmed = 0 if _anchor_confirmed(an, bn, ai, bj) else 1
+            far = 0 if raw_delta <= opt.tolerance_ms else 1
+            cand = (unconfirmed, far, (ai - i) + k, -len(bn[bj]), ai, bj)
+            if best is None or cand < best:
+                best = cand
+    if best is None:
+        return None
+    return best[4], best[5]
+
+
+def _align_anchored(a_cues, b_cues, opt, shift):
+    """Time-anchored walk with text gate and lookahead re-anchor."""
+    an = [norm(c, opt) for c in a_cues]
+    bn = [norm(c, opt) for c in b_cues]
+    a_index = _build_text_index(an)
+    b_index = _build_text_index(bn)
+    return _walk(an, bn, a_cues, b_cues, a_index, b_index, opt, shift)
+
+
+def _walk(an, bn, a_cues, b_cues, a_index, b_index, opt, shift):
+    n, m = len(an), len(bn)
+    pairs = []
+    i = j = 0
+    while i < n and j < m:
+        a, b = a_cues[i], b_cues[j]
+        if _exact_pair_ok(an, bn, i, j) and abs((a.start - b.start) - shift) <= (
+            REBASE_MAX_DELTA_MS
+        ):
+            # Same long line found on both sides even if shifted (moved
+            # episode head): rebase the local shift and pair it. The
+            # shift-aware gate keeps this consistent after a global
+            # offset or a previous re-anchor.
+            shift = a.start - b.start
+            pairs.append(_classify_pair(i, j, a, b, an[i], bn[j], opt))
+            i += 1
+            j += 1
+            continue
+        bs, be = b.start + shift, b.end + shift
+        if not _overlaps(a.start, a.end, bs, be):
+            if a.end <= bs:
+                pairs.append(Pair(i, None, a, None, "removed"))
+                i += 1
+            else:
+                pairs.append(Pair(None, j, None, b, "added"))
+                j += 1
+            continue
+        if an[i] == bn[j]:
+            # Same text overlapping in time: same line (rebase local
+            # shift on real moves so later behind/overlap tests stay
+            # in the right frame; raw times are still reported).
+            shift = a.start - b.start
+            pairs.append(_classify_pair(i, j, a, b, an[i], bn[j], opt))
+            i += 1
+            j += 1
+            continue
+        hit = _find_anchor(an, bn, a_cues, b_cues, a_index, b_index, i, j, shift, opt)
+        if hit is None:
+            # Damage containment: pair current as modified, move on.
+            pairs.append(_classify_pair(i, j, a, b, an[i], bn[j], opt))
+            i += 1
+            j += 1
+        else:
+            ai, bj = hit
+            for x in range(i, ai):
+                pairs.append(Pair(x, None, a_cues[x], None, "removed"))
+            for y in range(j, bj):
+                pairs.append(Pair(None, y, None, b_cues[y], "added"))
+            # Rebase the local shift on the anchor (raw times still
+            # reported, so moved lines keep their real delta).
+            shift = a_cues[ai].start - b_cues[bj].start
+            i, j = ai, bj
+    while i < n:
+        pairs.append(Pair(i, None, a_cues[i], None, "removed"))
+        i += 1
+    while j < m:
+        pairs.append(Pair(None, j, None, b_cues[j], "added"))
+        j += 1
+    return pairs
+
+
+def _anchored_ratio(pairs, a_cues, b_cues):
+    both = sum(1 for p in pairs if p.a is not None and p.b is not None)
+    return both / max(len(a_cues), len(b_cues), 1)
+
+
+def _align_content(a_cues, b_cues, opt):
+    """Legacy content matcher (last resort). Keeps numbering behavior."""
     an = [norm(c, opt) for c in a_cues]
     bn = [norm(c, opt) for c in b_cues]
     sm = difflib.SequenceMatcher(None, an, bn, autojunk=False)
@@ -84,9 +299,9 @@ def align(a_cues, b_cues, opt):
         elif tag == "insert":
             for k in range(j1, j2):
                 pairs.append(Pair(None, k, None, b_cues[k], "added"))
-        else:  # replace: emparejar en orden, como hace SE cuando el contenido cambio
-            n = max(i2 - i1, j2 - j1)
-            for k in range(n):
+        else:  # replace: pair in order
+            total = max(i2 - i1, j2 - j1)
+            for k in range(total):
                 ai = i1 + k if (i1 + k) < i2 else None
                 bj = j1 + k if (j1 + k) < j2 else None
                 if ai is not None and bj is not None:
@@ -95,7 +310,6 @@ def align(a_cues, b_cues, opt):
                     td, ds, de = _time_diff(a, b, opt.tolerance_ms)
                     p = Pair(ai, bj, a, b, "modified")
                     p.d_start, p.d_end, p.time_diff = ds, de, td
-                    # diff de palabras sobre texto plano (sin tags) para resaltar
                     p.word_ops = word_diff_ops(a.plain, b.plain)
                     pairs.append(p)
                 elif ai is not None:
@@ -105,7 +319,29 @@ def align(a_cues, b_cues, opt):
     return pairs
 
 
+def align(a_cues, b_cues, opt):
+    if not a_cues or not b_cues:
+        pairs = []
+        for k, cue in enumerate(a_cues):
+            pairs.append(Pair(k, None, cue, None, "removed"))
+        for k, cue in enumerate(b_cues):
+            pairs.append(Pair(None, k, None, cue, "added"))
+        return pairs
+    pairs = _align_anchored(a_cues, b_cues, opt, shift=0)
+    if _anchored_ratio(pairs, a_cues, b_cues) >= MIN_TIME_ANCHORED_RATIO:
+        return pairs
+    offset = estimate_global_offset(a_cues, b_cues, opt)
+    if offset:
+        shifted = _align_anchored(a_cues, b_cues, opt, shift=offset)
+        if _anchored_ratio(shifted, a_cues, b_cues) >= MIN_TIME_ANCHORED_RATIO:
+            return shifted
+    return _align_content(a_cues, b_cues, opt)
+
+
 def stats(pairs):
+    # NOTE: numbering never triggers replacement (ui_replace_all uses
+    # diff): an index-only difference is not a real change, and in
+    # time-anchored mode numbering is not even emitted (see _classify).
     s = {"equal": 0, "numbering": 0, "resync": 0, "modified": 0, "added": 0, "removed": 0}
     for p in pairs:
         s[p.kind] = s.get(p.kind, 0) + 1
