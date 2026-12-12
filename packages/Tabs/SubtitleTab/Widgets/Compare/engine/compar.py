@@ -55,6 +55,15 @@ def norm(cue, opt):
     return normalize_text(cue.raw, opt.ignore_formatting, opt.ignore_whitespace)
 
 
+def pair_key(cue, opt):
+    """Case-folded pairing key: caps/tag-only variants still match.
+
+    Classification (equal vs modified) keeps the case-sensitive norm,
+    so corrections show up as changes instead of vanishing.
+    """
+    return norm(cue, opt).casefold()
+
+
 def _time_diff(a, b, tol):
     ds = b.start - a.start
     de = b.end - a.end
@@ -99,14 +108,16 @@ def estimate_global_offset(a_cues, b_cues, opt):
     """
     an = [norm(c, opt) for c in a_cues]
     bn = [norm(c, opt) for c in b_cues]
-    ca, cb = Counter(an), Counter(bn)
+    kn = [t.casefold() for t in an]
+    kn_b = [t.casefold() for t in bn]
+    ca, cb = Counter(kn), Counter(kn_b)
     first_a = {}
-    for idx, text in enumerate(an):
-        if text.strip() and len(text.strip()) >= MIN_ANCHOR_LEN:
+    for idx, (text, raw) in enumerate(zip(kn, an)):
+        if raw.strip() and len(raw.strip()) >= MIN_ANCHOR_LEN:
             first_a.setdefault(text, idx)
     first_b = {}
-    for idx, text in enumerate(bn):
-        if text.strip() and len(text.strip()) >= MIN_ANCHOR_LEN:
+    for idx, (text, raw) in enumerate(zip(kn_b, bn)):
+        if raw.strip() and len(raw.strip()) >= MIN_ANCHOR_LEN:
             first_b.setdefault(text, idx)
     deltas = []
     for text, i in first_a.items():
@@ -120,10 +131,11 @@ def estimate_global_offset(a_cues, b_cues, opt):
     return med
 
 
-def _build_text_index(texts):
+def _build_text_index(keys, norms):
+    """Index pairing keys; eligibility measured on the raw norm text."""
     index = {}
-    for pos, text in enumerate(texts):
-        if text.strip() and len(text.strip()) >= MIN_ANCHOR_LEN:
+    for pos, (text, raw) in enumerate(zip(keys, norms)):
+        if raw.strip() and len(raw.strip()) >= MIN_ANCHOR_LEN:
             index.setdefault(text, []).append(pos)
     return index
 
@@ -135,26 +147,31 @@ def _build_text_index(texts):
 REBASE_MAX_DELTA_MS = 30000
 
 
-def _anchor_confirmed(an, bn, ai, bj):
+def _anchor_confirmed(an, bn, ao, bo, ai, bj):
     """Second exact match right after (or file end): not a coincidence.
 
-    The confirming line must also be indexable (>= MIN_ANCHOR_LEN);
-    file tail auto-confirms (nothing left to contradict it).
+    Length eligibility is measured on the case-sensitive norm so
+    casefold expansions cannot shift the threshold; file tail
+    auto-confirms (nothing left to contradict it).
     """
     if ai + 1 >= len(an) or bj + 1 >= len(bn):
         return True
-    return an[ai + 1] == bn[bj + 1] and len(an[ai + 1].strip()) >= MIN_ANCHOR_LEN
+    return (
+        an[ai + 1] == bn[bj + 1]
+        and len(ao[ai + 1].strip()) >= MIN_ANCHOR_LEN
+        and len(bo[bj + 1].strip()) >= MIN_ANCHOR_LEN
+    )
 
 
-def _exact_pair_ok(an, bn, ai, bj):
+def _exact_pair_ok(an, bn, ao, bo, ai, bj):
     if ai >= len(an) or bj >= len(bn):
         return False
-    if an[ai] != bn[bj] or len(an[ai].strip()) < MIN_ANCHOR_LEN:
+    if an[ai] != bn[bj] or len(ao[ai].strip()) < MIN_ANCHOR_LEN:
         return False
-    return _anchor_confirmed(an, bn, ai, bj)
+    return _anchor_confirmed(an, bn, ao, bo, ai, bj)
 
 
-def _find_anchor(an, bn, a_cues, b_cues, a_index, b_index, i, j, shift, opt):
+def _find_anchor(an, bn, a_cues, b_cues, ao, bo, a_index, b_index, i, j, shift, opt):
     """Find an exact-text re-anchor point ahead. Return (ai, bj) or None.
 
     Prefers anchors confirmed by a second consecutive exact match, so a
@@ -174,7 +191,7 @@ def _find_anchor(an, bn, a_cues, b_cues, a_index, b_index, i, j, shift, opt):
             if b0 is not None and (b_cues[bj].start + shift) - b0 > LOOKAHEAD_MS:
                 continue
             raw_delta = abs(a_cues[ai].start - (b_cues[bj].start + shift))
-            unconfirmed = 0 if _anchor_confirmed(an, bn, ai, bj) else 1
+            unconfirmed = 0 if _anchor_confirmed(an, bn, ao, bo, ai, bj) else 1
             far = 0 if raw_delta <= opt.tolerance_ms else 1
             cand = (unconfirmed, far, k + (bj - j), -len(an[ai]), ai, bj)
             if best is None or cand < best:
@@ -189,7 +206,7 @@ def _find_anchor(an, bn, a_cues, b_cues, a_index, b_index, i, j, shift, opt):
             if a0 is not None and a_cues[ai].start - a0 > LOOKAHEAD_MS:
                 continue
             raw_delta = abs(a_cues[ai].start - (b_cues[bj].start + shift))
-            unconfirmed = 0 if _anchor_confirmed(an, bn, ai, bj) else 1
+            unconfirmed = 0 if _anchor_confirmed(an, bn, ao, bo, ai, bj) else 1
             far = 0 if raw_delta <= opt.tolerance_ms else 1
             cand = (unconfirmed, far, (ai - i) + k, -len(bn[bj]), ai, bj)
             if best is None or cand < best:
@@ -201,20 +218,22 @@ def _find_anchor(an, bn, a_cues, b_cues, a_index, b_index, i, j, shift, opt):
 
 def _align_anchored(a_cues, b_cues, opt, shift):
     """Time-anchored walk with text gate and lookahead re-anchor."""
-    an = [norm(c, opt) for c in a_cues]
-    bn = [norm(c, opt) for c in b_cues]
-    a_index = _build_text_index(an)
-    b_index = _build_text_index(bn)
-    return _walk(an, bn, a_cues, b_cues, a_index, b_index, opt, shift)
+    an = [pair_key(c, opt) for c in a_cues]
+    bn = [pair_key(c, opt) for c in b_cues]
+    ao = [norm(c, opt) for c in a_cues]
+    bo = [norm(c, opt) for c in b_cues]
+    a_index = _build_text_index(an, ao)
+    b_index = _build_text_index(bn, bo)
+    return _walk(an, bn, ao, bo, a_cues, b_cues, a_index, b_index, opt, shift)
 
 
-def _walk(an, bn, a_cues, b_cues, a_index, b_index, opt, shift):
+def _walk(an, bn, ao, bo, a_cues, b_cues, a_index, b_index, opt, shift):
     n, m = len(an), len(bn)
     pairs = []
     i = j = 0
     while i < n and j < m:
         a, b = a_cues[i], b_cues[j]
-        if _exact_pair_ok(an, bn, i, j) and abs((a.start - b.start) - shift) <= (
+        if _exact_pair_ok(an, bn, ao, bo, i, j) and abs((a.start - b.start) - shift) <= (
             REBASE_MAX_DELTA_MS
         ):
             # Same long line found on both sides even if shifted (moved
@@ -222,7 +241,7 @@ def _walk(an, bn, a_cues, b_cues, a_index, b_index, opt, shift):
             # shift-aware gate keeps this consistent after a global
             # offset or a previous re-anchor.
             shift = a.start - b.start
-            pairs.append(_classify_pair(i, j, a, b, an[i], bn[j], opt))
+            pairs.append(_classify_pair(i, j, a, b, ao[i], bo[j], opt))
             i += 1
             j += 1
             continue
@@ -240,14 +259,16 @@ def _walk(an, bn, a_cues, b_cues, a_index, b_index, opt, shift):
             # shift on real moves so later behind/overlap tests stay
             # in the right frame; raw times are still reported).
             shift = a.start - b.start
-            pairs.append(_classify_pair(i, j, a, b, an[i], bn[j], opt))
+            pairs.append(_classify_pair(i, j, a, b, ao[i], bo[j], opt))
             i += 1
             j += 1
             continue
-        hit = _find_anchor(an, bn, a_cues, b_cues, a_index, b_index, i, j, shift, opt)
+        hit = _find_anchor(
+            an, bn, a_cues, b_cues, ao, bo, a_index, b_index, i, j, shift, opt
+        )
         if hit is None:
             # Damage containment: pair current as modified, move on.
-            pairs.append(_classify_pair(i, j, a, b, an[i], bn[j], opt))
+            pairs.append(_classify_pair(i, j, a, b, ao[i], bo[j], opt))
             i += 1
             j += 1
         else:
@@ -275,9 +296,15 @@ def _anchored_ratio(pairs, a_cues, b_cues):
 
 
 def _align_content(a_cues, b_cues, opt):
-    """Legacy content matcher (last resort). Keeps numbering behavior."""
-    an = [norm(c, opt) for c in a_cues]
-    bn = [norm(c, opt) for c in b_cues]
+    """Legacy content matcher (last resort). Keeps numbering behavior.
+
+    Matches on case-folded keys like the anchored walk, but classifies
+    with the case-sensitive norm so caps-only changes still show.
+    """
+    an = [pair_key(c, opt) for c in a_cues]
+    bn = [pair_key(c, opt) for c in b_cues]
+    ao = [norm(c, opt) for c in a_cues]
+    bo = [norm(c, opt) for c in b_cues]
     sm = difflib.SequenceMatcher(None, an, bn, autojunk=False)
     pairs = []
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
@@ -286,12 +313,17 @@ def _align_content(a_cues, b_cues, opt):
                 a = a_cues[i1 + k]
                 b = b_cues[j1 + k]
                 td, ds, de = _time_diff(a, b, opt.tolerance_ms)
-                p = Pair(i1 + k, j1 + k, a, b, "equal")
+                if ao[i1 + k] != bo[j1 + k]:
+                    p = Pair(i1 + k, j1 + k, a, b, "modified")
+                    p.word_ops = word_diff_ops(a.plain, b.plain)
+                else:
+                    p = Pair(i1 + k, j1 + k, a, b, "equal")
                 p.d_start, p.d_end, p.time_diff = ds, de, td
-                if td:
-                    p.kind = "resync"
-                elif (i1 + k) != (j1 + k) and not opt.ignore_numbering:
-                    p.kind = "numbering"
+                if p.kind == "equal":
+                    if td:
+                        p.kind = "resync"
+                    elif (i1 + k) != (j1 + k) and not opt.ignore_numbering:
+                        p.kind = "numbering"
                 pairs.append(p)
         elif tag == "delete":
             for k in range(i1, i2):
