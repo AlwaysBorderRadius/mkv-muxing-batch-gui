@@ -94,7 +94,6 @@ class Options(QWidget):
     Compare_Show_Codes = False
     Compare_Fast_Extract = True
     Compare_Cache_Max_Age_Days = 7
-    Compare_Cache_Max_Files = 1000
     Font_Cache_Max_Age_Days = 2
     Subtitle_Karaoke_Tag_Filter = True
     Subtitle_Karaoke_Style_Keywords = DEFAULT_SUBTITLE_KARAOKE_STYLE_KEYWORDS.copy()
@@ -178,7 +177,6 @@ def save_options():
         "Compare_Show_Codes": Options.Compare_Show_Codes,
         "Compare_Fast_Extract": Options.Compare_Fast_Extract,
         "Compare_Cache_Max_Age_Days": Options.Compare_Cache_Max_Age_Days,
-        "Compare_Cache_Max_Files": Options.Compare_Cache_Max_Files,
         "Font_Cache_Max_Age_Days": Options.Font_Cache_Max_Age_Days,
         "Subtitle_Karaoke_Tag_Filter": Options.Subtitle_Karaoke_Tag_Filter,
         "Subtitle_Karaoke_Style_Keywords": Options.Subtitle_Karaoke_Style_Keywords,
@@ -425,19 +423,6 @@ def read_option_file(option_file):
                 )
             except (TypeError, ValueError):
                 Options.Compare_Cache_Max_Age_Days = 7
-            try:
-                Options.Compare_Cache_Max_Files = max(
-                    100,
-                    int(
-                        get_data_from_json(
-                            json_data=data,
-                            attribute="Compare_Cache_Max_Files",
-                            default_value=1000,
-                        )
-                    ),
-                )
-            except (TypeError, ValueError):
-                Options.Compare_Cache_Max_Files = 1000
             try:
                 Options.Font_Cache_Max_Age_Days = max(
                     1,

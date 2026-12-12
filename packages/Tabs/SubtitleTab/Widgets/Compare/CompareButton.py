@@ -42,9 +42,15 @@ class CompareButton(QPushButton):
         for key in stored_keys:
             tab = key.rsplit("||", 1)[-1]
             per_batch[tab] = per_batch.get(tab, 0) + 1
-        summary = ", ".join(
-            f"batch {tab}: {count}" for tab, count in sorted(per_batch.items())
-        )
+        try:
+            summary = ", ".join(
+                f"batch {int(tab) + 1}: {count}"
+                for tab, count in sorted(per_batch.items())
+            )
+        except ValueError:
+            summary = ", ".join(
+                f"batch {tab}: {count}" for tab, count in sorted(per_batch.items())
+            )
         message = (
             f"Stored {len(stored_keys)} replacements"
             + (f" ({summary})" if summary else "")

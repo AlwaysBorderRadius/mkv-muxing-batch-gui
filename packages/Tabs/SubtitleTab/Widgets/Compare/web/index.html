@@ -13,34 +13,38 @@
   <div id="batch-bar" class="batchbar"></div>
   <div class="vbar">
     <button id="v-prev-ep" title="Capítulo anterior">◀</button>
-    <select id="v-ep"></select>
+    <select id="v-ep" title="Elige un capítulo o pulsa Comparar pestaña / Comparar todo"></select>
     <button id="v-next-ep" title="Capítulo siguiente">▶</button>
     <button id="v-reload" title="Recargar capítulo actual">↻ Recargar</button>
     <button id="v-compare-tab" title="Comparar los capítulos de la pestaña activa">Comparar pestaña</button>
     <button id="v-compare-all" title="Comparar los capítulos de todas las pestañas">Comparar todo</button>
     <span class="vprogress" id="v-progress"></span>
-    <span class="spacer"></span>
-    <label><input type="radio" name="vf" value="all"> Todos</label>
-    <label><input type="radio" name="vf" value="diff" checked> Diferencias</label>
-    <label><input type="radio" name="vf" value="text"> Solo texto</label>
   </div>
-  <div id="tools-warn" class="warn" hidden></div>
-  <div id="v-status" class="vinfo"></div>
-  <fieldset class="opts">
-    <legend>Opciones de comparación (como SubtitleEdit)</legend>
-    <label><input type="checkbox" id="opt-fmt" checked> Ignorar formato</label>
-    <label><input type="checkbox" id="opt-ws"> Ignorar espacios/saltos</label>
-    <label><input type="checkbox" id="opt-num" checked> Ignorar numeración</label>
-    <label>Tolerancia (ms): <input type="number" id="opt-tol" value="500" min="0" max="10000" step="100"></label>
-    <label title="Muestra los códigos {\...} de ASS tal cual; el resaltado sigue las opciones de comparación"><input type="checkbox" id="opt-codes"> Mostrar códigos ASS</label>
-    <label title="Lee solo los bloques de subtítulos en vez del archivo entero (mucho más rápido; si falla usa mkvextract)"><input type="checkbox" id="opt-fast" checked> Extracción rápida</label>
-  </fieldset>
   <div class="replacebar">
     <label><input type="checkbox" id="v-replace"> Sustituir este capítulo</label>
     <button id="v-replace-all" title="Marca los capítulos con cambios de la pestaña activa">Marcar todos con cambios</button>
     <button id="v-replace-clear" title="Desmarca todo">Desmarcar todo</button>
     <button id="v-apply" class="primary" title="Escribe result.json y cierra">Aplicar sustitución</button>
     <span class="vprogress" id="v-replace-count"></span>
+  </div>
+  <div id="tools-warn" class="warn" hidden></div>
+  <div id="v-status" class="vinfo"></div>
+  <fieldset class="opts">
+    <legend>Opciones de comparación (como SubtitleEdit)</legend>
+    <label title="Ignora etiquetas de formato y estilos al comparar"><input type="checkbox" id="opt-fmt" checked> Ignorar formato</label>
+    <label title="Trata espacios y saltos de línea como iguales"><input type="checkbox" id="opt-ws"> Ignorar espacios/saltos</label>
+    <label title="Ignora el número de línea (#) al comparar"><input type="checkbox" id="opt-num" checked> Ignorar numeración</label>
+    <label title="Diferencia máxima de tiempos para considerar dos líneas iguales">Tolerancia (ms): <input type="number" id="opt-tol" value="500" min="0" max="10000" step="100"></label>
+    <label title="Muestra los códigos {\...} de ASS tal cual; el resaltado sigue las opciones de comparación"><input type="checkbox" id="opt-codes"> Mostrar códigos ASS</label>
+    <label title="Lee solo los bloques de subtítulos en vez del archivo entero (mucho más rápido; si falla usa mkvextract)"><input type="checkbox" id="opt-fast" checked> Extracción rápida</label>
+    <span class="fsep"></span>
+    <label title="Muestra todas las líneas"><input type="radio" name="vf" value="all"> Todos</label>
+    <label title="Muestra solo líneas con cambios"><input type="radio" name="vf" value="diff" checked> Diferencias</label>
+    <label title="Oculta resync y solo-nº; muestra solo cambios de texto"><input type="radio" name="vf" value="text"> Solo texto</label>
+  </fieldset>
+  <div id="v-loadbar" class="loadbar" hidden>
+    <span id="v-loadlabel"></span>
+    <div class="loadtrack"><div id="v-loadfill"></div></div>
   </div>
   <div class="vtable" id="v-table">
     <div class="vhead vhead-sticky">

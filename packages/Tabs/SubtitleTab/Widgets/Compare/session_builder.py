@@ -16,7 +16,7 @@ SESSION_KEEP_NEWEST = 20
 
 COMPARE_CACHE_DIRNAME = "comparador_subs_cache"
 COMPARE_CACHE_DEFAULT_TTL_DAYS = 7
-COMPARE_CACHE_DEFAULT_MAX_FILES = 1000
+COMPARE_CACHE_MAX_FILES = 1000  # fixed internal cap, not a user setting
 
 
 def compare_cache_dir() -> Path:
@@ -24,14 +24,10 @@ def compare_cache_dir() -> Path:
     return Path(tempfile.gettempdir()) / COMPARE_CACHE_DIRNAME
 
 
-def cleanup_compare_cache(
-    max_age_days: int | None = None, max_files: int | None = None
-) -> tuple[int, float]:
+def cleanup_compare_cache(max_age_days: int | None = None) -> tuple[int, float]:
     """Delete stale comparator extractions. Called at app startup."""
     if max_age_days is None:
         max_age_days = COMPARE_CACHE_DEFAULT_TTL_DAYS
-    if max_files is None:
-        max_files = COMPARE_CACHE_DEFAULT_MAX_FILES
     cache = compare_cache_dir()
     if not cache.is_dir():
         return 0, 0.0
@@ -62,7 +58,7 @@ def cleanup_compare_cache(
         remaining = sorted(
             (m, p) for m, p in entries if p.is_file() and not p.name.endswith(".part")
         )
-        for _, fp in remaining[:-max_files]:
+        for _, fp in remaining[:-COMPARE_CACHE_MAX_FILES]:
             try:
                 freed += fp.stat().st_size
                 fp.unlink(missing_ok=True)
@@ -109,10 +105,11 @@ def collect_compare_batches(
         except (TypeError, ValueError) as e:
             raise ValueError(f"Batch {tab_index}: invalid internal TID ({e}).")
         lang = GlobalSetting.SUBTITLE_LANGUAGE.get(tab_index, "")
+        label = f"Batch {tab_index + 1} [{lang}]" if lang else f"Batch {tab_index + 1}"
         batches.append(
             {
                 "key": str(tab_index),
-                "label": f"Batch {tab_index} [{lang}]" if lang else f"Batch {tab_index}",
+                "label": label,
                 "lang": str(lang),
                 "videos": videos,
                 "externals": externals,
@@ -140,7 +137,6 @@ def _compare_options_from_settings() -> dict:
             "fast": bool(Options.Compare_Fast_Extract),
             "showCodes": bool(Options.Compare_Show_Codes),
             "cacheTtl": int(Options.Compare_Cache_Max_Age_Days),
-            "cacheMax": int(Options.Compare_Cache_Max_Files),
         }
     except Exception:
         return {
@@ -151,7 +147,6 @@ def _compare_options_from_settings() -> dict:
             "fast": True,
             "showCodes": False,
             "cacheTtl": 7,
-            "cacheMax": 1000,
         }
 
 
@@ -171,20 +166,25 @@ def prune_compare_sessions() -> None:
         logging.warning("Could not list compare sessions: %s", e)
         return
     now = time.time()
-    for d in dirs:
+    victims = []
+    for i, d in enumerate(dirs):
         try:
-            age_days = (now - d.stat().st_mtime) / 86400
-            if age_days > SESSION_MAX_AGE_DAYS or len(dirs) > SESSION_KEEP_NEWEST:
-                for f in d.iterdir():
-                    try:
-                        f.unlink()
-                    except OSError as e:
-                        logging.warning("Could not delete %s: %s", f, e)
+            too_old = (now - d.stat().st_mtime) / 86400 > SESSION_MAX_AGE_DAYS
+        except OSError:
+            continue
+        if too_old or (len(dirs) - i) > SESSION_KEEP_NEWEST:
+            victims.append(d)
+    for d in victims:
+        try:
+            for f in d.iterdir():
                 try:
-                    d.rmdir()
+                    f.unlink()
                 except OSError as e:
-                    logging.warning("Could not remove %s: %s", d, e)
-                dirs.remove(d)
+                    logging.warning("Could not delete %s: %s", f, e)
+            try:
+                d.rmdir()
+            except OSError as e:
+                logging.warning("Could not remove %s: %s", d, e)
         except OSError as e:
             logging.warning("Could not prune %s: %s", d, e)
 

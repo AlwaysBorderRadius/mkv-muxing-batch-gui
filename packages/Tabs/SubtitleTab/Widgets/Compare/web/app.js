@@ -12,7 +12,7 @@ function optsKey(o) {
   return JSON.stringify([!!o.fmt, !!o.ws, !!o.num, o.tol | 0, !!o.fast, !!o.showCodes]);
 }
 function titleFor(ep) {
-  const base = ep.error ? ep.short + " — ERROR" : `${ep.short} — ${ep.summary}`;
+  const base = "● " + ep.short + (ep.error ? " — ERROR" : "");
   return base + (ep.replace ? " [SUSTITUIR]" : "");
 }
 
@@ -109,11 +109,12 @@ function bump() {
   clearTimeout(state.pollTimer);
   clearTimeout(state.bulkTimer);
   document.getElementById("v-progress").textContent = "";
+  hideBar();
 }
 function showIdleHint() {
-  document.getElementById("v-status").textContent =
-    "Elige un capítulo o pulsa «Comparar pestaña» / «Comparar todo».";
+  document.getElementById("v-status").textContent = "";
   document.getElementById("v-info").textContent = "";
+  hideBar();
   document.getElementById("v-src-a").textContent = "";
   document.getElementById("v-src-b").textContent = "";
   document.getElementById("v-rows").innerHTML = "";
@@ -179,16 +180,29 @@ function fillEpSelect(shorts) {
   s.innerHTML = "";
   const ph = document.createElement("option");
   ph.value = "-1";
-  ph.textContent = shorts.length ? "Elegir capítulo…" : "Sin capítulos en este lote";
+  ph.textContent = shorts.length
+    ? "Elige capítulo o pulsa Comparar…"
+    : "Sin capítulos en este lote";
   s.appendChild(ph);
   shorts.forEach((short, i) => {
     const o = document.createElement("option");
     o.value = i;
-    o.textContent = short + " — pendiente";
+    o.textContent = "○ " + short;
     s.appendChild(o);
   });
   s.value = "-1";
   state.ep = -1; state.selKey = null;
+}
+function showBar(label, pct) {
+  document.getElementById("v-loadbar").hidden = false;
+  document.getElementById("v-loadlabel").textContent = label;
+  const fill = document.getElementById("v-loadfill");
+  fill.classList.toggle("indet", pct === null || pct === undefined || pct < 0);
+  fill.style.width = (pct !== null && pct !== undefined && pct >= 0)
+    ? Math.min(100, Math.max(0, pct)) + "%" : "";
+}
+function hideBar() {
+  document.getElementById("v-loadbar").hidden = true;
 }
 function setEpTitle(i, txt) {
   const s = document.getElementById("v-ep");
@@ -202,7 +216,7 @@ async function ensure(i) {
     if (!confirm("Las opciones cambiaron: ¿re-comparar este capítulo? (se conservan las marcas)")) return;
     state.cache = {}; state.renderedEp = null;
     if (!(await beginActive(true))) return;
-    setEpTitle(i, state.pairs[i] + " — pendiente");
+    setEpTitle(i, "○ " + state.pairs[i]);
   }
   if (state.ep !== i) state.selKey = null;
   state.ep = i;
@@ -240,19 +254,18 @@ async function pollEp() {
   }
 }
 function showProgress(p) {
-  const base = `${state.pairs[state.ep]} · `;
-  let txt = base + "cargando…";
-  if (p.stage === "extract" && p.pct >= 0) txt = base + `extrayendo pista… ${p.pct}%`;
-  else if (p.stage === "align") txt = base + "alineando…";
-  else if (p.stage === "parse" || p.stage === "cache") txt = base + "leyendo subtítulos…";
-  document.getElementById("v-status").textContent = txt;
+  const base = state.pairs[state.ep];
+  if (p.stage === "extract" && p.pct >= 0) showBar(`${base} · extrayendo pista… ${p.pct}%`, p.pct);
+  else if (p.stage === "align") showBar(`${base} · alineando…`, null);
+  else if (p.stage === "parse" || p.stage === "cache") showBar(`${base} · leyendo subtítulos…`, null);
+  else showBar(`${base} · cargando…`, null);
 }
 async function reloadEp() {
   if (state.ep < 0 || !state.pairs.length) return;
   if (!(await ensureSession())) return;
   const i = state.ep;
   delete state.cache[i];
-  setEpTitle(i, state.pairs[i] + " — pendiente");
+  setEpTitle(i, "○ " + state.pairs[i]);
   renderLoading();
   try { await api().ui_request(i, true); }
   catch (e) { alert("Error: " + (e && e.message ? e.message : e)); renderIdle(); return; }
@@ -315,7 +328,8 @@ function visibleKind(k) {
 }
 function renderLoading() {
   const info = document.getElementById("v-status");
-  info.textContent = `${state.pairs[state.ep]} · extrayendo y comparando…`;
+  info.textContent = "";
+  showBar(`${state.pairs[state.ep]} · extrayendo y comparando…`, null);
   const t = document.getElementById("v-rows");
   t.innerHTML = "";
   const row = document.createElement("div");
@@ -384,6 +398,7 @@ function render() {
   if (!ep) { renderLoading(); return; }
   const info = document.getElementById("v-info");
   document.getElementById("v-status").textContent = "";
+  hideBar();
   document.getElementById("v-src-a").textContent = ep.srcA || "";
   document.getElementById("v-src-b").textContent = ep.srcB || "";
   if (ep.error) {
@@ -402,7 +417,7 @@ function render() {
     updatePos();
     return;
   }
-  info.textContent = `${ep.short} · ${ep.summary} · ${ep.equalCount} iguales de ${ep.total}` +
+  info.textContent = `${ep.summary} · ${ep.equalCount} iguales de ${ep.total}` +
     (ep.warn ? ` · Aviso: ${ep.warn}` : "");
   syncReplaceUI(ep);
   for (const p of ep.pairs) {
@@ -416,12 +431,13 @@ function render() {
   }
   if (sameEp) box.scrollTop = prevTop;
   updatePos();
-  if (!sameEp && state.diffEls.length) gotoDiff(0);
 }
 function updatePos() {
   const n = state.diffEls.length;
-  document.getElementById("v-pos").textContent = n === 0 ? "Sin diferencias en este filtro"
-    : `Diferencia ${state.diffPos >= 0 ? state.diffPos + 1 : "—"}/${n}`;
+  if (n === 0) { document.getElementById("v-pos").textContent = "Sin diferencias en este filtro"; return; }
+  document.getElementById("v-pos").textContent = state.diffPos >= 0
+    ? `Diferencia ${state.diffPos + 1}/${n}`
+    : `Diferencia 0/${n} · pulsa F8`;
 }
 function gotoDiff(i) {
   const n = state.diffEls.length;
@@ -462,7 +478,10 @@ async function toggleReplace(on) {
   try {
     const r = await api().ui_set_replace(state.ep, on);
     if (r && r.error) { alert(r.error); return; }
-    if (state.cache[state.ep]) state.cache[state.ep].replace = on;
+    if (state.cache[state.ep]) {
+      state.cache[state.ep].replace = on;
+      setEpTitle(state.ep, titleFor(state.cache[state.ep]));
+    }
     updateReplaceCount();
   } catch (e) {
     alert("Error: " + (e && e.message ? e.message : e));

@@ -128,10 +128,9 @@ def cleanup_compare_cache_at_startup() -> None:
             from packages.Startup.Options import Options
 
             max_age = int(Options.Compare_Cache_Max_Age_Days)
-            max_files = int(Options.Compare_Cache_Max_Files)
         except Exception:
-            max_age, max_files = 7, 1000
-        n, _mb = cleanup_compare_cache(max_age, max_files)
+            max_age = 7
+        n, _mb = cleanup_compare_cache(max_age)
         if n:
             logging.info("Compare cache startup cleanup: %d files", n)
     except Exception as error:

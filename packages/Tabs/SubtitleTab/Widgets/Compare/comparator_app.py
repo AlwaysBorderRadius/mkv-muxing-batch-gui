@@ -72,12 +72,10 @@ CACHE_TTL_DAYS = 7
 CACHE_MAX_FILES = 1000
 
 
-def cleanup_cache(max_age_days=None, max_files=None):
+def cleanup_cache(max_age_days=None):
     """Drop stale extractions and cap the total. Return (removed, mb)."""
     if max_age_days is None:
         max_age_days = CACHE_TTL_DAYS
-    if max_files is None:
-        max_files = CACHE_MAX_FILES
     if not os.path.isdir(CACHE_DIR):
         return 0, 0.0
     n, freed = 0, 0
@@ -102,8 +100,12 @@ def cleanup_cache(max_age_days=None, max_files=None):
         except OSError:
             pass
     try:
-        remaining = sorted((m, p) for m, p in entries if os.path.isfile(p))
-        for _, fp in remaining[:-max_files]:
+        remaining = sorted(
+            (m, p)
+            for m, p in entries
+            if os.path.isfile(p) and not p.endswith(".part")
+        )
+        for _, fp in remaining[:-CACHE_MAX_FILES]:
             try:
                 freed += os.path.getsize(fp)
                 os.remove(fp)
@@ -281,6 +283,10 @@ class Api:
         """Preload batches from session.json. No compare starts here."""
         self._result_path = result_path
         self._default_opts = dict(options or {})
+        try:
+            self._cache_ttl_days = max(1, int(self._default_opts.get("cacheTtl", 7)))
+        except (TypeError, ValueError):
+            self._cache_ttl_days = CACHE_TTL_DAYS
         self._batches = {}
         self._batch_order = []
         for b in batches:
@@ -411,9 +417,9 @@ class Api:
         }
 
     def _shorts(self, pairs):
+        # Chapter labels (video side only); no state/summary here.
         return [
-            f"{i + 1:02d} · {os.path.basename(pa)}  ↔  {os.path.basename(pb)}"
-            for i, (pa, pb) in enumerate(pairs)
+            f"{i + 1:02d} · {os.path.basename(pa)}" for i, (pa, _pb) in enumerate(pairs)
         ]
 
     def ui_begin(self, opts):
@@ -500,8 +506,9 @@ class Api:
 
     def _cache_valid(self, dest):
         try:
+            ttl_days = getattr(self, "_cache_ttl_days", None) or CACHE_TTL_DAYS
             return os.path.isfile(dest) and (time.time() - os.path.getmtime(dest)) < (
-                CACHE_TTL_DAYS * 86400
+                ttl_days * 86400
             )
         except OSError:
             return False
@@ -703,10 +710,13 @@ class Api:
                 try:
                     pa, pb = s["pairs"][idx]
                     base_a, base_b = os.path.basename(pa), os.path.basename(pb)
-                    short = f"{idx + 1:02d} · {base_a}  ↔  {base_b}"
+                    short = f"{idx + 1:02d} · {base_a}"
                 except Exception:
+                    pa, pb, base_a, base_b = None, None, "", ""
                     short = f"{idx + 1:02d} · …"
                 res = EpisodeResult(short, error=f"Fallo interno: {e}")
+                res.src_a = self._src_label(pa, (s or {}).get("track")) if pa else base_a
+                res.src_b = self._src_label(pb, (s or {}).get("track")) if pb else base_b
         with self._lock:
             if not self._owns(s):
                 return
@@ -964,17 +974,15 @@ class Api:
 def _valid_result_path(path) -> bool:
     """Only allow writes inside the GUI CompareSessions dir."""
     try:
-        p = os.path.abspath(path)
+        from pathlib import Path
+
+        p = Path(path).resolve()
         if os.name == "nt":
             appdata = os.environ.get("APPDATA", "")
-            base = os.path.abspath(
-                os.path.join(appdata, "MKV Muxing Batch GUI", "CompareSessions")
-            )
+            base = Path(appdata) / "MKV Muxing Batch GUI" / "CompareSessions"
         else:
-            base = os.path.abspath(
-                os.path.expanduser("~/.local/share/MKV Muxing Batch GUI/CompareSessions")
-            )
-        return p.startswith(base + os.sep)
+            base = Path.home() / ".local/share/MKV Muxing Batch GUI/CompareSessions"
+        return base.resolve() in p.parents
     except Exception:
         return False
 
@@ -1012,10 +1020,7 @@ def main():
         options=data.get("options", {}),
     )
     try:
-        n, mb = cleanup_cache(
-            (data.get("options", {}) or {}).get("cacheTtl"),
-            (data.get("options", {}) or {}).get("cacheMax"),
-        )
+        n, mb = cleanup_cache((data.get("options", {}) or {}).get("cacheTtl"))
         if n:
             print(f"[cache] {n} extracciones caducadas borradas ({mb:.1f} MB)")
     except Exception as e:

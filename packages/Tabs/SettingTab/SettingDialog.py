@@ -299,10 +299,6 @@ class SettingDialog(MyDialog):
         self.compare_cache_age_spin.setRange(1, 365)
         self.compare_cache_age_spin.setValue(Options.Compare_Cache_Max_Age_Days)
         self.compare_cache_age_spin.setToolTip("Delete comparator extractions older than this (days)")
-        self.compare_cache_max_spin = QSpinBox()
-        self.compare_cache_max_spin.setRange(100, 100000)
-        self.compare_cache_max_spin.setValue(Options.Compare_Cache_Max_Files)
-        self.compare_cache_max_spin.setToolTip("Keep at most this many comparator extractions")
         self.compare_cache_clear_button = QPushButton("Clear now")
         self.compare_cache_info_label = QLabel("")
         self.font_cache_age_spin = QSpinBox()
@@ -312,17 +308,16 @@ class SettingDialog(MyDialog):
         self.font_cache_clear_button = QPushButton("Clear now")
         self.font_cache_info_label = QLabel("")
         self.caches_layout = QGridLayout()
-        self.caches_layout.addWidget(self.compare_fast_check_box, 0, 0, 1, 3)
+        self.caches_layout.addWidget(self.compare_fast_check_box, 0, 0, 1, 4)
         self.caches_layout.addWidget(QLabel("Comparator cache: older than (days)"), 1, 0)
         self.caches_layout.addWidget(self.compare_cache_age_spin, 1, 1)
         self.caches_layout.addWidget(self.compare_cache_info_label, 1, 2)
-        self.caches_layout.addWidget(QLabel("Comparator cache: keep at most (files)"), 2, 0)
-        self.caches_layout.addWidget(self.compare_cache_max_spin, 2, 1)
-        self.caches_layout.addWidget(self.compare_cache_clear_button, 2, 2)
-        self.caches_layout.addWidget(QLabel("Font cache: older than (days)"), 3, 0)
-        self.caches_layout.addWidget(self.font_cache_age_spin, 3, 1)
-        self.caches_layout.addWidget(self.font_cache_clear_button, 3, 2)
-        self.caches_layout.addWidget(self.font_cache_info_label, 4, 0, 1, 3)
+        self.caches_layout.addWidget(self.compare_cache_clear_button, 1, 3)
+        self.caches_layout.addWidget(QLabel("Font cache: older than (days)"), 2, 0)
+        self.caches_layout.addWidget(self.font_cache_age_spin, 2, 1)
+        self.caches_layout.addWidget(self.font_cache_info_label, 2, 2)
+        self.caches_layout.addWidget(self.font_cache_clear_button, 2, 3)
+        self.caches_layout.setColumnStretch(2, 1)
         self.caches_layout.setContentsMargins(5, 5, 5, 5)
         self.caches_groupBox.setLayout(self.caches_layout)
         self.refresh_cache_labels()
@@ -549,10 +544,7 @@ class SettingDialog(MyDialog):
                 cleanup_compare_cache,
             )
 
-            n, mb = cleanup_compare_cache(
-                int(self.compare_cache_age_spin.value()),
-                int(self.compare_cache_max_spin.value()),
-            )
+            n, mb = cleanup_compare_cache(int(self.compare_cache_age_spin.value()))
             self.refresh_cache_labels()
             self.compare_cache_info_label.setText(
                 f"Comparator cache: cleared {n} files ({mb:.1f} MB)"
@@ -624,7 +616,6 @@ class SettingDialog(MyDialog):
         Options.Update_Check_Tools_Enabled = self.update_tools_check_box.isChecked()
         Options.Compare_Fast_Extract = self.compare_fast_check_box.isChecked()
         Options.Compare_Cache_Max_Age_Days = int(self.compare_cache_age_spin.value())
-        Options.Compare_Cache_Max_Files = int(self.compare_cache_max_spin.value())
         Options.Font_Cache_Max_Age_Days = int(self.font_cache_age_spin.value())
         Options.FavoritePresetId = self.preset_tab_comboBox.activated_preset_id
         save_options()
