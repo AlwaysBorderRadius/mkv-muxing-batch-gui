@@ -28,7 +28,8 @@ MIN_OFFSET_ANCHORS = 5
 
 class Options:
     def __init__(self, ignore_formatting=True, ignore_whitespace=False,
-                 ignore_numbering=True, tolerance_ms=500, show_codes=False):
+                 ignore_numbering=True, tolerance_ms=500, show_codes=False,
+                 pair_identical_slots=False):
         self.ignore_formatting = ignore_formatting
         self.ignore_whitespace = ignore_whitespace
         self.ignore_numbering = ignore_numbering
@@ -36,11 +37,15 @@ class Options:
         # Display only: diff/highlight raw ASS codes instead of plain text.
         # Alignment always uses norm(); classification always uses norm().
         self.show_codes = bool(show_codes)
+        # Pair leftover cues with identical (start, end) even when out of
+        # order (equal if text matches, modified if it changed).
+        self.pair_identical_slots = bool(pair_identical_slots)
 
 
 class Pair:
     __slots__ = ("a_idx", "b_idx", "a", "b", "kind",
-                 "d_start", "d_end", "time_diff")
+                 "d_start", "d_end", "time_diff",
+                 "a_num", "b_num", "a_moved", "b_moved")
 
     def __init__(self, a_idx, b_idx, a, b, kind="equal"):
         self.a_idx = a_idx
@@ -51,6 +56,12 @@ class Pair:
         self.d_start = 0
         self.d_end = 0
         self.time_diff = False
+        # Display: original file numbers (1-based) and whether sorting
+        # by time moved the cue. Set by align(); -1/False fallback.
+        self.a_num = None
+        self.b_num = None
+        self.a_moved = False
+        self.b_moved = False
 
 
 def norm(cue, opt):
@@ -341,11 +352,14 @@ def _anchored_ratio(pairs, a_cues, b_cues):
     return both / max(len(a_cues), len(b_cues), 1)
 
 
-def _align_content(a_cues, b_cues, opt):
+def _align_content(a_cues, b_cues, opt, a_orig=None, b_orig=None):
     """Legacy content matcher (last resort). Keeps numbering behavior.
 
     Matches on case-folded keys like the anchored walk, but classifies
     with the case-sensitive norm so caps-only changes still show.
+    `a_orig`/`b_orig` map working positions to original file numbers;
+    the "numbering" kind compares those, so it stays meaningful when
+    the input was reordered by time.
     """
     an = [pair_key(c, opt) for c in a_cues]
     bn = [pair_key(c, opt) for c in b_cues]
@@ -367,7 +381,9 @@ def _align_content(a_cues, b_cues, opt):
                 if p.kind == "equal":
                     if td:
                         p.kind = "resync"
-                    elif (i1 + k) != (j1 + k) and not opt.ignore_numbering:
+                    elif not opt.ignore_numbering and _renumbered(
+                        a_orig, b_orig, i1 + k, j1 + k
+                    ):
                         p.kind = "numbering"
                 pairs.append(p)
         elif tag == "delete":
@@ -395,23 +411,102 @@ def _align_content(a_cues, b_cues, opt):
     return pairs
 
 
+def _renumbered(a_orig, b_orig, ai, bj):
+    """True when the two cues held different file numbers."""
+    if a_orig is None or b_orig is None:
+        return ai != bj
+    return a_orig[ai] != b_orig[bj]
+
+
 def align(a_cues, b_cues, opt):
-    if not a_cues or not b_cues:
+    # Stable sort by time: files sometimes list cues out of order and
+    # the anchored walk assumes monotonic times. Ordered files are
+    # unaffected (same order, nothing flagged). Original file numbers
+    # are kept for display; moved cues are flagged.
+    a_ord, a_orig, a_moved = _order_cues(a_cues)
+    b_ord, b_orig, b_moved = _order_cues(b_cues)
+    if not a_ord or not b_ord:
         pairs = []
-        for k, cue in enumerate(a_cues):
+        for k, cue in enumerate(a_ord):
             pairs.append(Pair(k, None, cue, None, "removed"))
-        for k, cue in enumerate(b_cues):
+        for k, cue in enumerate(b_ord):
             pairs.append(Pair(None, k, None, cue, "added"))
+        _annotate(pairs, a_orig, a_moved, b_orig, b_moved)
         return pairs
-    pairs = _align_anchored(a_cues, b_cues, opt, shift=0)
-    if _anchored_ratio(pairs, a_cues, b_cues) >= MIN_TIME_ANCHORED_RATIO:
-        return pairs
-    offset = estimate_global_offset(a_cues, b_cues, opt)
-    if offset:
-        shifted = _align_anchored(a_cues, b_cues, opt, shift=offset)
-        if _anchored_ratio(shifted, a_cues, b_cues) >= MIN_TIME_ANCHORED_RATIO:
-            return shifted
-    return _align_content(a_cues, b_cues, opt)
+    pairs = _align_anchored(a_ord, b_ord, opt, shift=0)
+    if _anchored_ratio(pairs, a_ord, b_ord) < MIN_TIME_ANCHORED_RATIO:
+        offset = estimate_global_offset(a_ord, b_ord, opt)
+        if offset:
+            shifted = _align_anchored(a_ord, b_ord, opt, shift=offset)
+            if _anchored_ratio(shifted, a_ord, b_ord) >= MIN_TIME_ANCHORED_RATIO:
+                pairs = shifted
+        if _anchored_ratio(pairs, a_ord, b_ord) < MIN_TIME_ANCHORED_RATIO:
+            pairs = _align_content(a_ord, b_ord, opt, a_orig, b_orig)
+    _annotate(pairs, a_orig, a_moved, b_orig, b_moved)
+    if getattr(opt, "pair_identical_slots", False):
+        pairs = _pair_identical_slots(pairs, opt)
+    return pairs
+
+
+def _order_cues(cues):
+    """Stable (start, end) order. Returns (ordered, orig_idx, moved).
+
+    Only cues involved in a file-order inversion are flagged as moved
+    (a cue that merely shifts position without inverting neighbours
+    is not flagged); ties keep file order and are never flagged.
+    Moved is reported in original file coordinates, then mapped to
+    sorted positions.
+    """
+    n = len(cues)
+    starts = [c.start for c in cues]
+    file_moved = [
+        (k > 0 and starts[k] < starts[k - 1])
+        or (k + 1 < n and starts[k + 1] < starts[k])
+        for k in range(n)
+    ]
+    order = sorted(range(n), key=lambda k: (cues[k].start, cues[k].end, k))
+    return [cues[k] for k in order], order, [file_moved[k] for k in order]
+
+
+def _annotate(pairs, a_orig, a_moved, b_orig, b_moved):
+    """Fill display numbers (1-based file order) and moved flags."""
+    for p in pairs:
+        if p.a_idx is not None:
+            p.a_num = a_orig[p.a_idx] + 1
+            p.a_moved = bool(a_moved[p.a_idx])
+        if p.b_idx is not None:
+            p.b_num = b_orig[p.b_idx] + 1
+            p.b_moved = bool(b_moved[p.b_idx])
+
+
+def _pair_identical_slots(pairs, opt):
+    """Pair leftover removed+added cues sharing the exact same slot.
+
+    Opt-in (Options.pair_identical_slots): identical (start, end) on
+    both sides is claimed as equal/modified regardless of position.
+    Karaoke-only lines have no same-slot counterpart and stay gaps.
+    The new pair keeps the removed slot's position, so the table may
+    show a time jump between neighbouring rows when order was broken.
+    """
+    removed = {}
+    added = {}
+    for pos, p in enumerate(pairs):
+        if p.kind == "removed" and p.a is not None:
+            removed.setdefault((p.a.start, p.a.end), []).append(pos)
+        elif p.kind == "added" and p.b is not None:
+            added.setdefault((p.b.start, p.b.end), []).append(pos)
+    drop = set()
+    out = list(pairs)
+    for key, rlist in removed.items():
+        for rpos, apos in zip(rlist, added.get(key, [])):
+            rp, ap = out[rpos], out[apos]
+            ta, tb = norm(rp.a, opt), norm(ap.b, opt)
+            np = _classify_pair(rp.a_idx, ap.b_idx, rp.a, ap.b, ta, tb, opt)
+            np.a_num, np.a_moved = rp.a_num, rp.a_moved
+            np.b_num, np.b_moved = ap.b_num, ap.b_moved
+            out[rpos] = np
+            drop.add(apos)
+    return [p for pos, p in enumerate(out) if pos not in drop]
 
 
 def stats(pairs):

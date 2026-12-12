@@ -183,11 +183,18 @@ class EpisodeResult:
 
 
 def pair_to_dict(p, show_codes=False):
-    def side(cue, num, tokens):
+    def side(cue, num, moved, tokens):
         if cue is None:
             return None
-        hdr = f"#{num}  {format_ms(cue.start)} --> {format_ms(cue.end)}"
-        return {"num": num, "hdr": hdr, "tokens": tokens}
+        rng = f"{format_ms(cue.start)} --> {format_ms(cue.end)}"
+        return {"num": num, "hdr": rng, "tokens": tokens, "moved": bool(moved)}
+
+    def num(which):
+        n = getattr(p, which, None)
+        if n is not None:
+            return n
+        idx = p.a_idx if which == "a_num" else p.b_idx
+        return (idx + 1) if idx is not None else 0
 
     def text(cue):
         return cue.raw if show_codes else cue.plain
@@ -205,8 +212,8 @@ def pair_to_dict(p, show_codes=False):
         )
     return {
         "kind": p.kind,
-        "a": side(p.a, (p.a_idx + 1) if p.a_idx is not None else 0, ta),
-        "b": side(p.b, (p.b_idx + 1) if p.b_idx is not None else 0, tb),
+        "a": side(p.a, num("a_num"), getattr(p, "a_moved", False), ta),
+        "b": side(p.b, num("b_num"), getattr(p, "b_moved", False), tb),
         "tdiff": p.time_diff,
         "delta": delta,
     }
@@ -386,6 +393,7 @@ class Api:
         d.setdefault("tol", 500)
         d.setdefault("fast", True)
         d.setdefault("showCodes", False)
+        d.setdefault("pairSlots", False)
         return d
 
     # -- compare session (starts empty, user launches it) -------
@@ -405,6 +413,7 @@ class Api:
             bool(opts.get("num", True)),
             tol,
             show_codes=bool(opts.get("showCodes", False)),
+            pair_identical_slots=bool(opts.get("pairSlots", False)),
         )
         return opt, None
 

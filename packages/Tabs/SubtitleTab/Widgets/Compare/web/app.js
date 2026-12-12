@@ -9,7 +9,7 @@ const state = {
   optKey: {},
 };
 function optsKey(o) {
-  return JSON.stringify([!!o.fmt, !!o.ws, !!o.num, o.tol | 0, !!o.fast, !!o.showCodes]);
+  return JSON.stringify([!!o.fmt, !!o.ws, !!o.num, o.tol | 0, !!o.fast, !!o.showCodes, !!o.pairSlots]);
 }
 function titleFor(ep) {
   const base = "● " + ep.short + (ep.error ? " — ERROR" : "");
@@ -24,6 +24,7 @@ function readOpts() {
     tol: Math.max(0, parseInt(document.getElementById("opt-tol").value || "500", 10)),
     fast: document.getElementById("opt-fast").checked,
     showCodes: document.getElementById("opt-codes").checked,
+    pairSlots: document.getElementById("opt-xpair").checked,
   };
 }
 function applyOpts(o) {
@@ -33,6 +34,7 @@ function applyOpts(o) {
   document.getElementById("opt-tol").value = o.tol ?? 500;
   document.getElementById("opt-fast").checked = o.fast !== false;
   document.getElementById("opt-codes").checked = !!o.showCodes;
+  document.getElementById("opt-xpair").checked = !!o.pairSlots;
 }
 
 /* ---------- batches ---------- */
@@ -354,7 +356,7 @@ function tokenSpan(parent, text, changed) {
   parent.appendChild(s);
 }
 function cueDiv(side, data, kind, tdiff, delta) {
-  // data: {num, hdr, tokens} o null (hueco)
+  // data: {num, hdr, tokens, moved} o null (hueco)
   const d = document.createElement("div");
   if (!data) {
     d.className = "cue gap";
@@ -364,7 +366,12 @@ function cueDiv(side, data, kind, tdiff, delta) {
   d.className = "cue" + (kind !== "equal" ? " k-" + kind : "");
   const h = document.createElement("div");
   h.className = "hdr" + (tdiff ? " tdiff" : "");
-  h.textContent = data.hdr + (tdiff && side === 0 ? "  " + delta : "");
+  const ns = document.createElement("span");
+  ns.className = "hdrnum" + (data.moved ? " moved" : "");
+  ns.textContent = "#" + data.num;
+  if (data.moved) ns.title = "Fuera de orden en el fichero";
+  h.appendChild(ns);
+  h.appendChild(document.createTextNode("  " + data.hdr + (tdiff && side === 0 ? "  " + delta : "")));
   d.appendChild(h);
   const t = document.createElement("div");
   for (const [txt, ch] of data.tokens) tokenSpan(t, txt, ch);

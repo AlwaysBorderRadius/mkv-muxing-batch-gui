@@ -137,6 +137,7 @@ def _compare_options_from_settings() -> dict:
             "fast": bool(Options.Compare_Fast_Extract),
             "showCodes": bool(Options.Compare_Show_Codes),
             "cacheTtl": int(Options.Compare_Cache_Max_Age_Days),
+            "pairSlots": bool(Options.Compare_Pair_Identical_Slots),
         }
     except Exception:
         return {
@@ -147,6 +148,7 @@ def _compare_options_from_settings() -> dict:
             "fast": True,
             "showCodes": False,
             "cacheTtl": 7,
+            "pairSlots": False,
         }
 
 

@@ -120,6 +120,7 @@ button:disabled { opacity: .5; cursor: default; }
 .cue { border-radius: 6px; padding: 4px 6px; margin-bottom: 8px;
   user-select: text; -webkit-user-select: text; }
 .cue .hdr { color: var(--hdr); font-weight: 600; }
+.hdrnum.moved { outline: 2px solid var(--tdelta); border-radius: 4px; padding: 0 3px; }
 .cue .hdr.tdiff { color: var(--tdelta); }
 .cue.k-modified { background: var(--green); }
 .cue.k-resync { background: none; border: 1px dashed var(--tdelta); }

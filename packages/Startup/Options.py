@@ -92,6 +92,7 @@ class Options(QWidget):
     Compare_Ignore_Numbering = True
     Compare_Tolerance_Ms = 500
     Compare_Show_Codes = False
+    Compare_Pair_Identical_Slots = False
     Compare_Fast_Extract = True
     Compare_Cache_Max_Age_Days = 7
     Font_Cache_Max_Age_Days = 2
@@ -175,6 +176,7 @@ def save_options():
         "Compare_Ignore_Numbering": Options.Compare_Ignore_Numbering,
         "Compare_Tolerance_Ms": Options.Compare_Tolerance_Ms,
         "Compare_Show_Codes": Options.Compare_Show_Codes,
+        "Compare_Pair_Identical_Slots": Options.Compare_Pair_Identical_Slots,
         "Compare_Fast_Extract": Options.Compare_Fast_Extract,
         "Compare_Cache_Max_Age_Days": Options.Compare_Cache_Max_Age_Days,
         "Font_Cache_Max_Age_Days": Options.Font_Cache_Max_Age_Days,
@@ -400,6 +402,13 @@ def read_option_file(option_file):
                 get_data_from_json(
                     json_data=data,
                     attribute="Compare_Show_Codes",
+                    default_value=False,
+                )
+            )
+            Options.Compare_Pair_Identical_Slots = bool(
+                get_data_from_json(
+                    json_data=data,
+                    attribute="Compare_Pair_Identical_Slots",
                     default_value=False,
                 )
             )
