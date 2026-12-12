@@ -109,7 +109,6 @@
     <label><input type="radio" name="vf" value="all"> Todos</label>
     <label><input type="radio" name="vf" value="diff" checked> Diferencias</label>
     <label><input type="radio" name="vf" value="text"> Solo texto</label>
-    <label class="sync"><input type="checkbox" id="v-sync" checked> Scroll sincronizado</label>
     <button id="v-back">⟵ Volver</button>
   </div>
   <div id="v-info" class="vinfo"></div>
@@ -120,15 +119,12 @@
     <button id="v-apply" class="primary" title="Escribe result.json y cierra">Aplicar sustitución</button>
     <span class="vprogress" id="v-replace-count"></span>
   </div>
-  <div class="vpanes">
-    <div class="vpane">
-      <div class="vtitle">IZQUIERDA (panel A)</div>
-      <div class="vtext" id="v-left"></div>
+  <div class="vtable" id="v-table">
+    <div class="vhead vhead-sticky">
+      <div>IZQUIERDA (panel A)</div>
+      <div>DERECHA (panel B)</div>
     </div>
-    <div class="vpane">
-      <div class="vtitle">DERECHA (panel B)</div>
-      <div class="vtext" id="v-right"></div>
-    </div>
+    <div id="v-rows"></div>
   </div>
   <div class="vbot">
     <button id="v-prev-diff">▲ Diferencia anterior (Shift+F8)</button>

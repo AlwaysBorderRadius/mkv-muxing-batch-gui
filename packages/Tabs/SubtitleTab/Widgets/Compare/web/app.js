@@ -4,7 +4,7 @@ const api = (...a) => window.pywebview.api;
 const state = {
   a: [], b: [], selA: new Set(), selB: new Set(),
   pairs: [], ep: 0, vseq: 0, cache: {}, diffEls: [], diffPos: -1,
-  pollTimer: null, bulkTimer: null, syncLock: false,
+  pollTimer: null, bulkTimer: null, renderedEp: null,
   batches: [], activeBatch: null,
 };
 
@@ -79,6 +79,7 @@ async function selectBatch(key) {
     if (s && s.error) { alert(s.error); return; }
     state.selA.clear(); state.selB.clear();
     state.cache = {}; state.pairs = []; state.ep = 0;
+    state.renderedEp = null;
     await refresh();
   } catch (e) {
     alert("Error: " + (e && e.message ? e.message : e));
@@ -292,6 +293,7 @@ async function doCompare() {
   const r = await api().ui_begin(opts);
   if (r.error) { alert(r.error); return; }
   state.pairs = r.pairs; state.ep = 0; state.cache = {};
+  state.renderedEp = null;
   fillEpSelect();
   showViewer();
   ensure(0);
@@ -413,16 +415,21 @@ function visibleKind(k) {
 function renderLoading() {
   const info = document.getElementById("v-info");
   info.textContent = `${state.pairs[state.ep]} · extrayendo y comparando…`;
-  for (const id of ["v-left", "v-right"]) {
-    const el = document.getElementById(id);
-    el.innerHTML = "";
-    const d = document.createElement("div");
-    d.className = "cue";
-    d.textContent = "Cargando…\nExtrayendo subtítulos y comparando este capítulo.";
-    el.appendChild(d);
-  }
+  const t = document.getElementById("v-rows");
+  t.innerHTML = "";
+  const row = document.createElement("div");
+  row.className = "vrow";
+  const cell = document.createElement("div");
+  cell.className = "vrow-full";
+  const d = document.createElement("div");
+  d.className = "cue";
+  d.textContent = "Cargando…\nExtrayendo subtítulos y comparando este capítulo.";
+  cell.appendChild(d);
+  row.appendChild(cell);
+  t.appendChild(row);
   state.diffEls = []; state.diffPos = -1;
   document.getElementById("v-pos").textContent = "";
+  syncReplaceUI({ error: true });
 }
 function tokenSpan(parent, text, changed) {
   const s = document.createElement("span");
@@ -448,21 +455,43 @@ function cueDiv(side, data, kind, tdiff, delta) {
   d.appendChild(t);
   return d;
 }
+function rowDiv(l, r) {
+  const row = document.createElement("div");
+  row.className = "vrow";
+  const cl = document.createElement("div");
+  cl.className = "vcell";
+  cl.appendChild(l);
+  const cr = document.createElement("div");
+  cr.className = "vcell";
+  cr.appendChild(r);
+  row.appendChild(cl); row.appendChild(cr);
+  return row;
+}
 function render() {
   const ep = state.cache[state.ep];
-  const L = document.getElementById("v-left");
-  const R = document.getElementById("v-right");
-  L.innerHTML = ""; R.innerHTML = "";
+  const box = document.getElementById("v-table");
+  const t = document.getElementById("v-rows");
+  const sameEp = state.renderedEp === state.ep;
+  const prevTop = sameEp ? box.scrollTop : 0;
+  state.renderedEp = state.ep;
+  t.innerHTML = "";
   state.diffEls = []; state.diffPos = -1;
   if (!ep) { renderLoading(); return; }
   const info = document.getElementById("v-info");
   if (ep.error) {
     info.textContent = `${ep.short}: ERROR — ${ep.error}`;
-    for (const el of [L, R]) {
-      const d = document.createElement("div");
-      d.className = "cue gap"; d.textContent = "ERROR\n" + ep.error;
-      el.appendChild(d);
-    }
+    const row = document.createElement("div");
+    row.className = "vrow";
+    const cell = document.createElement("div");
+    cell.className = "vrow-full";
+    const d = document.createElement("div");
+    d.className = "cue gap"; d.textContent = "ERROR\n" + ep.error;
+    cell.appendChild(d);
+    row.appendChild(cell);
+    t.appendChild(row);
+    syncReplaceUI(ep);
+    if (sameEp) box.scrollTop = prevTop;
+    updatePos();
     return;
   }
   info.textContent = `${ep.short} · ${ep.summary} · ${ep.equalCount} iguales de ${ep.total}` +
@@ -472,10 +501,13 @@ function render() {
     if (!visibleKind(p.kind)) continue;
     const l = cueDiv(0, p.a, p.kind, p.tdiff, p.delta);
     const r = cueDiv(1, p.b, p.kind, p.tdiff, p.delta);
-    L.appendChild(l); R.appendChild(r);
-    if (p.kind !== "equal") state.diffEls.push([l, r]);
+    const row = rowDiv(l, r);
+    t.appendChild(row);
+    if (p.kind !== "equal") state.diffEls.push(row);
   }
+  if (sameEp) box.scrollTop = prevTop;
   updatePos();
+  if (!sameEp && state.diffEls.length) gotoDiff(0);
 }
 function updatePos() {
   const n = state.diffEls.length;
@@ -486,8 +518,16 @@ function gotoDiff(i) {
   const n = state.diffEls.length;
   if (!n) return;
   state.diffPos = ((i % n) + n) % n;
-  state.diffEls[state.diffPos][0].scrollIntoView({ block: "center" });
-  state.diffEls[state.diffPos][1].scrollIntoView({ block: "center" });
+  for (const el of document.querySelectorAll(".vrow.current")) {
+    el.classList.remove("current");
+  }
+  const row = state.diffEls[state.diffPos];
+  row.classList.add("current");
+  const box = document.getElementById("v-table");
+  const top = box.scrollTop + row.getBoundingClientRect().top
+    - box.getBoundingClientRect().top
+    - box.clientHeight / 2 + row.clientHeight / 2;
+  box.scrollTo({ top, behavior: "auto" });
   updatePos();
 }
 
@@ -640,16 +680,6 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("keydown", e => {
     if (document.getElementById("screen-viewer").hidden) return;
     if (e.key === "F8") { e.preventDefault(); e.shiftKey ? gotoDiff(state.diffPos - 1) : gotoDiff(state.diffPos + 1); }
-  });
-  // scroll sincronizado
-  const L = document.getElementById("v-left"), R = document.getElementById("v-right");
-  L.addEventListener("scroll", () => {
-    if (!document.getElementById("v-sync").checked || state.syncLock) return;
-    state.syncLock = true; R.scrollTop = L.scrollTop; state.syncLock = false;
-  });
-  R.addEventListener("scroll", () => {
-    if (!document.getElementById("v-sync").checked || state.syncLock) return;
-    state.syncLock = true; L.scrollTop = R.scrollTop; state.syncLock = false;
   });
   // dragover visual (la ingesta real la hace Python con rutas completas)
   window.__dropSide = "a";
