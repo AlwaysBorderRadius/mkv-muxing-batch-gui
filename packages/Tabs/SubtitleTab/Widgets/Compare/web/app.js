@@ -24,10 +24,8 @@ function isStale() {
   return k !== undefined && k !== optsKey(readOpts());
 }
 function refreshStale() {
-  if (isStale()) setStatus(STALE_TXT, true);
-  else setStatus(
-    document.getElementById("v-status").dataset.stale === "1" ? "" :
-      document.getElementById("v-status").textContent, false);
+  if (isStale()) showBar(STALE_TXT, null);
+  else hideBar();
 }
 function titleFor(ep) {
   const base = "● " + ep.short + (ep.error ? " — ERROR" : "");
@@ -440,7 +438,6 @@ function render() {
   if (!ep) { renderLoading(); return; }
   const info = document.getElementById("v-info");
   refreshStale();
-  hideBar();
   setSources(ep.srcA || "", ep.srcB || "");
   if (ep.error) {
     info.textContent = `${ep.short}: ERROR — ${ep.error}`;
