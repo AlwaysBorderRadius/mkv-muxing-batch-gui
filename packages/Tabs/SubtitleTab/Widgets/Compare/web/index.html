@@ -18,7 +18,7 @@
     <button id="v-reload" title="Recargar capítulo actual">↻ Recargar</button>
     <button id="v-compare-tab" title="Comparar los capítulos del batch activo">Comparar batch</button>
     <button id="v-compare-all" title="Comparar los capítulos de todos los batches">Comparar todos</button>
-    <label title="Lee solo los bloques de subtítulos en vez del archivo entero (mucho más rápido; si falla usa mkvextract)"><input type="checkbox" id="opt-fast" checked> Extracción rápida</label>
+    <label title="Lee solo los bloques de subtítulos en vez del archivo entero (mucho más rápido; si falla usa mkvextract). Cambiarlo re-compara con las mismas marcas."><input type="checkbox" id="opt-fast" checked> Extracción rápida</label>
     <span class="vprogress" id="v-progress"></span>
   </div>
   <div class="replacebar">
@@ -30,15 +30,23 @@
   </div>
   <div id="tools-warn" class="warn" hidden></div>
   <div id="v-status" class="vinfo"></div>
+  <div class="opts-row">
   <fieldset class="opts">
-    <legend>Opciones de comparación (como SubtitleEdit)</legend>
-    <label title="Ignora etiquetas de formato y estilos al comparar"><input type="checkbox" id="opt-fmt" checked> Ignorar formato</label>
-    <label title="Trata espacios y saltos de línea como iguales"><input type="checkbox" id="opt-ws"> Ignorar espacios/saltos</label>
-    <label title="Ignora el número de línea (#) al comparar"><input type="checkbox" id="opt-num" checked> Ignorar numeración</label>
-    <label title="Diferencia máxima de tiempos para considerar dos líneas iguales">Tolerancia (ms): <input type="number" id="opt-tol" value="500" min="0" max="10000" step="100"></label>
-    <label title="Muestra los códigos {\...} de ASS tal cual; el resaltado sigue las opciones de comparación"><input type="checkbox" id="opt-codes"> Mostrar códigos ASS</label>
-    <label title="Si algún fichero lista subtítulos fuera de orden temporal, los reordena para comparar (sin modificar el fichero) y une los huecos con inicio y fin idénticos: igual si el texto coincide, modificado si cambió. Apagado = comportamiento clásico"><input type="checkbox" id="opt-xpair"> Tolerar desorden temporal</label>
+    <legend>Comparación (requiere re-comparar)</legend>
+    <label title="Cambia la comparación: ignora etiquetas de formato y estilos al decidir si dos líneas son iguales"><input type="checkbox" id="opt-fmt" checked> Ignorar formato</label>
+    <label title="Cambia la comparación: trata espacios y saltos de línea como iguales"><input type="checkbox" id="opt-ws"> Ignorar espacios/saltos</label>
+    <label title="Cambia la comparación: no marca diferencia si solo cambia el número de línea (#)"><input type="checkbox" id="opt-num" checked> Ignorar numeración</label>
+    <label title="Cambia la comparación: diferencia máxima de tiempos para considerar dos líneas iguales">Tolerancia (ms): <input type="number" id="opt-tol" value="500" min="0" max="10000" step="100"></label>
+    <label title="Cambia la comparación: muestra los códigos {...} tal cual y los incluye en el resaltado"><input type="checkbox" id="opt-codes"> Mostrar códigos ASS</label>
+    <label title="Cambia la comparación: si algún fichero lista subtítulos fuera de orden temporal, los reordena para comparar (sin modificar el fichero) y une los huecos con inicio y fin idénticos. Apagado = comportamiento clásico"><input type="checkbox" id="opt-xpair"> Tolerar desorden temporal</label>
   </fieldset>
+  <fieldset class="opts">
+    <legend>Vista (instantáneo)</legend>
+    <label title="Vista: muestra todas las líneas"><input type="radio" name="vf" value="all"> Todos</label>
+    <label title="Vista: muestra solo líneas con cambios"><input type="radio" name="vf" value="diff" checked> Diferencias</label>
+    <label title="Vista: oculta resync y solo-nº; muestra solo cambios de texto"><input type="radio" name="vf" value="text"> Solo texto</label>
+  </fieldset>
+  </div>
   <div id="v-loadbar" class="loadbar" hidden>
     <span id="v-loadlabel"></span>
     <div class="loadtrack"><div id="v-loadfill"></div></div>
@@ -61,10 +69,6 @@
     <button id="v-prev-diff">▲ Diferencia anterior</button>
     <button id="v-next-diff">▼ Diferencia siguiente</button>
     <span id="v-pos"></span>
-    <span class="spacer"></span>
-    <label title="Muestra todas las líneas"><input type="radio" name="vf" value="all"> Todos</label>
-    <label title="Muestra solo líneas con cambios"><input type="radio" name="vf" value="diff" checked> Diferencias</label>
-    <label title="Oculta resync y solo-nº; muestra solo cambios de texto"><input type="radio" name="vf" value="text"> Solo texto</label>
   </div>
   <div id="v-info" class="vinfo vinfo-bottom"></div>
 </section>

@@ -63,10 +63,12 @@ button.primary { background: var(--accent); border-color: var(--accent);
   color: #fff; font-weight: 600; padding: 8px 22px; font-size: 15px; }
 button:disabled { opacity: .5; cursor: default; }
 
-.opts { border: 1px solid var(--border); border-radius: 10px;
+.opts { border: 1px solid var(--border); border-radius: 10px; margin-top: 0;
   padding: 8px 12px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap;
   background: var(--panel); }
 .opts legend { padding: 0 6px; color: var(--muted); }
+.opts-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.opts-row .opts { flex: 1 1 280px; }
 .loadbar { display: flex; gap: 10px; align-items: center;
   background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
   padding: 6px 10px; font-size: 12px; color: var(--muted); }
@@ -83,7 +85,6 @@ button:disabled { opacity: .5; cursor: default; }
 .vbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
   background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
   padding: 8px 10px; }
-.vbar .spacer { flex: 1; }
 .vbar select { max-width: 520px; }
 .vinfo { font-weight: 600; color: var(--accent); margin: 0 2px; min-height: 1.2em; }
 .vinfo:empty { display: none; }
@@ -98,11 +99,11 @@ button:disabled { opacity: .5; cursor: default; }
   scrollbar-gutter: stable;
   user-select: text; -webkit-user-select: text; }
 .vhead { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px;
-  background: none; padding: 0; }
+  background: none; padding: 0; white-space: normal; }
 .vhead-sticky { position: sticky; top: 0; background: var(--panel);
-  z-index: 2; padding: 1px 0 0; margin: 0; }
+  z-index: 2; padding: 10px 0 8px; margin: 0; }
 .hcell { background: var(--hcell-bg); border: 1px solid var(--hcell-border);
-  border-radius: 8px; padding: 6px 10px; margin-bottom: 2px; min-width: 0;
+  border-radius: 8px; padding: 6px 10px; margin-bottom: 0; min-width: 0;
   box-shadow: 0 2px 8px var(--hcell-shadow); }
 .vtitle { font-weight: 700; font-size: 17px; line-height: 1.2; color: var(--text);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -134,7 +135,6 @@ button:disabled { opacity: .5; cursor: default; }
 .cue.gap { background: var(--red); color: var(--delta); font-style: italic; }
 .wdiff { background: var(--green-w); border-radius: 3px; }
 .vbot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.vbot .spacer { flex: 1; }
 .legend-center { text-align: center; color: var(--muted); font-size: 12px;
   margin: 0 2px; }
 

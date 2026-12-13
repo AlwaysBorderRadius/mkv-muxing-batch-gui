@@ -6,14 +6,13 @@ const state = {
   pairs: [], ep: -1, vseq: 0, cache: {}, diffEls: [], diffPos: -1,
   pollTimer: null, bulkTimer: null, renderedEp: null,
   batches: [], activeBatch: null, allPairs: {}, begun: {}, selKey: null,
-  optKey: {},
+  optKey: {}, scope: null, optsTimer: null,
 };
 function optsKey(o) {
   return JSON.stringify([!!o.fmt, !!o.ws, !!o.num, o.tol | 0, !!o.fast,
     !!o.showCodes, !!o.pairSlots]);
 }
-const STALE_TXT = "Opciones cambiadas — vuelve a comparar "
-  + "(Comparar batch / Comparar todos).";
+const STALE_TXT = "Opciones cambiadas — re-comparando automáticamente…";
 function setStatus(txt, stale) {
   const el = document.getElementById("v-status");
   el.dataset.stale = stale ? "1" : "";
@@ -131,6 +130,7 @@ function bump() {
   state.vseq++;
   clearTimeout(state.pollTimer);
   clearTimeout(state.bulkTimer);
+  clearTimeout(state.optsTimer);
   document.getElementById("v-progress").textContent = "";
   hideBar();
 }
@@ -184,6 +184,7 @@ async function beginActive(resetTitles) {
 }
 async function compareTab() {
   bump();
+  state.scope = "tab";
   if (!(await beginActive(true))) return;
   try {
     const b = await api().ui_all();
@@ -193,6 +194,7 @@ async function compareTab() {
 }
 async function compareAll() {
   bump();
+  state.scope = "all";
   const opts = readOpts();
   let r;
   try { r = await api().ui_begin_all(opts); }
@@ -323,7 +325,8 @@ async function pollBulk() {
     }
   }
   document.getElementById("v-progress").textContent =
-    b.running ? `Comparando batch… ${b.done}/${b.total}` : "";
+    b.running ? `Comparando batch… ${b.done}/${b.total}` +
+      (b.loading ? ` · ${b.loading} en curso` : "") : "";
   if (b.running) { if (vs === state.vseq) state.bulkTimer = setTimeout(pollBulk, 500); }
   else if (state.ep >= 0 && state.cache[state.ep]) render();
 }
@@ -345,7 +348,8 @@ async function pollBulkAll() {
     }
   }
   document.getElementById("v-progress").textContent =
-    b.running ? `Comparando todos… ${b.done}/${b.total}` : "";
+    b.running ? `Comparando todos… ${b.done}/${b.total}` +
+      (b.loading ? ` · ${b.loading} en curso` : "") : "";
   if (b.running) { if (vs === state.vseq) state.bulkTimer = setTimeout(pollBulkAll, 500); }
   else if (state.ep >= 0 && state.cache[state.ep]) render();
 }
@@ -474,7 +478,7 @@ function updatePos() {
   if (n === 0) { document.getElementById("v-pos").textContent = "Sin diferencias en este filtro"; return; }
   document.getElementById("v-pos").textContent = state.diffPos >= 0
     ? `Diferencia ${state.diffPos + 1}/${n}`
-    : `Diferencia 0/${n} · pulsa ▼`;
+    : `Diferencia 0/${n}`;
 }
 function gotoDiff(i) {
   const n = state.diffEls.length;
@@ -609,6 +613,15 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   for (const id of ["opt-fmt", "opt-ws", "opt-num", "opt-tol", "opt-codes", "opt-fast", "opt-xpair"]) {
     const el = document.getElementById(id);
-    if (el) el.addEventListener(el.type === "number" ? "input" : "change", refreshStale);
+    if (el) el.addEventListener("change", onOptsChange);
   }
 });
+function onOptsChange() {
+  refreshStale();
+  if (!Object.values(state.begun).some(Boolean)) return;
+  clearTimeout(state.optsTimer);
+  state.optsTimer = setTimeout(() => {
+    if (state.scope === "all") compareAll();
+    else compareTab();
+  }, 400);
+}

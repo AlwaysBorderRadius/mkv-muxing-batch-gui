@@ -842,11 +842,18 @@ class Api:
             done = len(s["cache"])
             running = s["bulk_running"]
             total = len(s["pairs"])
-        return {"running": running, "done": done, "total": total, "ready": ready}
+            loading = len(s["loading"])
+        return {
+            "running": running,
+            "done": done,
+            "total": total,
+            "ready": ready,
+            "loading": loading,
+        }
 
     def ui_bulk_all(self):
         with self._lock:
-            total_done, total_n, running, ready = 0, 0, False, []
+            total_done, total_n, running, ready, loading = 0, 0, False, [], 0
             for key in self._batch_order:
                 s = self._batches[key].get("session")
                 if s is None:
@@ -854,6 +861,7 @@ class Api:
                 total_done += len(s["cache"])
                 total_n += len(s["pairs"])
                 running = running or s["bulk_running"]
+                loading += len(s["loading"])
             active = self._batches.get(self._active_key or "", {})
             s = (active or {}).get("session")
             if s is not None:
@@ -864,6 +872,7 @@ class Api:
             "done": total_done,
             "total": total_n,
             "ready": ready,
+            "loading": loading,
         }
 
     # -- replacement ------------------------------------------------------
@@ -1042,7 +1051,7 @@ def main():
         min_size=(1024, 640),
     )
     api._window = window
-    webview.start(debug=False)
+    webview.start(debug=True)
 
 
 if __name__ == "__main__":
