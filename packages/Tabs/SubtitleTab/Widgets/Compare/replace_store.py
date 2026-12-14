@@ -31,6 +31,35 @@ def clear_replace_for_tab(tab_index: int) -> None:
         del store[key]
 
 
+def tab_used_comparator(tab_index: int) -> bool:
+    """True if the comparator stored any decision for this tab (batch)."""
+    try:
+        wanted = int(tab_index)
+    except (TypeError, ValueError):
+        return False
+    return any(
+        _tab_of_key(k) == wanted
+        for k in GlobalSetting.SUBTITLE_REPLACE_DECISIONS
+    )
+
+
+def row_will_skip_external(video_abs, tab_index) -> bool:
+    """True if this row's external will be skipped at queue build.
+
+    The tab went through the comparator but the row has no valid
+    decision (not marked), so the file is omitted instead of muxed.
+    """
+    if not video_abs:
+        return False
+    try:
+        tab = int(tab_index)
+    except (TypeError, ValueError):
+        return False
+    if not tab_used_comparator(tab):
+        return False
+    return get_replace_for_row(video_abs, tab) is None
+
+
 def prune_replace_store() -> None:
     """Drop stale entries and cap size (bounded global)."""
     store = GlobalSetting.SUBTITLE_REPLACE_DECISIONS

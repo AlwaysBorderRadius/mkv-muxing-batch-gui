@@ -500,6 +500,10 @@ button:disabled {
   margin-right: auto;
 }
 
+.pick-batch-head select {
+  max-width: 220px;
+}
+
 .pick-foot {
   display: flex;
   gap: 8px;

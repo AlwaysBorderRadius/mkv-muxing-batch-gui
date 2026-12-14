@@ -38,6 +38,9 @@ class CompareButton(QPushButton):
 
     def _on_decisions(self, decisions: list) -> None:
         stored_keys, skipped = save_compare_decisions(decisions or [])
+        parent = self.parent()
+        if hasattr(parent, "refresh_compare_marking"):
+            parent.refresh_compare_marking()
         per_batch: dict[str, int] = {}
         for key in stored_keys:
             tab = key.rsplit("||", 1)[-1]

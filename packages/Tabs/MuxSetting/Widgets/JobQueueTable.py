@@ -35,6 +35,7 @@ from packages.Tabs.MuxSetting.Widgets.StartMuxingWorker import StartMuxingWorker
 from packages.Tabs.MuxSetting.Widgets.StatusWidget import StatusWidget
 from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
     get_replace_for_row,
+    row_will_skip_external,
 )
 from packages.Widgets.AudioInfoDialog import AudioInfoDialog
 from packages.Widgets.ChapterInfoDialog import ChapterInfoDialog
@@ -535,6 +536,20 @@ class JobQueueTable(TableWidget):
         appended_tabs_order = []
         for i in GlobalSetting.SUBTITLE_FILES_LIST.keys():
             if len(GlobalSetting.SUBTITLE_FILES_LIST[i]) > new_row_id:
+                replace = (
+                    get_replace_for_row(new_job.video_name_absolute, i)
+                    if new_job.has_video
+                    else None
+                )
+                if replace is None and row_will_skip_external(
+                    new_job.video_name_absolute, i
+                ):
+                    # Tab went through the comparator but this row was not
+                    # marked: omit the external instead of adding a duplicate.
+                    new_job.subtitle_skipped_unmarked.append(
+                        GlobalSetting.SUBTITLE_FILES_LIST[i][new_row_id]
+                    )
+                    continue
                 appended_tabs_order.append(i)
                 new_job.subtitle_found = True
                 new_job.subtitle_name.append(
@@ -552,11 +567,6 @@ class JobQueueTable(TableWidget):
                 new_job.subtitle_replace_old_tid.append(None)
                 new_job.subtitle_tab_index.append(i)
 
-                replace = (
-                    get_replace_for_row(new_job.video_name_absolute, i)
-                    if new_job.has_video
-                    else None
-                )
                 if replace is not None:
                     position = len(new_job.subtitle_language) - 1
                     new_job.subtitle_language[position] = replace["language"]
@@ -590,6 +600,10 @@ class JobQueueTable(TableWidget):
                     + str(new_job.subtitle_replace_old_tid[0])
                     + " in place"
                 )
+            if new_job.subtitle_skipped_unmarked:
+                tool_tip += "\nOmitted (not marked in Compare): " + ", ".join(
+                    new_job.subtitle_skipped_unmarked
+                )
             self.setCellWidget(
                 new_row_id,
                 self.column_ids["Subtitle"],
@@ -597,19 +611,32 @@ class JobQueueTable(TableWidget):
             )
         elif subtitles_count == 0:
             new_job.subtitle_found = False
+            zero_tip = "No Subtitle File"
+            if new_job.subtitle_skipped_unmarked:
+                zero_tip = "No Subtitles (all omitted: not marked in Compare)"
             self.setCellWidget(
                 new_row_id,
                 self.column_ids["Subtitle"],
-                WarningCell(tool_tip="No Subtitle File"),
+                WarningCell(tool_tip=zero_tip),
             )
         else:
             new_job.subtitle_found = True
+            replaced = sorted(
+                {str(tid) for tid in new_job.subtitle_replace_old_tid if tid}
+            )
+            multi_tip = "Multiple Subtitles\nDouble click for more details"
+            if replaced:
+                multi_tip += "\nReplaces internal TIDs in place: " + ", ".join(
+                    replaced
+                )
+            if new_job.subtitle_skipped_unmarked:
+                multi_tip += "\nOmitted (not marked in Compare): " + ", ".join(
+                    new_job.subtitle_skipped_unmarked
+                )
             self.setCellWidget(
                 new_row_id,
                 self.column_ids["Subtitle"],
-                InfoWithOptionsCell(
-                    tool_tip="Multiple Subtitles\nDouble click for more details"
-                ),
+                InfoWithOptionsCell(tool_tip=multi_tip),
             )
 
     def apply_subtitle_start_time_sync(self, new_job, new_row_id, appended_tabs_order):

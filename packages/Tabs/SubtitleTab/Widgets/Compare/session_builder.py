@@ -152,6 +152,19 @@ def _compare_options_from_settings() -> dict:
         }
 
 
+def _compare_languages() -> list[dict]:
+    """Language choices for the pick-dialog override (Qt side only)."""
+    try:
+        from packages.Startup.PreDefined import ISO_639_2_LANGUAGES
+
+        return [
+            {"code": code, "label": display}
+            for display, code in sorted(ISO_639_2_LANGUAGES.items())
+        ]
+    except Exception:
+        return []
+
+
 def _sessions_root() -> Path:
     return GlobalFiles.AppDataFolderPath.resolve() / SESSIONS_DIRNAME
 
@@ -204,6 +217,7 @@ def write_compare_session(
     payload = {
         "batches": batches,
         "options": _compare_options_from_settings(),
+        "languages": _compare_languages(),
     }
     with open(session_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)

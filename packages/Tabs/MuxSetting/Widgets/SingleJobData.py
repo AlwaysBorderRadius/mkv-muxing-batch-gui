@@ -18,6 +18,7 @@ class SingleJobData:
         self.subtitle_set_at_top = []
         self.subtitle_replace_old_tid: list[str | None] = []
         self.subtitle_tab_index: list[int] = []
+        self.subtitle_skipped_unmarked: list[str] = []
 
         self.audio_found = False
         self.audio_name = []

@@ -1,9 +1,12 @@
 from PySide6.QtCore import Signal
-from PySide6.QtGui import Qt
+from PySide6.QtGui import Qt, QColor
 from PySide6.QtWidgets import QHeaderView, QTableWidgetItem, QAbstractItemView
 
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Tabs.GlobalSetting import GlobalSetting
+from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
+    row_will_skip_external,
+)
 from packages.Widgets.TableFixedHeader import TableFixedHeaderWidget
 from packages.Widgets.TableWidget import TableWidget
 
@@ -32,33 +35,41 @@ class SubtitleMatchingTable(TableFixedHeaderWidget):
         self.table.setRowCount(0)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
 
+    def _paint_subtitle_row(self, i, files_list, videos):
+        item = QTableWidgetItem(" " + files_list[i])
+        item.setToolTip(files_list[i])
+        video_abs = videos[i] if i < len(videos) else ""
+        if row_will_skip_external(video_abs, self.tab_index):
+            item.setForeground(QColor(Qt.GlobalColor.gray))
+            item.setToolTip(
+                files_list[i]
+                + " — se omitirá al muxar (sin marcar en Comparar)"
+            )
+        self.table.setItem(i, 0, item)
+        item = QTableWidgetItem(str(i + 1))
+        item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.table.setVerticalHeaderItem(i, item)
+
     def show_files(self):
         files_list = GlobalSetting.SUBTITLE_FILES_LIST[self.tab_index]
+        videos = list(GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST)
         self.table.setRowCount(len(files_list))
         self.table.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.ResizeToContents
         )
         for i in range(len(files_list)):
-            item = QTableWidgetItem(" " + files_list[i])
-            item.setToolTip(files_list[i])
-            self.table.setItem(i, 0, item)
-            item = QTableWidgetItem(str(i + 1))
-            item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.table.setVerticalHeaderItem(i, item)
+            self._paint_subtitle_row(i, files_list, videos)
         self.current_files_list = files_list[:]  # for copy the rel elements not refrences
 
     def show_files_after_swapping_deleting(self):
         files_list = GlobalSetting.SUBTITLE_FILES_LIST[self.tab_index]
+        videos = list(GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST)
         self.table.setRowCount(len(files_list))
+        # Repaint every row (not just changed subtitle files): a video-only
+        # reorder also changes which marking each row shows.
         for i in range(len(files_list)):
-            if files_list[i] != self.current_files_list[i]:
-                item = QTableWidgetItem(" " + files_list[i])
-                item.setToolTip(files_list[i])
-                self.table.setItem(i, 0, item)
-                item = QTableWidgetItem(str(i + 1))
-                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                self.table.setVerticalHeaderItem(i, item)
-                self.current_files_list[i] = files_list[i]
+            self._paint_subtitle_row(i, files_list, videos)
+        self.current_files_list = files_list[:]
 
     def clear_selection(self):
         self.table.clearSelection()

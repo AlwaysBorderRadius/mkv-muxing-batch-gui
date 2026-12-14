@@ -103,6 +103,7 @@ class SubtitleSelectionSetting(QGroupBox):
             self.tab_index
         )
         self.subtitle_compare_button = CompareButton(self.tab_index, parent=self)
+        self.subtitle_compare_status_label = QLabel("")
         self.subtitle_mux_order_widget = SubtitleMuxOrderWidget(self.tab_index)
         self.subtitle_match_layout = MatchSubtitleLayout(
             parent=self, tab_index=self.tab_index
@@ -197,6 +198,7 @@ class SubtitleSelectionSetting(QGroupBox):
     def setup_subtitle_compare_layout(self):
         self.subtitle_compare_layout.addWidget(self.subtitle_compare_track_comboBox)
         self.subtitle_compare_layout.addWidget(self.subtitle_compare_button)
+        self.subtitle_compare_layout.addWidget(self.subtitle_compare_status_label)
         self.subtitle_compare_layout.addStretch()
 
     def setup_subtitle_check_default_forced_layout(self):
@@ -336,6 +338,26 @@ class SubtitleSelectionSetting(QGroupBox):
                     break
         return result
 
+    def refresh_compare_marking(self) -> None:
+        """Update the compare status label and repaint file marking.
+
+        Called after comparator decisions change, on tab switch and
+        whenever the tab files (and their decisions) are cleared.
+        """
+        try:
+            marked = sum(
+                1
+                for entry in GlobalSetting.SUBTITLE_REPLACE_DECISIONS.values()
+                if isinstance(entry, dict)
+                and entry.get("tab") == self.tab_index
+            )
+        except (AttributeError, TypeError):
+            marked = 0
+        self.subtitle_compare_status_label.setText(
+            f"{marked} sustituciones preparadas" if marked else ""
+        )
+        self.show_subtitle_files_list()
+
     def show_subtitle_files_list(self):
         self.update_other_classes_variables()
         self.subtitle_match_layout.show_subtitle_files()
@@ -371,7 +393,7 @@ class SubtitleSelectionSetting(QGroupBox):
         self.subtitle_refresh_files_button.setEnabled(True)
         self.subtitle_source_lineEdit.set_text_safe_change("")
         self.is_drag_and_drop = False
-        self.show_subtitle_files_list()
+        self.refresh_compare_marking()
 
     def change_global_subtitle_list(self):
         GlobalSetting.SUBTITLE_TAB_ENABLED[self.tab_index] = (
@@ -446,7 +468,7 @@ class SubtitleSelectionSetting(QGroupBox):
             GlobalSetting.LAST_DIRECTORY_PATH = self.folder_path
 
     def tab_clicked(self):
-        self.show_subtitle_files_list()
+        self.refresh_compare_marking()
         self.show_video_files_list()
         self.subtitle_track_name_comboBox.refresh_favorites()
         self.subtitle_compare_track_comboBox.refresh_tracks()
