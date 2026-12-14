@@ -91,6 +91,9 @@ class TabsManager(QTabWidget):
         self.mux_setting_tab.update_task_bar_clear_signal.connect(
             self.update_task_bar_clear_signal.emit
         )
+        self.mux_setting_tab.update_task_bar_clear_signal.connect(
+            self.subtitle_tab.refresh_all_compare_locks
+        )
         self.currentChanged.connect(self.current_tab_changed)
         self.theme_button.dark_mode_updated_signal.connect(self.update_theme_mode_state)
 

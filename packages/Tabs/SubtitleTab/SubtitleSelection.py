@@ -53,6 +53,7 @@ from packages.Tabs.SubtitleTab.Widgets.Compare.CompareInternalTrackComboBox impo
 )
 from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
     clear_replace_for_tab,
+    tab_used_comparator,
 )
 from packages.Widgets.RefreshFilesButton import RefreshFilesButton
 from packages.Widgets.InvalidPathDialog import InvalidPathDialog
@@ -353,10 +354,32 @@ class SubtitleSelectionSetting(QGroupBox):
             )
         except (AttributeError, TypeError):
             marked = 0
-        self.subtitle_compare_status_label.setText(
-            f"{marked} sustituciones preparadas" if marked else ""
-        )
+        if marked:
+            if GlobalSetting.JOB_QUEUE_EMPTY:
+                suffix = " · pestaña bloqueada"
+            else:
+                suffix = " · bloqueada por la cola"
+            self.subtitle_compare_status_label.setText(
+                f"{marked} sustituciones preparadas{suffix}"
+            )
+        else:
+            self.subtitle_compare_status_label.setText("")
         self.show_subtitle_files_list()
+
+    def update_structure_lock(self) -> None:
+        """Lock file-structure editing while this tab holds decisions.
+
+        Same treatment as a built queue, except Compare stays enabled:
+        unmarking in the dialog + Accept is the way back to editing.
+        """
+        if not GlobalSetting.JOB_QUEUE_EMPTY:
+            return  # queue lock rules apply
+        if tab_used_comparator(self.tab_index):
+            self.disable_editable_widgets()
+            self.subtitle_compare_track_comboBox.setEnabled(True)
+            self.subtitle_compare_button.setEnabled(True)
+        else:
+            self.enable_editable_widgets()
 
     def show_subtitle_files_list(self):
         self.update_other_classes_variables()
@@ -394,6 +417,7 @@ class SubtitleSelectionSetting(QGroupBox):
         self.subtitle_source_lineEdit.set_text_safe_change("")
         self.is_drag_and_drop = False
         self.refresh_compare_marking()
+        self.update_structure_lock()
 
     def change_global_subtitle_list(self):
         GlobalSetting.SUBTITLE_TAB_ENABLED[self.tab_index] = (
@@ -444,6 +468,8 @@ class SubtitleSelectionSetting(QGroupBox):
             GlobalSetting.SUBTITLE_SET_ORDER[self.tab_index] = -1
             GlobalSetting.SUBTITLE_TAB_ENABLED[self.tab_index] = False
             GlobalSetting.SUBTITLE_LANGUAGE[self.tab_index] = ""
+            self.refresh_compare_marking()
+            self.update_structure_lock()
 
     def mousePressEvent(self, Qmouseevent: QMouseEvent):
         if Qmouseevent.buttons() == Qt.MouseButton.RightButton:
@@ -482,6 +508,7 @@ class SubtitleSelectionSetting(QGroupBox):
             self.update_subtitle_set_default_forced_state()
             self.update_sync_widgets_state()
             self.subtitle_mux_order_widget.check_current_status()
+        self.update_structure_lock()
 
     def update_sync_widgets_state(self):
         self.subtitle_set_as_reference_checkBox.update_check_state()

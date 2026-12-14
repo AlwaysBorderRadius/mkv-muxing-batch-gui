@@ -155,6 +155,19 @@ class SubtitleTabManager(GlobalSetting):
     def update_is_there_old_files(self, new_state):
         self.subtitle_tab_delete_button.set_is_there_old_file(new_state)
 
+    def refresh_all_compare_locks(self) -> None:
+        """Repaint compare marking on every subtitle tab.
+
+        Connected to the queue-cleared signal: tabs locked by finished
+        jobs (or by comparator decisions) unlock without needing a
+        tab switch.
+        """
+        for tab in list(self.subtitle_tabs):
+            if hasattr(tab, "refresh_compare_marking"):
+                tab.refresh_compare_marking()
+            if hasattr(tab, "update_structure_lock"):
+                tab.update_structure_lock()
+
     def update_is_subtitle_enabled(self):
         for state in GlobalSetting.SUBTITLE_TAB_ENABLED.values():
             if state:

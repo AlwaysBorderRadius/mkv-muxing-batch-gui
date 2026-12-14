@@ -147,11 +147,20 @@ class CompareLauncher(QObject):
             self.failed_signal.emit("Comparator finished with no result path.")
             self._release()
             return
-        decisions, error = read_compare_result(self._result_path)
+        decisions, tabs, error = read_compare_result(self._result_path)
         if decisions:
             # Decisions win: result file is the source of truth even on
             # non-zero exit (e.g. window closed right after applying).
             self.finished_ok_signal.emit(decisions)
+        elif not error and not crashed and exit_code == 0:
+            # Result file exists but holds no decisions: the user
+            # explicitly applied an empty selection -> clear the scope.
+            from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
+                clear_tabs_replace,
+            )
+
+            clear_tabs_replace(tabs)
+            self.finished_ok_signal.emit([])
         elif crashed or exit_code != 0:
             detail = error or "no result written"
             self.failed_signal.emit(f"Comparator failed (code {exit_code}): {detail}")

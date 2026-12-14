@@ -35,6 +35,7 @@ from packages.Tabs.MuxSetting.Widgets.StartMuxingWorker import StartMuxingWorker
 from packages.Tabs.MuxSetting.Widgets.StatusWidget import StatusWidget
 from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
     get_replace_for_row,
+    resolve_replace_language,
     row_will_skip_external,
 )
 from packages.Widgets.AudioInfoDialog import AudioInfoDialog
@@ -569,7 +570,9 @@ class JobQueueTable(TableWidget):
 
                 if replace is not None:
                     position = len(new_job.subtitle_language) - 1
-                    new_job.subtitle_language[position] = replace["language"]
+                    new_job.subtitle_language[position] = resolve_replace_language(
+                        replace
+                    )
                     new_job.subtitle_track_name[position] = replace["track_name"]
                     new_job.subtitle_set_default[position] = replace["default"]
                     new_job.subtitle_set_forced[position] = replace["forced"]

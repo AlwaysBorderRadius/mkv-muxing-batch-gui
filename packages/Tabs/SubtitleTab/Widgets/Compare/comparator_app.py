@@ -165,21 +165,7 @@ def load_session_file(path):
                 "internal_ref": ref,
             }
         )
-    raw_langs = data.get("languages", [])
-    langs = (
-        [
-            {"code": str(e.get("code", "")), "label": str(e.get("label", "") or e.get("code", ""))}
-            for e in raw_langs
-            if isinstance(e, dict) and str(e.get("code", ""))
-        ]
-        if isinstance(raw_langs, list)
-        else []
-    )
-    return {
-        "batches": out,
-        "options": data.get("options", {}),
-        "languages": langs,
-    }
+    return {"batches": out, "options": data.get("options", {})}
 
 
 class EpisodeResult:
@@ -282,8 +268,6 @@ class Api:
         self._result_path = None
         self._session_path = None
         self._default_opts: dict = {}
-        self._languages: list = []
-        self._lang_codes: set = set()
 
     # -- multi-batch session -------------------------------------------
     def _resolve_batch_track(self, b: dict) -> None:
@@ -312,17 +296,11 @@ class Api:
                 return
 
     def load_batches(self, batches, result_path=None, options=None,
-                     session_path=None, languages=None):
+                     session_path=None):
         """Preload batches from session.json. No compare starts here."""
         self._result_path = result_path
         self._session_path = session_path
         self._default_opts = dict(options or {})
-        self._languages = [e for e in (languages or []) if isinstance(e, dict)]
-        self._lang_codes = {
-            str(e.get("code", "")).lower()
-            for e in self._languages
-            if str(e.get("code", ""))
-        }
         try:
             self._cache_ttl_days = max(1, int(self._default_opts.get("cacheTtl", 7)))
         except (TypeError, ValueError):
@@ -512,8 +490,6 @@ class Api:
             "progress": {},
             "gen": {},
             "replace": {},
-            "replace_lang": {},
-            "replace_lang_batch": {},
             "fast": bool((opts or {}).get("fast", True)),
             "owner": owner if owner is not None else self._active_key,
             "track": track
@@ -547,12 +523,6 @@ class Api:
             )
             # Keep user marks across re-compare (same file pairs).
             s["replace"] = dict((b.get("session") or {}).get("replace", {}))
-            s["replace_lang"] = dict(
-                (b.get("session") or {}).get("replace_lang", {})
-            )
-            s["replace_lang_batch"] = dict(
-                (b.get("session") or {}).get("replace_lang_batch", {})
-            )
             self._session = s
             b["session"] = s
             self._default_opts = self._canon_opts(opts, self._default_opts)
@@ -581,12 +551,6 @@ class Api:
                 )
                 # Keep user marks across re-compare (same file pairs).
                 s["replace"] = dict((b.get("session") or {}).get("replace", {}))
-                s["replace_lang"] = dict(
-                    (b.get("session") or {}).get("replace_lang", {})
-                )
-                s["replace_lang_batch"] = dict(
-                    (b.get("session") or {}).get("replace_lang_batch", {})
-                )
                 b["session"] = s
                 if key == self._active_key:
                     self._session = s
@@ -1074,25 +1038,14 @@ class Api:
                         "key": key,
                         "label": b.get("label", ""),
                         "items": items,
-                        "langOverride": (
-                            (s.get("replace_lang_batch", {}) or {}).get(key, "")
-                            if s
-                            else ""
-                        ),
                     }
                 )
-        return {"batches": out, "languages": list(self._languages)}
+        return {"batches": out}
 
-    def ui_replace_set(self, sel, langs=None):
-        """Exact replace selection across batches (from the pick dialog).
-
-        `langs` maps batch key to a language code forced on that batch's
-        marked decisions (empty/unknown inherits the internal track tag).
-        """
+    def ui_replace_set(self, sel):
+        """Exact replace selection across batches (from the pick dialog)."""
         if not isinstance(sel, dict):
             return {"error": "Selección no válida"}
-        if langs is not None and not isinstance(langs, dict):
-            return {"error": "Idiomas no válidos"}
         marked = 0
         state_map = {}
         warnings = []
@@ -1102,7 +1055,7 @@ class Api:
                 b = self._batches.get(key)
                 s = b.get("session") if b else None
                 if s is None:
-                    if idxs or (langs or {}).get(key):
+                    if idxs:
                         warnings.append(
                             f"lote {(b or {}).get('label', key)} sin comparar, ignorado"
                         )
@@ -1111,19 +1064,8 @@ class Api:
                     wanted = {int(i) for i in (idxs or [])}
                 except (TypeError, ValueError):
                     continue
-                raw_code = str((langs or {}).get(key, "") or "")
-                code = raw_code.lower()
-                if raw_code and code not in self._lang_codes:
-                    warnings.append(
-                        f"idioma no reconocido en lote {(b or {}).get('label', key)}, "
-                        "se hereda"
-                    )
-                    code = ""
                 rep = s.setdefault("replace", {})
                 rep.clear()
-                lang_map = s.setdefault("replace_lang", {})
-                lang_map.clear()
-                batch_map = s.setdefault("replace_lang_batch", {})
                 pairs = s.get("pairs", [])
                 for idx in wanted:
                     if idx < 0 or idx >= len(pairs):
@@ -1134,13 +1076,7 @@ class Api:
                     if (res.stats.get("diff", 0) or 0) <= 0:
                         continue
                     rep[idx] = True
-                    if code:
-                        lang_map[idx] = code
                     marked += 1
-                if code and rep:
-                    batch_map[key] = code
-                else:
-                    batch_map.pop(key, None)
                 state_map[key] = {str(k): True for k in rep}
         out = {"ok": True, "marked": marked, "replace": state_map}
         if warnings:
@@ -1153,6 +1089,16 @@ class Api:
             return {"replace": {}}
         with self._lock:
             return {"replace": {str(k): bool(v) for k, v in s.get("replace", {}).items()}}
+
+    def ui_close(self):
+        """Close the viewer window (called after a successful apply)."""
+        try:
+            if self._window is not None:
+                self._window.destroy()
+                self._window = None
+        except Exception:
+            pass
+        return {"ok": True}
 
     def ui_apply_replace(self):
         """Dump result.json with marked decisions. Never muxes."""
@@ -1178,12 +1124,11 @@ class Api:
                         (b or {}).get("label", ""),
                         list(s.get("pairs", [])),
                         dict(s.get("replace", {})),
-                        dict(s.get("replace_lang", {})),
                         dict(s.get("cache", {})),
                     )
                 )
         decisions = []
-        for key, label, pairs, rep, lang_map, cache in snap:
+        for key, label, pairs, rep, cache in snap:
             for idx, (pa, pb) in enumerate(pairs):
                 if not rep.get(idx):
                     continue
@@ -1191,7 +1136,6 @@ class Api:
                 if res is None or res.error:
                     continue
                 track = res.track or {}
-                lang = lang_map.get(idx) or track.get("language") or ""
                 decisions.append(
                     {
                         "batch_key": key,
@@ -1201,7 +1145,7 @@ class Api:
                         "internal_tid": res.tid,
                         "internal_props": {
                             "id": track.get("id"),
-                            "language": lang,
+                            "language": track.get("language") or "",
                             "name": track.get("name") or "",
                             "codec": track.get("codec") or "",
                             "codec_id": track.get("codec_id") or "",
@@ -1219,7 +1163,15 @@ class Api:
         try:
             tmp = self._result_path + ".part"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"decisions": decisions}, f, ensure_ascii=False, indent=2)
+                json.dump(
+                    {
+                        "decisions": decisions,
+                        "tabs": [k for k, _, _, _, _ in snap],
+                    },
+                    f,
+                    ensure_ascii=False,
+                    indent=2,
+                )
             os.replace(tmp, self._result_path)
         except OSError as e:
             return {"error": f"Could not write result file: {e}"}
@@ -1274,7 +1226,6 @@ def main():
         result_path=args.result,
         options=data.get("options", {}),
         session_path=args.session,
-        languages=data.get("languages", []),
     )
     try:
         ttl = int((data.get("options", {}) or {}).get("cacheTtl", CACHE_TTL_DAYS))

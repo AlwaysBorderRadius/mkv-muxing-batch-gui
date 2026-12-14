@@ -41,6 +41,8 @@ class CompareButton(QPushButton):
         parent = self.parent()
         if hasattr(parent, "refresh_compare_marking"):
             parent.refresh_compare_marking()
+        if hasattr(parent, "update_structure_lock"):
+            parent.update_structure_lock()
         per_batch: dict[str, int] = {}
         for key in stored_keys:
             tab = key.rsplit("||", 1)[-1]
@@ -59,6 +61,11 @@ class CompareButton(QPushButton):
             + (f" ({summary})" if summary else "")
             + ".\nRebuild the queue in Mux Setting to include them."
         )
+        if not stored_keys and not skipped:
+            message = (
+                "Substitutions cleared.\n"
+                "Rebuild the queue in Mux Setting to include them."
+            )
         if skipped:
             skipped_lines = "\n".join(f"- {reason}" for reason in skipped[:8])
             message += "\n\nSkipped:\n" + skipped_lines

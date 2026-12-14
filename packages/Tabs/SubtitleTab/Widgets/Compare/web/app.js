@@ -7,7 +7,6 @@ const state = {
   pollTimer: null, bulkTimer: null, renderedEp: null,
   batches: [], activeBatch: null, allPairs: {}, begun: {}, selKey: null,
   optKey: {}, scope: null, optsTimer: null, pickTab: null, pickData: [],
-  pickLangs: [],
 };
 function optsKey(o) {
   return JSON.stringify([!!o.fmt, !!o.ws, !!o.num, o.tol | 0, !!o.fast,
@@ -567,7 +566,6 @@ async function openReplacePicker() {
     return;
   }
   state.pickData = data.batches;
-  state.pickLangs = data.languages || [];
   state.pickTab = data.batches.some(b => b.key === state.activeBatch)
     ? state.activeBatch : data.batches[0].key;
   paintPickerTabs();
@@ -625,21 +623,6 @@ function paintPickerList() {
     none.title = "Desmarcar este lote";
     none.addEventListener("click", () => setPickerAll(false, b.key));
     head.appendChild(none);
-    const langSel = document.createElement("select");
-    langSel.title = "Idioma forzado para los sustituidos de este lote (vacío = heredar de la pista)";
-    langSel.dataset.langBatch = b.key;
-    const inherit = document.createElement("option");
-    inherit.value = "";
-    inherit.textContent = "Heredar idioma";
-    langSel.appendChild(inherit);
-    for (const lang of (state.pickLangs || [])) {
-      const opt = document.createElement("option");
-      opt.value = lang.code || "";
-      opt.textContent = lang.label || lang.code || "";
-      langSel.appendChild(opt);
-    }
-    if (b.langOverride) langSel.value = b.langOverride;
-    head.appendChild(langSel);
     sec.appendChild(head);
     if (!b.items || !b.items.length) {
       const p = document.createElement("div");
@@ -705,12 +688,8 @@ async function acceptReplacePicker() {
     if (!sel[k]) sel[k] = [];
     if (cb.checked && !cb.disabled) sel[k].push(+cb.dataset.idx);
   });
-  const langs = {};
-  document.querySelectorAll("#v-pick-list select[data-lang-batch]").forEach(dd => {
-    if (dd.value) langs[dd.dataset.langBatch] = dd.value;
-  });
   let r;
-  try { r = await api().ui_replace_set(sel, langs); }
+  try { r = await api().ui_replace_set(sel); }
   catch (e) { alert("Error: " + (e && e.message ? e.message : e)); return; }
   if (r && r.error) { alert(r.error); return; }
   const active = (r && r.replace && state.activeBatch != null)
@@ -737,8 +716,10 @@ async function applyReplace() {
   try {
     const r = await api().ui_apply_replace();
     if (!r || r.error) { alert((r && r.error) || "No se pudo aplicar"); return; }
-    if (!r.count) { alert("No hay capítulos marcados para sustituir."); return; }
-    alert(`Sustitución preparada: ${r.count} capítulos.\nVuelve a la GUI principal.`);
+    if (!r.count) {
+      if (!confirm("No hay capítulos marcados. ¿Limpiar las sustituciones preparadas y cerrar?")) return;
+    }
+    try { await api().ui_close(); } catch (e) {}
   } catch (e) {
     alert("Error: " + (e && e.message ? e.message : e));
   }

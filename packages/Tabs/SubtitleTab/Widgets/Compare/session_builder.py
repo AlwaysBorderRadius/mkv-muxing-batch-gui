@@ -152,19 +152,6 @@ def _compare_options_from_settings() -> dict:
         }
 
 
-def _compare_languages() -> list[dict]:
-    """Language choices for the pick-dialog override (Qt side only)."""
-    try:
-        from packages.Startup.PreDefined import ISO_639_2_LANGUAGES
-
-        return [
-            {"code": code, "label": display}
-            for display, code in sorted(ISO_639_2_LANGUAGES.items())
-        ]
-    except Exception:
-        return []
-
-
 def _sessions_root() -> Path:
     return GlobalFiles.AppDataFolderPath.resolve() / SESSIONS_DIRNAME
 
@@ -217,7 +204,6 @@ def write_compare_session(
     payload = {
         "batches": batches,
         "options": _compare_options_from_settings(),
-        "languages": _compare_languages(),
     }
     with open(session_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
@@ -236,16 +222,25 @@ def read_compare_session_options(session_path) -> dict:
     return dict(opts) if isinstance(opts, dict) else {}
 
 
-def read_compare_result(result_path: Path) -> tuple[list[dict], str | None]:
-    """Read result.json. Return (decisions, error). Missing file = cancelled."""
+def read_compare_result(
+    result_path: Path,
+) -> tuple[list[dict], list, str | None]:
+    """Read result.json. Return (decisions, scope tabs, error).
+
+    Missing file = cancelled (review-only close). An existing file with
+    no decisions = the user explicitly applied an empty selection.
+    """
     try:
         if not result_path.exists():
-            return [], "Comparator closed without applying (no result.json)."
+            return [], [], "Comparator closed without applying (no result.json)."
         with open(result_path, "r", encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError) as e:
-        return [], f"Could not read result file: {e}"
+        return [], [], f"Could not read result file: {e}"
     decisions = data.get("decisions", [])
     if not isinstance(decisions, list):
-        return [], "result.json has unexpected format."
-    return decisions, None
+        return [], [], "result.json has unexpected format."
+    tabs = data.get("tabs", [])
+    if not isinstance(tabs, list):
+        tabs = []
+    return decisions, tabs, None

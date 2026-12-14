@@ -31,6 +31,32 @@ def clear_replace_for_tab(tab_index: int) -> None:
         del store[key]
 
 
+def clear_tabs_replace(tabs) -> int:
+    """Drop stored decisions for the given tabs (dialog scope)."""
+    store = GlobalSetting.SUBTITLE_REPLACE_DECISIONS
+    wanted = set()
+    for tab in tabs or []:
+        try:
+            wanted.add(int(tab))
+        except (TypeError, ValueError):
+            continue
+    doomed = [
+        k for k in store
+        if _tab_of_key(k) is not None and _tab_of_key(k) in wanted
+    ]
+    for key in doomed:
+        del store[key]
+    return len(doomed)
+
+
+def clear_all_replace() -> int:
+    """Drop every stored decision. Used when Apply carries none."""
+    store = GlobalSetting.SUBTITLE_REPLACE_DECISIONS
+    count = len(store)
+    store.clear()
+    return count
+
+
 def tab_used_comparator(tab_index: int) -> bool:
     """True if the comparator stored any decision for this tab (batch)."""
     try:
@@ -58,6 +84,37 @@ def row_will_skip_external(video_abs, tab_index) -> bool:
     if not tab_used_comparator(tab):
         return False
     return get_replace_for_row(video_abs, tab) is None
+
+
+def resolve_replace_language(replace: dict) -> str:
+    """Language for a replaced row: bulk retag wins over inherited tag.
+
+    If the user retagged the old track via Modify old tracks, the new
+    (replacing) track must carry the fixed tag instead of the stale
+    internal one. Falls back to the decision's inherited language.
+    """
+    base = str((replace or {}).get("language") or "")
+    # NOTE: bulk.language may hold a raw BCP 47 code unknown to the
+    # display list (e.g. es-419); the strict display check below then
+    # falls back to inherit instead of propagating it. Safe default;
+    # revisit only if retags with rare codes must carry over.
+    try:
+        if not GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_MODIFIED_ACTIVATED:
+            return base
+        tid = str((replace or {}).get("old_tid") or "")
+        if not tid:
+            return base
+        bulk = GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_BULK_SETTING.get(tid)
+        if bulk is None:
+            return base
+        lang = str(getattr(bulk, "language", "") or "")
+        if not lang or lang == "[Old]":
+            return base
+        if lang not in ISO_639_2_LANGUAGES:
+            return base
+        return lang
+    except (AttributeError, TypeError):
+        return base
 
 
 def prune_replace_store() -> None:
