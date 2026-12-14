@@ -286,11 +286,13 @@ async function pollEp() {
 }
 function showProgress(p) {
   if (state.ep < 0 || !state.pairs.length) return;
-  const base = state.pairs[state.ep];
-  if (p.stage === "extract" && Number.isFinite(p.pct) && p.pct >= 0) showBar(`${base} · extrayendo pista… ${p.pct}%`, p.pct);
-  else if (p.stage === "align") showBar(`${base} · alineando…`, null);
-  else if (p.stage === "parse" || p.stage === "cache") showBar(`${base} · leyendo subtítulos…`, null);
-  else showBar(`${base} · cargando…`, null);
+  const base = state.pairs[state.ep] ?? "";
+  const prefix = base ? `${base} · ` : "";
+  if (p.stage === "extract" && Number.isFinite(p.pct) && p.pct >= 0) showBar(`${prefix}extrayendo pista… ${p.pct}%`, p.pct);
+  else if (p.stage === "align") showBar(`${prefix}alineando…`, null);
+  else if (p.stage === "cache") showBar(`${prefix}comparando…`, null);
+  else if (p.stage === "parse") showBar(`${prefix}leyendo subtítulos…`, null);
+  else showBar(`${prefix}cargando…`, null);
 }
 async function reloadEp() {
   if (state.ep < 0 || !state.pairs.length) return;
@@ -381,20 +383,9 @@ function visibleKind(k) {
 }
 function renderLoading() {
   const label = state.pairs[state.ep] ?? "";
-  showBar(`${label} · extrayendo y comparando…`, null);
+  showBar(label ? `${label} · cargando…` : "cargando…", null);
   document.getElementById("v-info").textContent = "";
-  const t = document.getElementById("v-rows");
-  t.innerHTML = "";
-  const row = document.createElement("div");
-  row.className = "vrow";
-  const cell = document.createElement("div");
-  cell.className = "vrow-full";
-  const d = document.createElement("div");
-  d.className = "cue";
-  d.textContent = "Cargando…\nExtrayendo subtítulos y comparando este capítulo.";
-  cell.appendChild(d);
-  row.appendChild(cell);
-  t.appendChild(row);
+  document.getElementById("v-rows").innerHTML = "";
   state.diffEls = []; state.diffPos = -1;
   document.getElementById("v-pos").textContent = "";
   syncReplaceUI({ error: true });
@@ -471,7 +462,7 @@ function render() {
     t.appendChild(row);
     syncReplaceUI(ep);
     if (sameEp) box.scrollTop = prevTop;
-    updatePos();
+    document.getElementById("v-pos").textContent = "";
     return;
   }
   info.textContent = `${ep.summary} · ${ep.equalCount} iguales de ${ep.total}` +
@@ -485,6 +476,18 @@ function render() {
     if (state.selKey && row.dataset.key === state.selKey) row.classList.add("sel");
     t.appendChild(row);
     if (p.kind !== "equal") state.diffEls.push(row);
+  }
+  if (!t.children.length) {
+    const row = document.createElement("div");
+    row.className = "vrow";
+    const cell = document.createElement("div");
+    cell.className = "vrow-full";
+    const d = document.createElement("div");
+    d.className = "cue cue-empty";
+    d.textContent = "Sin diferencias en este filtro";
+    cell.appendChild(d);
+    row.appendChild(cell);
+    t.appendChild(row);
   }
   if (sameEp) box.scrollTop = prevTop;
   updatePos();
@@ -571,6 +574,113 @@ async function replaceAll(on) {
     alert("Error: " + (e && e.message ? e.message : e));
   }
 }
+function setPickerVisible(on) {
+  document.getElementById("v-pick-overlay").hidden = !on;
+  const target = on ? "v-pick-ok" : "v-replace-pick";
+  const el = document.getElementById(target);
+  if (el) el.focus();
+}
+async function openReplacePicker() {
+  let data;
+  try { data = await api().ui_replace_candidates(); }
+  catch (e) { alert("Error: " + (e && e.message ? e.message : e)); return; }
+  if (!data || !data.batches || !data.batches.length) {
+    alert("Sin batches para elegir.");
+    return;
+  }
+  const list = document.getElementById("v-pick-list");
+  list.innerHTML = "";
+  for (const b of data.batches) {
+    const head = document.createElement("div");
+    head.className = "pick-batch";
+    head.textContent = b.label || b.key;
+    list.appendChild(head);
+    if (!b.items || !b.items.length) {
+      const p = document.createElement("div");
+      p.className = "pick-item pick-pending";
+      p.textContent = "Sin capítulos en este lote";
+      list.appendChild(p);
+      continue;
+    }
+    const anyMarked = b.items.some(it => it.replace && !it.pending && !it.error && (it.diff > 0));
+    for (const it of b.items) {
+      const lab = document.createElement("label");
+      const usable = !it.pending && !it.error && (it.diff > 0);
+      lab.className = "pick-item" + (usable ? "" : " pick-pending");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.dataset.batch = b.key;
+      cb.dataset.idx = it.idx;
+      if (!usable) {
+        cb.disabled = true;
+        cb.checked = false;
+      } else {
+        cb.checked = anyMarked ? !!it.replace : true;
+      }
+      lab.appendChild(cb);
+      const txt = document.createElement("span");
+      txt.textContent = it.short || ("Capítulo " + (it.idx + 1));
+      lab.appendChild(txt);
+      if (usable && it.summary) {
+        const sum = document.createElement("span");
+        sum.className = "pick-sum";
+        sum.textContent = it.summary;
+        lab.appendChild(sum);
+      } else if (it.error) {
+        const sum = document.createElement("span");
+        sum.className = "pick-sum";
+        sum.textContent = "ERROR — " + it.error;
+        lab.appendChild(sum);
+      } else if (it.pending) {
+        const sum = document.createElement("span");
+        sum.className = "pick-sum";
+        sum.textContent = "sin comparar";
+        lab.appendChild(sum);
+      } else if (!it.error) {
+        const sum = document.createElement("span");
+        sum.className = "pick-sum";
+        sum.textContent = "sin cambios";
+        lab.appendChild(sum);
+      }
+      list.appendChild(lab);
+    }
+  }
+  setPickerVisible(true);
+}
+function setPickerAll(on) {
+  document.querySelectorAll("#v-pick-list input[type=checkbox]").forEach(cb => {
+    if (!cb.disabled) cb.checked = on;
+  });
+}
+async function acceptReplacePicker() {
+  const sel = {};
+  document.querySelectorAll("#v-pick-list input[type=checkbox]").forEach(cb => {
+    const k = cb.dataset.batch;
+    if (!sel[k]) sel[k] = [];
+    if (cb.checked && !cb.disabled) sel[k].push(+cb.dataset.idx);
+  });
+  let r;
+  try { r = await api().ui_replace_set(sel); }
+  catch (e) { alert("Error: " + (e && e.message ? e.message : e)); return; }
+  if (r && r.error) { alert(r.error); return; }
+  const active = (r && r.replace && state.activeBatch != null)
+    ? r.replace[state.activeBatch] || {}
+    : {};
+  for (const k of Object.keys(state.cache)) {
+    const ep = state.cache[k];
+    if (!ep || ep.error) continue;
+    ep.replace = !!active[String(k)] && (ep.diffCount || 0) > 0;
+    const el = document.getElementById("v-ep");
+    if (el && el.options[+k + 1]) {
+      const base = el.options[+k + 1].textContent.replace(" [SUSTITUIR]", "");
+      el.options[+k + 1].textContent = base + (ep.replace ? " [SUSTITUIR]" : "");
+    }
+  }
+  syncReplaceUI(state.cache[state.ep] || {});
+  updateReplaceCount();
+  setPickerVisible(false);
+  alert(`Selección aplicada: ${r ? r.marked : 0} capítulos marcados en total.`);
+}
 async function applyReplace() {
   if (!confirm("¿Escribir result.json con lo marcado en TODOS los batches y cerrar?")) return;
   try {
@@ -596,6 +706,15 @@ document.addEventListener("DOMContentLoaded", () => {
   if (vReplaceClear) vReplaceClear.addEventListener("click", () => replaceAll(false));
   const vApply = document.getElementById("v-apply");
   if (vApply) vApply.addEventListener("click", applyReplace);
+  const vPick = document.getElementById("v-replace-pick");
+  if (vPick) vPick.addEventListener("click", openReplacePicker);
+  document.getElementById("v-pick-cancel").addEventListener("click", () => setPickerVisible(false));
+  document.getElementById("v-pick-all").addEventListener("click", () => setPickerAll(true));
+  document.getElementById("v-pick-none").addEventListener("click", () => setPickerAll(false));
+  document.getElementById("v-pick-ok").addEventListener("click", acceptReplacePicker);
+  document.getElementById("v-pick-overlay").addEventListener("click", e => {
+    if (e.target.id === "v-pick-overlay") setPickerVisible(false);
+  });
 
   // visor
   document.getElementById("v-rows").addEventListener("click", e => {
@@ -627,6 +746,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("v-next-diff").addEventListener("click", () => gotoDiff(state.diffPos + 1));
   document.addEventListener("keydown", e => {
     if (e.key === "Escape") {
+      if (!document.getElementById("v-pick-overlay").hidden) { setPickerVisible(false); return; }
       state.selKey = null;
       document.querySelectorAll("#v-rows .vrow.sel").forEach(x => x.classList.remove("sel"));
     }

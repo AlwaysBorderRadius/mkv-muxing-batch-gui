@@ -23,6 +23,7 @@
   <div class="replacebar">
     <label><input type="checkbox" id="v-replace"> Sustituir este capítulo</label>
     <button id="v-replace-all" title="Marca los capítulos con cambios del batch activo">Marcar todos con cambios</button>
+    <button id="v-replace-pick" title="Elegir qué capítulos sustituir en todos los batches">Elegir…</button>
     <button id="v-replace-clear" title="Desmarca todo">Desmarcar todo</button>
     <button id="v-apply" class="primary" title="Escribe result.json y cierra">Aplicar sustitución</button>
     <span class="vprogress" id="v-replace-count"></span>
@@ -65,6 +66,19 @@
     <label title="Oculta resync y solo-nº; muestra solo cambios de texto"><input type="radio" name="vf" value="text"> Solo texto</label>
   </div>
   <div id="v-info" class="vinfo vinfo-bottom"></div>
+  <div id="v-pick-overlay" class="pick-overlay" hidden>
+    <div class="pick-dialog" role="dialog" aria-label="Elegir capítulos a sustituir">
+      <h3>Elegir capítulos a sustituir</h3>
+      <div id="v-pick-list" class="pick-list"></div>
+      <div class="pick-foot">
+        <button id="v-pick-all" title="Marcar todos los comparados con cambios">Todos</button>
+        <button id="v-pick-none" title="Desmarcar todos">Ninguno</button>
+        <span class="spacer"></span>
+        <button id="v-pick-cancel">Cancelar</button>
+        <button id="v-pick-ok" class="primary" title="Aplica la selección en todos los batches">Aceptar</button>
+      </div>
+    </div>
+  </div>
 </section>
 
 <script src="app.js"></script>

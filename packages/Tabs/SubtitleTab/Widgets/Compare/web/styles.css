@@ -400,6 +400,89 @@ button:disabled {
   font-style: italic;
 }
 
+.cue-empty {
+  text-align: center;
+  color: var(--muted);
+  font-style: italic;
+  background: none;
+  border: 1px dashed var(--border);
+}
+
+.pick-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+}
+
+.pick-overlay[hidden] {
+  display: none;
+}
+
+.pick-dialog {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  max-width: 640px;
+  width: min(640px, 90vw);
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--text);
+}
+
+.pick-dialog h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.pick-list {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.pick-batch {
+  font-weight: 700;
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.pick-item {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 13px;
+  padding: 2px 4px;
+}
+
+.pick-item .pick-sum {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pick-item.pick-pending {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.pick-foot {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.pick-foot .spacer {
+  flex: 1;
+}
+
 .wdiff {
   background: var(--green-w);
   border-radius: 3px;

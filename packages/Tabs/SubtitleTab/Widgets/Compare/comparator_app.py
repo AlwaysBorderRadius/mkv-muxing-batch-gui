@@ -885,8 +885,19 @@ class Api:
         except (TypeError, ValueError):
             return {"error": "Índice no válido"}
         with self._lock:
-            s.setdefault("replace", {})[idx] = bool(replace)
-        return {"ok": True, "replace": bool(replace)}
+            if not replace:
+                s.setdefault("replace", {}).pop(idx, None)
+                return {"ok": True, "replace": False}
+            pairs = s.get("pairs", [])
+            if idx < 0 or idx >= len(pairs):
+                return {"error": "Índice no válido"}
+            res = s.get("cache", {}).get(idx)
+            if res is None or res.error:
+                return {"error": "Capítulo sin comparar o con error"}
+            if (res.stats.get("diff", 0) or 0) <= 0:
+                return {"error": "Sin cambios que sustituir"}
+            s.setdefault("replace", {})[idx] = True
+        return {"ok": True, "replace": True}
 
     def ui_replace_all(self, replace):
         s = self._session
@@ -909,6 +920,88 @@ class Api:
         if replace and pending > 0:
             out["warn"] = f"{pending} sin comparar (pulsa Comparar)."
         return out
+
+    def ui_replace_candidates(self):
+        """Episodes with changes per batch for the pick dialog (all batches)."""
+        out = []
+        with self._lock:
+            for key in self._batch_order:
+                b = self._batches.get(key)
+                if not b:
+                    continue
+                s = b.get("session")
+                pairs = list(s.get("pairs", [])) if s else self._batch_pairs(b)
+                shorts = [ep_label(i, pa) for i, (pa, _pb) in enumerate(pairs)]
+                items = []
+                for idx, short in enumerate(shorts):
+                    res = s.get("cache", {}).get(idx) if s else None
+                    if res is None:
+                        items.append(
+                            {
+                                "idx": idx,
+                                "short": short,
+                                "pending": True,
+                                "replace": False,
+                            }
+                        )
+                        continue
+                    if res.error:
+                        items.append(
+                            {
+                                "idx": idx,
+                                "short": short,
+                                "error": res.error,
+                                "replace": False,
+                            }
+                        )
+                        continue
+                    diff = res.stats.get("diff", 0) or 0
+                    items.append(
+                        {
+                            "idx": idx,
+                            "short": short,
+                            "diff": diff,
+                            "summary": compar.summary_line(res.stats),
+                            "replace": bool(
+                                (s.get("replace", {}) or {}).get(idx, False)
+                            ),
+                        }
+                    )
+                out.append({"key": key, "label": b.get("label", ""), "items": items})
+        return {"batches": out}
+
+    def ui_replace_set(self, sel):
+        """Exact replace selection across batches (from the pick dialog)."""
+        if not isinstance(sel, dict):
+            return {"error": "Selección no válida"}
+        marked = 0
+        state_map = {}
+        with self._lock:
+            for key, idxs in (sel or {}).items():
+                key = str(key)
+                b = self._batches.get(key)
+                s = b.get("session") if b else None
+                if s is None:
+                    continue
+                try:
+                    wanted = {int(i) for i in (idxs or [])}
+                except (TypeError, ValueError):
+                    continue
+                rep = s.setdefault("replace", {})
+                rep.clear()
+                pairs = s.get("pairs", [])
+                for idx in wanted:
+                    if idx < 0 or idx >= len(pairs):
+                        continue
+                    res = s.get("cache", {}).get(idx)
+                    if res is None or res.error:
+                        continue
+                    if (res.stats.get("diff", 0) or 0) <= 0:
+                        continue
+                    rep[idx] = True
+                    marked += 1
+                state_map[key] = {str(k): True for k in rep}
+        return {"ok": True, "marked": marked, "replace": state_map}
 
     def ui_get_replace(self):
         s = self._session
