@@ -71,10 +71,13 @@ def norm(cue, opt):
 def pair_key(cue, opt):
     """Case-folded pairing key: caps/tag-only variants still match.
 
-    Classification (equal vs modified) keeps the case-sensitive norm,
-    so corrections show up as changes instead of vanishing.
+    Ellipsis variants ("..." vs U+2026) fold for pairing only, so
+    ripper-typographic pairs still meet (other spellings like ".."
+    do not fold); classification (equal vs
+    modified) keeps the case-sensitive norm, so the dots still show
+    up as a change instead of vanishing.
     """
-    return norm(cue, opt).casefold()
+    return norm(cue, opt).replace("…", "...").casefold()
 
 
 def _time_diff(a, b, tol):
@@ -169,8 +172,8 @@ def estimate_global_offset(a_cues, b_cues, opt):
     """
     an = [norm(c, opt) for c in a_cues]
     bn = [norm(c, opt) for c in b_cues]
-    kn = [t.casefold() for t in an]
-    kn_b = [t.casefold() for t in bn]
+    kn = [t.replace("…", "...").casefold() for t in an]
+    kn_b = [t.replace("…", "...").casefold() for t in bn]
     ca, cb = Counter(kn), Counter(kn_b)
     first_a = {}
     for idx, (text, raw) in enumerate(zip(kn, an)):

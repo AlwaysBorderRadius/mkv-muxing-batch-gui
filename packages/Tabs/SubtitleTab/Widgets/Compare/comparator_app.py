@@ -266,6 +266,7 @@ class Api:
         self._active_key: str | None = None
         self._batch_order: list[str] = []
         self._result_path = None
+        self._session_path = None
         self._default_opts: dict = {}
 
     # -- multi-batch session -------------------------------------------
@@ -294,9 +295,11 @@ class Api:
                 b["chosen_track"] = t
                 return
 
-    def load_batches(self, batches, result_path=None, options=None):
+    def load_batches(self, batches, result_path=None, options=None,
+                     session_path=None):
         """Preload batches from session.json. No compare starts here."""
         self._result_path = result_path
+        self._session_path = session_path
         self._default_opts = dict(options or {})
         try:
             self._cache_ttl_days = max(1, int(self._default_opts.get("cacheTtl", 7)))
@@ -386,7 +389,8 @@ class Api:
         }
 
     def ui_get_options(self):
-        d = dict(self._default_opts or {})
+        with self._lock:
+            d = dict(self._default_opts or {})
         d.setdefault("fmt", True)
         d.setdefault("ws", False)
         d.setdefault("num", True)
@@ -395,6 +399,64 @@ class Api:
         d.setdefault("showCodes", False)
         d.setdefault("pairSlots", False)
         return d
+
+    @staticmethod
+    def _canon_opts(opts, base=None):
+        """Viewer option keys in canonical form (tolerant, never errors).
+
+        Invalid tol falls back to 500 here; the launcher write-back keeps
+        the current value instead — both benign, the viewer sanitizes first.
+        """
+        b = dict(base or {})
+        o = opts or {}
+        try:
+            tol = max(0, int(o.get("tol", b.get("tol", 500))))
+        except (TypeError, ValueError):
+            tol = 500
+        d = {
+            "fmt": bool(o.get("fmt", b.get("fmt", True))),
+            "ws": bool(o.get("ws", b.get("ws", False))),
+            "num": bool(o.get("num", b.get("num", True))),
+            "tol": tol,
+            "fast": bool(o.get("fast", b.get("fast", True))),
+            "showCodes": bool(o.get("showCodes", b.get("showCodes", False))),
+            "pairSlots": bool(o.get("pairSlots", b.get("pairSlots", False))),
+        }
+        if "cacheTtl" in b:
+            d["cacheTtl"] = b["cacheTtl"]
+        return d
+
+    def _persist_session_options(self, opts):
+        """Best-effort rewrite of the options key in session.json.
+
+        Gives the launcher a read-back channel for persisting the
+        viewer's option defaults between app sessions. Never raises.
+        """
+        path = self._session_path
+        if not path:
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                return
+            old = data.get("options", {})
+            merged = dict(old) if isinstance(old, dict) else {}
+            merged.update(opts)
+            data["options"] = merged
+            tmp = str(path) + ".part"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, path)
+        except (OSError, ValueError):
+            pass
+
+    def ui_set_options(self, opts):
+        """Remember viewer option defaults (no re-compare side effects)."""
+        with self._lock:
+            self._default_opts = self._canon_opts(opts, self._default_opts)
+            self._persist_session_options(self._default_opts)
+        return {"ok": True}
 
     # -- compare session (starts empty, user launches it) -------
     def _batch_pairs(self, b):
@@ -463,6 +525,8 @@ class Api:
             s["replace"] = dict((b.get("session") or {}).get("replace", {}))
             self._session = s
             b["session"] = s
+            self._default_opts = self._canon_opts(opts, self._default_opts)
+            self._persist_session_options(self._default_opts)
             return {"pairs": self._shorts(pairs)}
 
     def ui_begin_all(self, opts):
@@ -491,6 +555,8 @@ class Api:
                 if key == self._active_key:
                     self._session = s
                 out[key] = self._shorts(pairs)
+            self._default_opts = self._canon_opts(opts, self._default_opts)
+            self._persist_session_options(self._default_opts)
         if not out:
             return {"error": "Ningún batch tiene pista + archivos."}
         return {"batches": out}
@@ -1127,9 +1193,14 @@ def main():
         data.get("batches", []),
         result_path=args.result,
         options=data.get("options", {}),
+        session_path=args.session,
     )
     try:
-        n, mb = cleanup_cache((data.get("options", {}) or {}).get("cacheTtl"))
+        ttl = int((data.get("options", {}) or {}).get("cacheTtl", CACHE_TTL_DAYS))
+    except (TypeError, ValueError):
+        ttl = CACHE_TTL_DAYS
+    try:
+        n, mb = cleanup_cache(ttl)
         if n:
             print(f"[cache] {n} extracciones caducadas borradas ({mb:.1f} MB)")
     except Exception as e:

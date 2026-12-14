@@ -1,6 +1,7 @@
 """Launch the vendored comparator in a separate process (QProcess)."""
 
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QProcess, Signal
@@ -8,6 +9,7 @@ from PySide6.QtCore import QObject, QProcess, Signal
 from packages.Tabs.SubtitleTab.Widgets.Compare.session_builder import (
     collect_compare_batches,
     read_compare_result,
+    read_compare_session_options,
     write_compare_session,
 )
 
@@ -51,6 +53,7 @@ class CompareLauncher(QObject):
         super().__init__(parent)
         self._process: QProcess | None = None
         self._result_path: Path | None = None
+        self._session_path: Path | None = None
 
     def is_running(self) -> bool:
         proc = self._process
@@ -84,6 +87,7 @@ class CompareLauncher(QObject):
             self.failed_signal.emit(f"Could not write session file: {e}")
             return
         self._result_path = result_path
+        self._session_path = session_path
         proc = QProcess(self)
         proc.finished.connect(self._on_finished)
         proc.errorOccurred.connect(self._on_error)
@@ -107,8 +111,38 @@ class CompareLauncher(QObject):
             if not proc.waitForFinished(3000):
                 proc.kill()
 
+    def _write_back_options(self) -> None:
+        """Persist viewer option defaults for the next session (best-effort)."""
+        if self._session_path is None:
+            return
+        opts = read_compare_session_options(self._session_path)
+        if not opts:
+            return
+        with suppress(OSError, ValueError, TypeError, AttributeError):
+            from packages.Startup.Options import Options, save_options
+
+            Options.Compare_Ignore_Format = bool(
+                opts.get("fmt", Options.Compare_Ignore_Format))
+            Options.Compare_Ignore_Whitespace = bool(
+                opts.get("ws", Options.Compare_Ignore_Whitespace))
+            Options.Compare_Ignore_Numbering = bool(
+                opts.get("num", Options.Compare_Ignore_Numbering))
+            try:
+                Options.Compare_Tolerance_Ms = max(
+                    0, int(opts.get("tol", Options.Compare_Tolerance_Ms)))
+            except (TypeError, ValueError):
+                pass
+            Options.Compare_Show_Codes = bool(
+                opts.get("showCodes", Options.Compare_Show_Codes))
+            Options.Compare_Pair_Identical_Slots = bool(
+                opts.get("pairSlots", Options.Compare_Pair_Identical_Slots))
+            Options.Compare_Fast_Extract = bool(
+                opts.get("fast", Options.Compare_Fast_Extract))
+            save_options()
+
     def _on_finished(self, exit_code: int, status) -> None:
         crashed = status == QProcess.ExitStatus.CrashExit
+        self._write_back_options()
         if self._result_path is None:
             self.failed_signal.emit("Comparator finished with no result path.")
             self._release()

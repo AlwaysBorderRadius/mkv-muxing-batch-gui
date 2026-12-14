@@ -22,9 +22,7 @@
   </div>
   <div class="replacebar">
     <label><input type="checkbox" id="v-replace"> Sustituir este capítulo</label>
-    <button id="v-replace-all" title="Marca los capítulos con cambios del batch activo">Marcar todos con cambios</button>
-    <button id="v-replace-pick" title="Elegir qué capítulos sustituir en todos los batches">Elegir…</button>
-    <button id="v-replace-clear" title="Desmarca todo">Desmarcar todo</button>
+    <button id="v-replace-pick" title="Elegir qué capítulos sustituir en todos los batches">Elegir sustituciones…</button>
     <button id="v-apply" class="primary" title="Escribe result.json y cierra">Aplicar sustitución</button>
     <span class="vprogress" id="v-replace-count"></span>
   </div>
@@ -69,6 +67,7 @@
   <div id="v-pick-overlay" class="pick-overlay" hidden>
     <div class="pick-dialog" role="dialog" aria-label="Elegir capítulos a sustituir">
       <h3>Elegir capítulos a sustituir</h3>
+      <div id="v-pick-tabs" class="pick-tabs"></div>
       <div id="v-pick-list" class="pick-list"></div>
       <div class="pick-foot">
         <button id="v-pick-all" title="Marcar todos los comparados con cambios">Todos</button>

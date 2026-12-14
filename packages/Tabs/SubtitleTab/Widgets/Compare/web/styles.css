@@ -473,6 +473,33 @@ button:disabled {
   font-style: italic;
 }
 
+.pick-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pick-tabs button.active {
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.pick-group[hidden] {
+  display: none;
+}
+
+.pick-batch-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.pick-batch-head .pick-batch {
+  margin-top: 0;
+  margin-right: auto;
+}
+
 .pick-foot {
   display: flex;
   gap: 8px;

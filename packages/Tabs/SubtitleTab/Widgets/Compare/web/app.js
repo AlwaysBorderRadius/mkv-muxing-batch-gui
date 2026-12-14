@@ -6,7 +6,7 @@ const state = {
   pairs: [], ep: -1, vseq: 0, cache: {}, diffEls: [], diffPos: -1,
   pollTimer: null, bulkTimer: null, renderedEp: null,
   batches: [], activeBatch: null, allPairs: {}, begun: {}, selKey: null,
-  optKey: {}, scope: null, optsTimer: null,
+  optKey: {}, scope: null, optsTimer: null, pickTab: null, pickData: [],
 };
 function optsKey(o) {
   return JSON.stringify([!!o.fmt, !!o.ws, !!o.num, o.tol | 0, !!o.fast,
@@ -551,29 +551,6 @@ async function toggleReplace(on) {
     alert("Error: " + (e && e.message ? e.message : e));
   }
 }
-async function replaceAll(on) {
-  try {
-    const r = await api().ui_replace_all(on);
-    if (r && r.error) { alert(r.error); return; }
-    for (const k of Object.keys(state.cache)) {
-      const ep = state.cache[k];
-      if (!ep || ep.error) continue;
-      ep.replace = on && (ep.diffCount || 0) > 0;
-      const sel = document.getElementById("v-ep");
-      if (sel && sel.options[+k + 1]) {
-        const base = sel.options[+k + 1].textContent.replace(" [SUSTITUIR]", "");
-        sel.options[+k + 1].textContent = base + (ep.replace ? " [SUSTITUIR]" : "");
-      }
-    }
-    syncReplaceUI(state.cache[state.ep] || {});
-    if (r && on) {
-      const extra = r.pending ? ` (${r.pending} sin comparar: pulsa Comparar batch)` : "";
-      alert(`Marcados ${r.marked} capítulos con cambios${extra}.`);
-    }
-  } catch (e) {
-    alert("Error: " + (e && e.message ? e.message : e));
-  }
-}
 function setPickerVisible(on) {
   document.getElementById("v-pick-overlay").hidden = !on;
   const target = on ? "v-pick-ok" : "v-replace-pick";
@@ -588,21 +565,73 @@ async function openReplacePicker() {
     alert("Sin batches para elegir.");
     return;
   }
+  state.pickData = data.batches;
+  state.pickTab = data.batches.some(b => b.key === state.activeBatch)
+    ? state.activeBatch : data.batches[0].key;
+  paintPickerTabs();
+  paintPickerList();
+  setPickerVisible(true);
+}
+function paintPickerTabs() {
+  const tabs = document.getElementById("v-pick-tabs");
+  tabs.innerHTML = "";
+  for (const b of (state.pickData || [])) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = b.label || b.key;
+    btn.dataset.batch = b.key;
+    if (b.key === state.pickTab) btn.classList.add("active");
+    btn.addEventListener("click", () => {
+      state.pickTab = b.key;
+      paintPickerTabs();
+      paintPickerGroups();
+      document.querySelectorAll("#v-pick-tabs button").forEach(t => {
+        if (t.dataset.batch === b.key) t.focus();
+      });
+    });
+    tabs.appendChild(btn);
+  }
+}
+function paintPickerGroups() {
+  document.querySelectorAll("#v-pick-list .pick-group").forEach(sec => {
+    sec.hidden = sec.dataset.batch !== state.pickTab;
+  });
+}
+function paintPickerList() {
   const list = document.getElementById("v-pick-list");
   list.innerHTML = "";
-  for (const b of data.batches) {
+  for (const b of (state.pickData || [])) {
+    const sec = document.createElement("div");
+    sec.className = "pick-group";
+    sec.dataset.batch = b.key;
+    sec.hidden = b.key !== state.pickTab;
     const head = document.createElement("div");
-    head.className = "pick-batch";
-    head.textContent = b.label || b.key;
-    list.appendChild(head);
+    head.className = "pick-batch-head";
+    const name = document.createElement("span");
+    name.className = "pick-batch";
+    name.textContent = b.label || b.key;
+    head.appendChild(name);
+    const all = document.createElement("button");
+    all.type = "button";
+    all.textContent = "Todos del lote";
+    all.title = "Marcar los comparados con cambios de este lote";
+    all.addEventListener("click", () => setPickerAll(true, b.key));
+    head.appendChild(all);
+    const none = document.createElement("button");
+    none.type = "button";
+    none.textContent = "Ninguno del lote";
+    none.title = "Desmarcar este lote";
+    none.addEventListener("click", () => setPickerAll(false, b.key));
+    head.appendChild(none);
+    sec.appendChild(head);
     if (!b.items || !b.items.length) {
       const p = document.createElement("div");
       p.className = "pick-item pick-pending";
       p.textContent = "Sin capítulos en este lote";
-      list.appendChild(p);
+      sec.appendChild(p);
+      list.appendChild(sec);
       continue;
     }
-    const anyMarked = b.items.some(it => it.replace && !it.pending && !it.error && (it.diff > 0));
     for (const it of b.items) {
       const lab = document.createElement("label");
       const usable = !it.pending && !it.error && (it.diff > 0);
@@ -615,7 +644,7 @@ async function openReplacePicker() {
         cb.disabled = true;
         cb.checked = false;
       } else {
-        cb.checked = anyMarked ? !!it.replace : true;
+        cb.checked = !!it.replace;
       }
       lab.appendChild(cb);
       const txt = document.createElement("span");
@@ -642,14 +671,14 @@ async function openReplacePicker() {
         sum.textContent = "sin cambios";
         lab.appendChild(sum);
       }
-      list.appendChild(lab);
+      sec.appendChild(lab);
     }
+    list.appendChild(sec);
   }
-  setPickerVisible(true);
 }
-function setPickerAll(on) {
+function setPickerAll(on, batchKey) {
   document.querySelectorAll("#v-pick-list input[type=checkbox]").forEach(cb => {
-    if (!cb.disabled) cb.checked = on;
+    if (!cb.disabled && (!batchKey || cb.dataset.batch === batchKey)) cb.checked = on;
   });
 }
 async function acceptReplacePicker() {
@@ -700,10 +729,6 @@ document.addEventListener("DOMContentLoaded", () => {
   else window.addEventListener("pywebviewready", bootFn, { once: true });
   const vReplace = document.getElementById("v-replace");
   if (vReplace) vReplace.addEventListener("change", e => toggleReplace(e.target.checked));
-  const vReplaceAll = document.getElementById("v-replace-all");
-  if (vReplaceAll) vReplaceAll.addEventListener("click", () => replaceAll(true));
-  const vReplaceClear = document.getElementById("v-replace-clear");
-  if (vReplaceClear) vReplaceClear.addEventListener("click", () => replaceAll(false));
   const vApply = document.getElementById("v-apply");
   if (vApply) vApply.addEventListener("click", applyReplace);
   const vPick = document.getElementById("v-replace-pick");
@@ -773,6 +798,9 @@ async function recompareEp() {
 }
 function onOptsChange() {
   refreshStale();
+  // Best-effort persist of viewer defaults; failures stay silent by design.
+  try { Promise.resolve(api().ui_set_options(readOpts())).catch(() => {}); }
+  catch (e) {}
   if (!Object.values(state.begun).some(Boolean)) return;
   clearTimeout(state.optsTimer);
   state.optsTimer = setTimeout(() => {

@@ -211,6 +211,17 @@ def write_compare_session(
     return session_path, result_path
 
 
+def read_compare_session_options(session_path) -> dict:
+    """Read the options key back from session.json (best-effort)."""
+    try:
+        with open(session_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    opts = (data or {}).get("options", {})
+    return dict(opts) if isinstance(opts, dict) else {}
+
+
 def read_compare_result(result_path: Path) -> tuple[list[dict], str | None]:
     """Read result.json. Return (decisions, error). Missing file = cancelled."""
     try:
