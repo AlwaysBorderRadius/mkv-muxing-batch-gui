@@ -13,11 +13,6 @@ function optsKey(o) {
     !!o.showCodes, !!o.pairSlots]);
 }
 const STALE_TXT = "Opciones cambiadas — re-comparando automáticamente…";
-function setStatus(txt, stale) {
-  const el = document.getElementById("v-status");
-  el.dataset.stale = stale ? "1" : "";
-  el.textContent = txt;
-}
 function isStale() {
   if (!state.begun[state.activeBatch]) return false;
   const k = state.optKey[state.activeBatch];
@@ -57,6 +52,7 @@ function applyOpts(o) {
 
 /* ---------- batches ---------- */
 async function boot() {
+  const vs0 = state.vseq;
   try {
     const s = await api().ui_state();
     state.batches = s.batches || [];
@@ -68,13 +64,14 @@ async function boot() {
     if (s.toolsWarn) { w.textContent = "AVISO: " + s.toolsWarn; w.hidden = false; }
     else w.hidden = true;
   } catch (e) {
-    setStatus("Error contactando con el motor: "
-      + (e && e.message ? e.message : e), false);
+    showBar("Error contactando con el motor: "
+      + (e && e.message ? e.message : e), null);
   }
   try {
     applyOpts(await api().ui_get_options());
   } catch (e) {}
   fillEpSelect(state.pairs);
+  if (vs0 !== state.vseq) return;
   showIdleHint();
 }
 function paintBatches() {
@@ -129,7 +126,6 @@ function bump() {
   clearTimeout(state.pollTimer);
   clearTimeout(state.bulkTimer);
   clearTimeout(state.optsTimer);
-  document.getElementById("v-progress").textContent = "";
   hideBar();
 }
 function setSources(a, b) {
@@ -262,7 +258,7 @@ async function ensure(i) {
 }
 function renderIdle() {
   if (state.ep < 0 || !state.pairs.length) { showIdleHint(); return; }
-  setStatus(`${state.pairs[state.ep]} · pulsa ↻ Recargar para intentarlo`, false);
+  showBar(`${state.pairs[state.ep]} · pulsa ↻ Recargar para intentarlo`, null);
   document.getElementById("v-info").textContent = "";
   document.getElementById("v-pos").textContent = "";
 }
@@ -288,7 +284,7 @@ async function pollEp() {
 function showProgress(p) {
   if (state.ep < 0 || !state.pairs.length) return;
   const base = state.pairs[state.ep];
-  if (p.stage === "extract" && p.pct >= 0) showBar(`${base} · extrayendo pista… ${p.pct}%`, p.pct);
+  if (p.stage === "extract" && Number.isFinite(p.pct) && p.pct >= 0) showBar(`${base} · extrayendo pista… ${p.pct}%`, p.pct);
   else if (p.stage === "align") showBar(`${base} · alineando…`, null);
   else if (p.stage === "parse" || p.stage === "cache") showBar(`${base} · leyendo subtítulos…`, null);
   else showBar(`${base} · cargando…`, null);
@@ -311,6 +307,10 @@ async function pollBulk() {
   try { b = await api().ui_bulk(); }
   catch (e) { if (vs === state.vseq) state.bulkTimer = setTimeout(pollBulk, 800); return; }
   if (vs !== state.vseq) return;
+  if (!b || !Array.isArray(b.ready)) {
+    if (vs === state.vseq) state.bulkTimer = setTimeout(pollBulk, 800);
+    return;
+  }
   for (const idx of (b.ready || [])) {
     if (!state.cache[idx]) {
       try {
@@ -322,11 +322,16 @@ async function pollBulk() {
       } catch (e) {}
     }
   }
-  document.getElementById("v-progress").textContent =
-    b.running ? `Comparando batch… ${b.done}/${b.total}` +
-      (b.loading ? ` · ${b.loading} en curso` : "") : "";
-  if (b.running) { if (vs === state.vseq) state.bulkTimer = setTimeout(pollBulk, 500); }
-  else if (state.ep >= 0 && state.cache[state.ep]) render();
+  if (b.running) {
+    const epLoading = state.ep >= 0 && !state.cache[state.ep];
+    if (!epLoading) {
+      const pct = b.total > 0 ? (b.done / b.total) * 100 : null;
+      showBar(`Comparando batch… ${b.done}/${b.total}` +
+        (b.loading ? ` · ${b.loading} en curso` : ""), pct);
+    }
+    if (vs === state.vseq) state.bulkTimer = setTimeout(pollBulk, 500);
+  } else if (state.ep >= 0 && state.cache[state.ep]) render();
+  else refreshStale();
 }
 async function pollBulkAll() {
   const vs = state.vseq;
@@ -334,6 +339,10 @@ async function pollBulkAll() {
   try { b = await api().ui_bulk_all(); }
   catch (e) { if (vs === state.vseq) state.bulkTimer = setTimeout(pollBulkAll, 800); return; }
   if (vs !== state.vseq) return;
+  if (!b || !Array.isArray(b.ready)) {
+    if (vs === state.vseq) state.bulkTimer = setTimeout(pollBulkAll, 800);
+    return;
+  }
   for (const idx of (b.ready || [])) {
     if (!state.cache[idx]) {
       try {
@@ -345,11 +354,16 @@ async function pollBulkAll() {
       } catch (e) {}
     }
   }
-  document.getElementById("v-progress").textContent =
-    b.running ? `Comparando todos… ${b.done}/${b.total}` +
-      (b.loading ? ` · ${b.loading} en curso` : "") : "";
-  if (b.running) { if (vs === state.vseq) state.bulkTimer = setTimeout(pollBulkAll, 500); }
-  else if (state.ep >= 0 && state.cache[state.ep]) render();
+  if (b.running) {
+    const epLoading = state.ep >= 0 && !state.cache[state.ep];
+    if (!epLoading) {
+      const pct = b.total > 0 ? (b.done / b.total) * 100 : null;
+      showBar(`Comparando todos… ${b.done}/${b.total}` +
+        (b.loading ? ` · ${b.loading} en curso` : ""), pct);
+    }
+    if (vs === state.vseq) state.bulkTimer = setTimeout(pollBulkAll, 500);
+  } else if (state.ep >= 0 && state.cache[state.ep]) render();
+  else refreshStale();
 }
 
 /* ---------- render del visor ---------- */
@@ -363,8 +377,8 @@ function visibleKind(k) {
   return ["modified", "added", "removed"].includes(k);
 }
 function renderLoading() {
-  setStatus("", false);
   showBar(`${state.pairs[state.ep]} · extrayendo y comparando…`, null);
+  document.getElementById("v-info").textContent = "";
   const t = document.getElementById("v-rows");
   t.innerHTML = "";
   const row = document.createElement("div");
