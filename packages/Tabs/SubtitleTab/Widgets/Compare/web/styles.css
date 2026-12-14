@@ -92,10 +92,11 @@ button:disabled { opacity: .5; cursor: default; }
 .vtable { overflow-y: auto; background: var(--panel);
   border: 1px solid var(--border); border-radius: 8px; padding: 0 10px 8px;
   font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px;
-  white-space: pre-wrap; word-break: break-word;
+  white-space: normal; word-break: break-word;
   flex: 1 1 auto; min-height: 0; height: auto;
   scrollbar-gutter: stable;
   user-select: text; -webkit-user-select: text; }
+#v-rows { white-space: pre-wrap; }
 .vhead { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px;
   background: none; padding: 0; white-space: normal; }
 .vhead-sticky { position: sticky; top: 0; background: var(--panel);
