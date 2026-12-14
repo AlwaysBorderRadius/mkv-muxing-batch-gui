@@ -138,6 +138,10 @@ def diff_token_sides(a_text, b_text):
 
 
 def _overlaps(a0, a1, b0, b1):
+    if a0 == a1:
+        return b0 <= a0 <= b1
+    if b0 == b1:
+        return a0 <= b0 <= a1
     return a0 < b1 and b0 < a1
 
 

@@ -179,7 +179,10 @@ async function beginActive(resetTitles) {
 async function compareTab() {
   bump();
   state.scope = "tab";
+  const vs = state.vseq;
   if (!(await beginActive(true))) return;
+  if (vs !== state.vseq) return;
+  showIdleHint();
   try {
     const b = await api().ui_all();
     if (b && b.error) alert(b.error);
@@ -377,7 +380,8 @@ function visibleKind(k) {
   return ["modified", "added", "removed"].includes(k);
 }
 function renderLoading() {
-  showBar(`${state.pairs[state.ep]} · extrayendo y comparando…`, null);
+  const label = state.pairs[state.ep] ?? "";
+  showBar(`${label} · extrayendo y comparando…`, null);
   document.getElementById("v-info").textContent = "";
   const t = document.getElementById("v-rows");
   t.innerHTML = "";
@@ -441,6 +445,7 @@ function pairKey(p) {
   return (p.a ? p.a.num : "-") + ":" + (p.b ? p.b.num : "-");
 }
 function render() {
+  if (state.ep < 0) { showIdleHint(); return; }
   const ep = state.cache[state.ep];
   const box = document.getElementById("v-table");
   const t = document.getElementById("v-rows");
@@ -498,6 +503,10 @@ function gotoDiff(i) {
   for (const el of document.querySelectorAll(".vrow.current")) {
     el.classList.remove("current");
   }
+  for (const el of document.querySelectorAll("#v-rows .vrow.sel")) {
+    el.classList.remove("sel");
+  }
+  state.selKey = null;
   const row = state.diffEls[state.diffPos];
   row.classList.add("current");
   const box = document.getElementById("v-table");
@@ -627,12 +636,28 @@ document.addEventListener("DOMContentLoaded", () => {
     if (el) el.addEventListener("change", onOptsChange);
   }
 });
+async function recompareEp() {
+  const ep = state.ep;
+  if (ep < 0) return compareTab();
+  bump();
+  const vs = state.vseq;
+  if (!(await beginActive(false))) return;
+  if (vs !== state.vseq) return;
+  state.ep = ep;
+  state.pairs.forEach((short, i) => setEpTitle(i, "○ " + short));
+  document.getElementById("v-ep").value = String(ep);
+  renderLoading();
+  try { await api().ui_request(ep, true); }
+  catch (e) { alert("Error: " + (e && e.message ? e.message : e)); renderIdle(); return; }
+  pollEp();
+}
 function onOptsChange() {
   refreshStale();
   if (!Object.values(state.begun).some(Boolean)) return;
   clearTimeout(state.optsTimer);
   state.optsTimer = setTimeout(() => {
     if (state.scope === "all") compareAll();
+    else if (state.ep >= 0) recompareEp();
     else compareTab();
   }, 400);
 }
