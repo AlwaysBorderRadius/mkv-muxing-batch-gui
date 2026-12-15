@@ -217,6 +217,12 @@ REBASE_MAX_DELTA_MS = 30000
 # small window avoids turning big divergences into gap rivers.
 SLOT_LOOKAHEAD = 4
 
+# Damage containment still pairs anything overlapping as modified; above
+# this shifted delta it leaves honest gaps instead. Capped independently
+# of the resync tolerance: tol=10000 ("less noise") must not resurrect
+# phantoms, while tol=0 keeps its strict meaning via min().
+GAP_MAX_DELTA_MS = 2000
+
 
 def _find_slot(cue, cues, start, near=SLOT_LOOKAHEAD):
     """First index past `start` with the exact same (start, end) slot."""
@@ -364,6 +370,26 @@ def _walk(an, bn, ao, bo, a_cues, b_cues, a_index, b_index, opt, shift):
                 pairs.append(Pair(None, j, None, b_cues[j], "added"))
                 j += 1
                 continue
+            # Same shifted moment but different wording: a genuine
+            # rewrite. Anything further apart with no anchor is
+            # unrelated: leave honest gaps instead of a modified pair
+            # with a huge delta. Same shape as _time_diff, but measured
+            # in the walk's shifted frame so rebased regions still pair.
+            # A stale shift degrades to gaps (never to a bogus pair);
+            # same-text lines never reach here (exact branch above).
+            ds = a.start - (b.start + shift)
+            de = a.end - (b.end + shift)
+            gap_tol = min(opt.tolerance_ms, GAP_MAX_DELTA_MS)
+            if abs(ds) > gap_tol or abs(de) > gap_tol:
+                # Advance the earlier-ending side (ties go to removed,
+                # mirroring the non-overlap branch below).
+                if a.end <= be:
+                    pairs.append(Pair(i, None, a_cues[i], None, "removed"))
+                    i += 1
+                else:
+                    pairs.append(Pair(None, j, None, b_cues[j], "added"))
+                    j += 1
+                continue
             # Damage containment: pair current as modified, move on.
             pairs.append(_classify_pair(i, j, a, b, ao[i], bo[j], opt))
             i += 1
@@ -483,31 +509,30 @@ def align(a_cues, b_cues, opt):
         _annotate(pairs, a_orig, a_moved, b_orig, b_moved)
         return pairs
     pairs = _align_anchored(a_ord, b_ord, opt, shift=0)
-    rescued = False
-    if tolerate:
-        # Claim identical slots before measuring: gap pairs from the new
-        # same-slot lookahead would otherwise depress the ratio and push
-        # borderline files into the legacy content fallback.
-        _annotate(pairs, a_orig, a_moved, b_orig, b_moved)
-        pairs = _pair_identical_slots(pairs, opt)
-        rescued = True
-    if _anchored_ratio(pairs, a_ord, b_ord) < MIN_TIME_ANCHORED_RATIO:
+    if _rescued_ratio(pairs, a_ord, b_ord, opt) < MIN_TIME_ANCHORED_RATIO:
         offset = estimate_global_offset(a_ord, b_ord, opt)
         if offset:
             shifted = _align_anchored(a_ord, b_ord, opt, shift=offset)
-            if tolerate:
-                _annotate(shifted, a_orig, a_moved, b_orig, b_moved)
-                shifted = _pair_identical_slots(shifted, opt)
-            if _anchored_ratio(shifted, a_ord, b_ord) >= MIN_TIME_ANCHORED_RATIO:
+            if _rescued_ratio(shifted, a_ord, b_ord, opt) >= MIN_TIME_ANCHORED_RATIO:
                 pairs = shifted
-                rescued = tolerate
-        if _anchored_ratio(pairs, a_ord, b_ord) < MIN_TIME_ANCHORED_RATIO:
+        if _rescued_ratio(pairs, a_ord, b_ord, opt) < MIN_TIME_ANCHORED_RATIO:
             pairs = _align_content(a_ord, b_ord, opt, a_orig, b_orig)
-            rescued = False
     _annotate(pairs, a_orig, a_moved, b_orig, b_moved)
-    if tolerate and not rescued:
+    if tolerate:
         pairs = _pair_identical_slots(pairs, opt)
     return pairs
+
+
+def _rescued_ratio(pairs, a_cues, b_cues, opt):
+    """Anchored ratio counting what the slot post-pass would claim.
+
+    Pure probe (no mutation): identical-slot leftovers depress the walk
+    ratio and could push borderline files into the legacy content
+    fallback, which reintroduces the very mis-pairings the lookahead
+    avoided. The gate measures the rescued ratio; the pairs themselves
+    are rescued once, at the end, only when pair_identical_slots is on.
+    """
+    return _anchored_ratio(_pair_identical_slots(pairs, opt), a_cues, b_cues)
 
 
 def _order_cues(cues):
