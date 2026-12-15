@@ -210,6 +210,27 @@ def _build_text_index(keys, norms):
 # (e.g. a chorus missing in one file pairing with its later occurrence).
 REBASE_MAX_DELTA_MS = 30000
 
+# Near slots to scan for an exact (start, end) counterpart when damage
+# containment would otherwise mis-pair overlapping lines (karaoke/sign
+# clusters, credit blocks at end of file with no exact anchor ahead).
+# Calibrated on that case: counterparts sit within a few positions, so a
+# small window avoids turning big divergences into gap rivers.
+SLOT_LOOKAHEAD = 4
+
+
+def _find_slot(cue, cues, start, near=SLOT_LOOKAHEAD):
+    """First index past `start` with the exact same (start, end) slot."""
+    # A (0, 0) slot means failed time parsing, not a real cue: never
+    # claim it, or broken cues would pair with each other by accident.
+    if cue.start == 0 and cue.end == 0:
+        return None
+    for k in range(start + 1, min(len(cues), start + 1 + near)):
+        if cues[k].start == 0 and cues[k].end == 0:
+            continue
+        if cues[k].start == cue.start and cues[k].end == cue.end:
+            return k
+    return None
+
 
 def _anchor_confirmed(an, bn, ao, bo, ai, bj):
     """Second exact match right after (or file end): not a coincidence.
@@ -331,6 +352,18 @@ def _walk(an, bn, ao, bo, a_cues, b_cues, a_index, b_index, opt, shift):
             an, bn, a_cues, b_cues, ao, bo, a_index, b_index, i, j, shift, opt
         )
         if hit is None:
+            # Same exact slot just ahead on either side (karaoke/sign
+            # clusters, credit blocks): leave the current cue as a gap so
+            # the identical-slot post-pass can claim the pair, instead of
+            # mis-pairing overlapping lines as modified with huge deltas.
+            if _find_slot(a_cues[i], b_cues, j) is not None:
+                pairs.append(Pair(i, None, a_cues[i], None, "removed"))
+                i += 1
+                continue
+            if _find_slot(b_cues[j], a_cues, i) is not None:
+                pairs.append(Pair(None, j, None, b_cues[j], "added"))
+                j += 1
+                continue
             # Damage containment: pair current as modified, move on.
             pairs.append(_classify_pair(i, j, a, b, ao[i], bo[j], opt))
             i += 1
@@ -450,16 +483,29 @@ def align(a_cues, b_cues, opt):
         _annotate(pairs, a_orig, a_moved, b_orig, b_moved)
         return pairs
     pairs = _align_anchored(a_ord, b_ord, opt, shift=0)
+    rescued = False
+    if tolerate:
+        # Claim identical slots before measuring: gap pairs from the new
+        # same-slot lookahead would otherwise depress the ratio and push
+        # borderline files into the legacy content fallback.
+        _annotate(pairs, a_orig, a_moved, b_orig, b_moved)
+        pairs = _pair_identical_slots(pairs, opt)
+        rescued = True
     if _anchored_ratio(pairs, a_ord, b_ord) < MIN_TIME_ANCHORED_RATIO:
         offset = estimate_global_offset(a_ord, b_ord, opt)
         if offset:
             shifted = _align_anchored(a_ord, b_ord, opt, shift=offset)
+            if tolerate:
+                _annotate(shifted, a_orig, a_moved, b_orig, b_moved)
+                shifted = _pair_identical_slots(shifted, opt)
             if _anchored_ratio(shifted, a_ord, b_ord) >= MIN_TIME_ANCHORED_RATIO:
                 pairs = shifted
+                rescued = tolerate
         if _anchored_ratio(pairs, a_ord, b_ord) < MIN_TIME_ANCHORED_RATIO:
             pairs = _align_content(a_ord, b_ord, opt, a_orig, b_orig)
+            rescued = False
     _annotate(pairs, a_orig, a_moved, b_orig, b_moved)
-    if tolerate:
+    if tolerate and not rescued:
         pairs = _pair_identical_slots(pairs, opt)
     return pairs
 
@@ -503,6 +549,8 @@ def _pair_identical_slots(pairs, opt):
     Karaoke-only lines have no same-slot counterpart and stay gaps.
     The new pair keeps the removed slot's position, so the table may
     show a time jump between neighbouring rows when order was broken.
+    When several leftovers share one slot, they pair positionally
+    (first with first); counts stay right, attribution may not.
     """
     removed = {}
     added = {}

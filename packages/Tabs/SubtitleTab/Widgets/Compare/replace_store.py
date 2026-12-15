@@ -6,6 +6,10 @@ from pathlib import Path
 
 from packages.Startup.PreDefined import ISO_639_2_LANGUAGES, language_code_to_display
 from packages.Tabs.GlobalSetting import GlobalSetting
+from packages.Tabs.MuxSetting.Widgets.GetJsonForMkvpropeditJob import (
+    is_old_track_language_changed,
+    is_old_track_name_changed,
+)
 
 STORE_CAP = 5000
 
@@ -86,14 +90,23 @@ def row_will_skip_external(video_abs, tab_index) -> bool:
     return get_replace_for_row(video_abs, tab) is None
 
 
-def resolve_replace_language(replace: dict) -> str:
-    """Language for a replaced row: bulk retag wins over inherited tag.
+def resolve_replace_track_props(replace: dict) -> dict:
+    """Tags for a replaced row: bulk edits win over inherited snapshot.
 
-    If the user retagged the old track via Modify old tracks, the new
-    (replacing) track must carry the fixed tag instead of the stale
-    internal one. Falls back to the decision's inherited language.
+    Mirrors what a kept track would get from Modify old tracks: language
+    (validated display name), track name, default and forced flags. The
+    2/0 mapping matches the muxer (2 = yes, 0 = no; anything else,
+    including initial bool/None values, means untouched, i.e. inherit).
+    Order and keep/exclude rules are untouched (in-place replacement
+    keeps the internal slot; the old track is always dropped).
     """
-    base = str((replace or {}).get("language") or "")
+    rep = replace or {}
+    base = {
+        "language": str(rep.get("language") or ""),
+        "track_name": str(rep.get("track_name") or ""),
+        "default": bool(rep.get("default", False)),
+        "forced": bool(rep.get("forced", False)),
+    }
     # NOTE: bulk.language may hold a raw BCP 47 code unknown to the
     # display list (e.g. es-419); the strict display check below then
     # falls back to inherit instead of propagating it. Safe default;
@@ -101,19 +114,39 @@ def resolve_replace_language(replace: dict) -> str:
     try:
         if not GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_MODIFIED_ACTIVATED:
             return base
-        tid = str((replace or {}).get("old_tid") or "")
+        tid = str(rep.get("old_tid") or "")
         if not tid:
             return base
         bulk = GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_BULK_SETTING.get(tid)
         if bulk is None:
             return base
-        lang = str(getattr(bulk, "language", "") or "")
-        if not lang or lang == "[Old]":
-            return base
-        if lang not in ISO_639_2_LANGUAGES:
-            return base
-        return lang
+        orig = GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_BULK_SETTING_ORIGINAL.get(
+            tid
+        )
+        out = dict(base)
+        if is_old_track_language_changed(bulk, orig):
+            lang = str(getattr(bulk, "language", "") or "")
+            if lang and lang != "[Old]" and lang in ISO_639_2_LANGUAGES:
+                out["language"] = lang
+        if is_old_track_name_changed(bulk, orig):
+            name = str(getattr(bulk, "track_name", "") or "")
+            # An empty name means untouched here (the bulk UI has no
+            # "[Old]" sentinel for names); never blank a valid snapshot.
+            if name:
+                out["track_name"] = name
+        if getattr(bulk, "is_default", None) == 2:
+            out["default"] = True
+        elif getattr(bulk, "is_default", None) == 0:
+            out["default"] = False
+        if getattr(bulk, "is_forced", None) == 2:
+            out["forced"] = True
+        elif getattr(bulk, "is_forced", None) == 0:
+            out["forced"] = False
+        return out
     except (AttributeError, TypeError):
+        # Mux path: never break the job on a malformed bulk entry; the
+        # snapshot (inherit) is the safe fallback. Logged for diagnosis.
+        logging.warning("resolve_replace_track_props failed, inheriting tags")
         return base
 
 
