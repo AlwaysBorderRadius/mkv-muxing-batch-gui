@@ -6,7 +6,11 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QThread, Signal
 
 from packages.Startup import GlobalFiles
-from packages.Tabs.GlobalSetting import GlobalSetting, write_to_log_file
+from packages.Tabs.GlobalSetting import (
+    GlobalSetting,
+    old_tracks_delay_active,
+    write_to_log_file,
+)
 from packages.Tabs.MuxSetting.Widgets.CRCData import CRCData
 from packages.Tabs.MuxSetting.Widgets.CalculateCRCProcessWorker import (
     CalculateCRCProcessWorker,
@@ -55,6 +59,7 @@ def check_if_mkvpropedit_good():
         or GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_DELETED_ACTIVATED
         or GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_REORDER_ACTIVATED
         or GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_DELETED_ACTIVATED
+        or old_tracks_delay_active()
     ):
         return False
     else:

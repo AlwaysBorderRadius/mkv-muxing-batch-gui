@@ -32,6 +32,7 @@ from packages.Tabs.GlobalSetting import (
     get_file_name_absolute_path,
     write_to_log_file,
     get_readable_filesize,
+    old_tracks_delay_active,
 )
 from packages.Tabs.MuxSetting.Widgets.AudioTracksCheckableComboBox import (
     AudioTracksCheckableComboBox,
@@ -155,6 +156,7 @@ def check_if_mkvpropedit_can_be_used():
         or GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_REORDER_ACTIVATED
         or GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_DELETED_ACTIVATED
         or not GlobalSetting.VIDEO_SOURCE_MKV_ONLY
+        or old_tracks_delay_active()
     ):
         return False
     return True
@@ -1122,6 +1124,15 @@ class MuxSettingTab(QWidget):
         change_global_LogFilePath()
 
     def finished_all_jobs(self):
+        GlobalSetting.JOB_QUEUE_EMPTY = True
+        GlobalSetting.JOB_QUEUE_FINISHED = True
+        # Prepared substitutions were consumed by this mux: drop them so
+        # the refresh below unlocks the subtitle tabs instead of re-locking.
+        from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
+            clear_all_replace,
+        )
+
+        clear_all_replace()
         self.enable_editable_widgets()
         self.enable_muxing_setting()
         self.setup_enable_options_based_on_global_state()
@@ -1129,8 +1140,6 @@ class MuxSettingTab(QWidget):
         self.control_queue_button.setDisabled(True)
         self.clear_job_queue_button.setDisabled(False)
         self.update_task_bar_clear_signal.emit()
-        GlobalSetting.JOB_QUEUE_EMPTY = True
-        GlobalSetting.JOB_QUEUE_FINISHED = True
         self.check_if_want_to_keep_log_file()
 
     def check_if_all_input_videos_are_found(self):

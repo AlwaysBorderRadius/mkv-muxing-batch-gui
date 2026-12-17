@@ -576,6 +576,22 @@ class JobQueueTable(TableWidget):
                     new_job.subtitle_set_default[position] = props["default"]
                     new_job.subtitle_set_forced[position] = props["forced"]
                     new_job.subtitle_replace_old_tid[position] = replace["old_tid"]
+                    # Inherited old-track delay joins the base delay before
+                    # start-time sync so the sync target accounts for it
+                    # (sync-to-reference positions still align to the
+                    # reference, overriding this base by design).
+                    extra_delay = float(props.get("delay", 0.0) or 0.0)
+                    if abs(extra_delay) > 1e-9:
+                        try:
+                            new_job.subtitle_delay[position] = (
+                                float(new_job.subtitle_delay[position]) + extra_delay
+                            )
+                        except (IndexError, TypeError, ValueError):
+                            logging.getLogger(__name__).warning(
+                                "Could not inherit old-track delay for "
+                                "subtitle position %s",
+                                position,
+                            )
 
                 subtitles_count += 1
         if subtitles_count > 1:

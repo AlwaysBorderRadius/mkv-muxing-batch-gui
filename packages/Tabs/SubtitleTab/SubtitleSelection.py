@@ -359,9 +359,12 @@ class SubtitleSelectionSetting(QGroupBox):
                 suffix = " · pestaña bloqueada"
             else:
                 suffix = " · bloqueada por la cola"
-            self.subtitle_compare_status_label.setText(
-                f"{marked} sustituciones preparadas{suffix}"
+            label = (
+                f"Sustitución preparada: {marked} en este batch{suffix}"
+                if marked == 1
+                else f"Sustituciones preparadas: {marked} en este batch{suffix}"
             )
+            self.subtitle_compare_status_label.setText(label)
         else:
             self.subtitle_compare_status_label.setText("")
         self.show_subtitle_files_list()

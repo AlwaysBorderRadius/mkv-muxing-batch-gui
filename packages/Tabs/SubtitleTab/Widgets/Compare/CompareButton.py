@@ -36,13 +36,26 @@ class CompareButton(QPushButton):
         # Launch with every configured batch (single window, tabs).
         self._launcher.launch(only_tab=None)
 
-    def _on_decisions(self, decisions: list) -> None:
-        stored_keys, skipped = save_compare_decisions(decisions or [])
+    def _refresh_tabs(self) -> None:
         parent = self.parent()
-        if hasattr(parent, "refresh_compare_marking"):
+        node = parent
+        for _ in range(4):
+            if node is None:
+                break
+            if hasattr(node, "refresh_all_compare_locks"):
+                node.refresh_all_compare_locks()
+                return
+            node = node.parent()
+        if parent is not None and hasattr(parent, "refresh_compare_marking"):
             parent.refresh_compare_marking()
-        if hasattr(parent, "update_structure_lock"):
+        if parent is not None and hasattr(parent, "update_structure_lock"):
             parent.update_structure_lock()
+
+    def _on_decisions(self, decisions: list, tabs: list) -> None:
+        stored_keys, skipped = save_compare_decisions(
+            decisions or [], scope_tabs=tabs
+        )
+        self._refresh_tabs()
         per_batch: dict[str, int] = {}
         for key in stored_keys:
             tab = key.rsplit("||", 1)[-1]

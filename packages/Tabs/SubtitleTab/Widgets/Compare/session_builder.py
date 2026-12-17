@@ -8,7 +8,11 @@ import uuid
 from pathlib import Path
 
 from packages.Startup import GlobalFiles
+from packages.Startup.PreDefined import language_display_to_code
 from packages.Tabs.GlobalSetting import GlobalSetting
+from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
+    get_replace_for_row,
+)
 
 SESSIONS_DIRNAME = "CompareSessions"
 SESSION_MAX_AGE_DAYS = 7
@@ -106,6 +110,30 @@ def collect_compare_batches(
             raise ValueError(f"Batch {tab_index}: invalid internal TID ({e}).")
         lang = GlobalSetting.SUBTITLE_LANGUAGE.get(tab_index, "")
         label = f"Batch {tab_index + 1} [{lang}]" if lang else f"Batch {tab_index + 1}"
+        marks = []
+        replace_meta = {}
+        pair_count = min(len(videos), len(externals))
+        for idx in range(pair_count):
+            entry = get_replace_for_row(videos[idx], tab_index)
+            if entry is None:
+                continue
+            if str(entry.get("old_tid")) != str(tid_int):
+                continue
+            marks.append(idx)
+            language_display = str(entry.get("language") or "")
+            language_code = language_display_to_code(
+                language_display, fallback_raw=language_display
+            )
+            replace_meta[str(idx)] = {
+                "video": str(entry.get("video") or videos[idx]),
+                "external": str(entry.get("external") or externals[idx]),
+                "old_tid": str(entry.get("old_tid") or ""),
+                "language_code": str(language_code),
+                "language_legacy": str(language_code),
+                "track_name": str(entry.get("track_name") or ""),
+                "default": bool(entry.get("default", False)),
+                "forced": bool(entry.get("forced", False)),
+            }
         batches.append(
             {
                 "key": str(tab_index),
@@ -117,6 +145,8 @@ def collect_compare_batches(
                     "id": tid_int,
                     "tool_dir": str(GlobalFiles.ToolsFolderPath.resolve()),
                 },
+                "replace": marks,
+                "replace_meta": replace_meta,
             }
         )
     if not batches:

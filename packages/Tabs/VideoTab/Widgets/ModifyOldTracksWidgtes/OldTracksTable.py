@@ -1,6 +1,12 @@
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFontMetrics, QColor, QKeySequence, QShortcut
-from PySide6.QtWidgets import QAbstractItemView, QTableWidgetItem, QHeaderView, QComboBox
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QDoubleSpinBox,
+    QHeaderView,
+    QTableWidgetItem,
+    QComboBox,
+)
 
 from packages.Startup.Options import Options
 from packages.Startup.PreDefined import language_display_to_code
@@ -29,8 +35,10 @@ class OldTracksTable(TableWidget):
         tracks_info: list[list[SingleOldTrackData]],
         all_languages: list[str],
         all_track_names: list[str],
+        allow_delay: bool = True,
     ):
         super().__init__()
+        self.allow_delay = allow_delay
         self.text_color = {
             "light": {"activate": "#000000", "disable": "#787878"},
             "dark": {"activate": "#FFFFFF", "disable": "#878787"},
@@ -59,6 +67,7 @@ class OldTracksTable(TableWidget):
         self.setup_horizontal_header()
         self.setup_shortcuts()
         self.setup_columns()
+        self.setColumnHidden(self.column_ids.Delay, not self.allow_delay)
         self.setup_tracks()
         self.check_if_job_queue_not_empty()
         self.connect_signals()
@@ -133,6 +142,9 @@ class OldTracksTable(TableWidget):
         self.horizontal_header.setSectionResizeMode(
             self.column_ids.Track_Name, QHeaderView.ResizeMode.Stretch
         )
+        self.horizontal_header.setSectionResizeMode(
+            self.column_ids.Delay, QHeaderView.ResizeMode.Fixed
+        )
 
     def setup_tracks(self):
         is_there_different_track_setting = False
@@ -153,6 +165,10 @@ class OldTracksTable(TableWidget):
             self.set_row_value_is_forced(is_forced_state, new_row_id)
             self.set_row_value_track_name(track_name, new_row_id)
             self.set_row_value_language(language, language_code, new_row_id)
+            self.set_row_value_delay(
+                float(getattr(self.current_setting[track_id], "delay", 0.0) or 0.0),
+                new_row_id,
+            )
             self.update_state_of_row(new_row_id, is_enabled_state)
             if (
                 not is_there_different_track_setting
@@ -186,6 +202,9 @@ class OldTracksTable(TableWidget):
                 )
                 self.cellWidget(row_id, self.column_ids.Track_Name).setEnabled(False)
                 self.cellWidget(row_id, self.column_ids.Track_Language).setEnabled(False)
+                delay_spin = self.cellWidget(row_id, self.column_ids.Delay)
+                if delay_spin is not None:
+                    delay_spin.setEnabled(False)
 
     def set_row_value_id(self, track_id, new_row_id):
         item = QTableWidgetItem(
@@ -255,6 +274,18 @@ class OldTracksTable(TableWidget):
         combo_box.setStyleSheet("QComboBox { combobox-popup: 0; }")
         self.setCellWidget(new_row_id, self.column_ids.Track_Language, combo_box)
 
+    def set_row_value_delay(self, delay, new_row_id):
+        spin_box = QDoubleSpinBox(parent=self)
+        spin_box.setDecimals(3)
+        spin_box.setMinimum(-9999.0)
+        spin_box.setMaximum(9999.0)
+        spin_box.setSingleStep(0.1)
+        spin_box.setValue(float(delay or 0.0))
+        spin_box.setToolTip("Delay this old track (seconds)")
+        if not self.allow_delay:
+            spin_box.setEnabled(False)
+        self.setCellWidget(new_row_id, self.column_ids.Delay, spin_box)
+
     def update_widget(self):
         if self.need_column_width_set:
             header_width = self.horizontal_header.width()
@@ -266,6 +297,11 @@ class OldTracksTable(TableWidget):
         else:
             self.setColumnWidth(
                 self.column_ids.Enable, self.columnWidth(self.column_ids.ID) // 2
+            )
+        if self.allow_delay:
+            self.setColumnWidth(
+                self.column_ids.Delay,
+                self.header_text_width(self.column_ids.Delay) + 30,
             )
 
     def resize_track_language_column_to_fit_content(self):
@@ -345,6 +381,9 @@ class OldTracksTable(TableWidget):
         track_name_combo = self.cellWidget(row_id, self.column_ids.Track_Name)
         track_name_combo.setEnabled(enabled)
         track_name_combo.setEditable(enabled)
+        delay_spin = self.cellWidget(row_id, self.column_ids.Delay)
+        if delay_spin is not None:
+            delay_spin.setEnabled(bool(enabled) and self.allow_delay)
 
     def restore_defaults(self):
         # Restoring values never clears a manual column width: widths the user
@@ -366,6 +405,10 @@ class OldTracksTable(TableWidget):
             self.set_row_value_is_forced(is_forced_state, new_row_id)
             self.set_row_value_track_name(track_name, new_row_id)
             self.set_row_value_language(language, language_code, new_row_id)
+            self.set_row_value_delay(
+                float(getattr(self.original_setting[track_id], "delay", 0.0) or 0.0),
+                new_row_id,
+            )
             self.update_state_of_row(new_row_id, is_enabled_state)
         self._auto_sizing = True
         try:
@@ -410,6 +453,11 @@ class OldTracksTable(TableWidget):
                 self.current_setting[track_id].language = temp_language
                 self.current_setting[track_id].language_code = (
                     language_display_to_code(temp_language, fallback_raw=temp_language)
+                )
+            delay_spin = self.cellWidget(row_id, self.column_ids.Delay)
+            if delay_spin is not None and self.allow_delay:
+                self.current_setting[track_id].delay = round(
+                    float(delay_spin.value()), 5
                 )
             self.current_setting[track_id].order = row_id
             if (
@@ -461,6 +509,7 @@ class OldTracksTable(TableWidget):
         self.replace_rows_value_is_forced(new_row_id, row_id)
         self.replace_rows_value_track_name(new_row_id, row_id)
         self.replace_rows_value_language(new_row_id, row_id)
+        self.replace_rows_value_delay(new_row_id, row_id)
         self.update_state_of_replaced_rows(new_row_id, row_id)
         self.selectRow(new_row_id)
 
@@ -566,6 +615,16 @@ class OldTracksTable(TableWidget):
             ),
             new_row_id=row_id,
         )
+
+    def replace_rows_value_delay(self, new_row_id, row_id):
+        old_spin = self.cellWidget(row_id, self.column_ids.Delay)
+        new_spin = self.cellWidget(new_row_id, self.column_ids.Delay)
+        if old_spin is None or new_spin is None:
+            return
+        old_delay = old_spin.value()
+        new_delay = new_spin.value()
+        old_spin.setValue(new_delay)
+        new_spin.setValue(old_delay)
 
     def update_state_of_replaced_rows(self, new_row_id, row_id):
         old_is_enable_check_state = (

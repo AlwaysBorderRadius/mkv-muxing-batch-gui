@@ -106,6 +106,7 @@ def resolve_replace_track_props(replace: dict) -> dict:
         "track_name": str(rep.get("track_name") or ""),
         "default": bool(rep.get("default", False)),
         "forced": bool(rep.get("forced", False)),
+        "delay": 0.0,
     }
     # NOTE: bulk.language may hold a raw BCP 47 code unknown to the
     # display list (e.g. es-419); the strict display check below then
@@ -142,8 +143,20 @@ def resolve_replace_track_props(replace: dict) -> dict:
             out["forced"] = True
         elif getattr(bulk, "is_forced", None) == 0:
             out["forced"] = False
+        if getattr(bulk, "is_enabled", False):
+            try:
+                bulk_delay = float(getattr(bulk, "delay", 0.0) or 0.0)
+                orig_delay = (
+                    float(getattr(orig, "delay", 0.0) or 0.0)
+                    if orig is not None
+                    else 0.0
+                )
+            except (TypeError, ValueError):
+                bulk_delay, orig_delay = 0.0, 0.0
+            if abs(bulk_delay - orig_delay) > 1e-9:
+                out["delay"] = bulk_delay
         return out
-    except (AttributeError, TypeError):
+    except (AttributeError, TypeError, ValueError):
         # Mux path: never break the job on a malformed bulk entry; the
         # snapshot (inherit) is the safe fallback. Logged for diagnosis.
         logging.warning("resolve_replace_track_props failed, inheriting tags")
@@ -196,9 +209,25 @@ def _validate_decision(decision: dict) -> tuple[dict | None, str | None]:
     old_ids = [str(t.id) for t in (old_infos[row] if row < len(old_infos) else [])]
     if tid not in old_ids:
         return None, f"TID {tid} not found in {Path(video).name}."
-    props = decision.get("internal_props") or {}
-    display = language_code_to_display(str(props.get("language") or ""))
-    if display not in ISO_639_2_LANGUAGES:
+    props = decision.get("internal_props")
+    if not isinstance(props, dict):
+        props = {}
+    raw_language = ""
+    display = "Undetermined"
+    for candidate in (props.get("language"), props.get("language_legacy")):
+        candidate_s = str(candidate or "")
+        if not candidate_s:
+            continue
+        display = language_code_to_display(candidate_s)
+        if display not in ISO_639_2_LANGUAGES:
+            continue
+        if display == "Undetermined" and candidate_s.lower() != "und":
+            continue
+        raw_language = candidate_s
+        break
+    else:
+        display = "Undetermined"
+    if not raw_language or display not in ISO_639_2_LANGUAGES:
         return None, f"Unknown language code for TID {tid}."
     return (
         {
@@ -215,11 +244,16 @@ def _validate_decision(decision: dict) -> tuple[dict | None, str | None]:
     )
 
 
-def save_compare_decisions(decisions: list) -> tuple[list[str], list[str]]:
+def save_compare_decisions(
+    decisions: list, scope_tabs: list | None = None
+) -> tuple[list[str], list[str]]:
     """Validate then store. Return (stored_keys, skip_reasons).
 
-    Tabs are only cleared when at least one decision validates, so a
-    fully invalid payload never wipes previous good state.
+    With scope_tabs (the batches shown in the compare window) every tab in
+    scope is cleared before storing the valid decisions, even when the
+    result is empty (explicit clear). Without scope_tabs only tabs with
+    valid decisions are cleared, so a fully invalid payload never wipes
+    previous good state.
     """
     valid: list[dict] = []
     skipped: list[str] = []
@@ -241,7 +275,24 @@ def save_compare_decisions(decisions: list) -> tuple[list[str], list[str]]:
             continue
         seen_claims.add(claim)
         valid.append(entry)
-    exclude_tabs = {entry["tab"] for entry in valid}
+    tabs_to_clear = None
+    if scope_tabs is not None:
+        tabs_to_clear = set()
+        for raw_tab in scope_tabs:
+            try:
+                tabs_to_clear.add(int(raw_tab))
+            except (TypeError, ValueError):
+                continue
+        if not tabs_to_clear:
+            # Empty scope (e.g. old result.json without tabs): legacy path.
+            tabs_to_clear = None
+    if tabs_to_clear is not None:
+        tabs_to_clear |= {entry["tab"] for entry in valid}
+    exclude_tabs = (
+        tabs_to_clear
+        if tabs_to_clear is not None
+        else {entry["tab"] for entry in valid}
+    )
     for video_norm, tid in _existing_claims(exclude_tabs):
         if (video_norm, tid) in seen_claims:
             offender = next(
@@ -259,9 +310,13 @@ def save_compare_decisions(decisions: list) -> tuple[list[str], list[str]]:
                     f"{Path(offender['video']).name} (other batch)."
                 )
                 seen_claims.discard((video_norm, tid))
-    if not valid:
+    if tabs_to_clear is None:
+        if not valid:
+            return [], skipped
+        tabs_to_clear = {entry["tab"] for entry in valid}
+    elif not tabs_to_clear and not valid:
         return [], skipped
-    for tab in {entry["tab"] for entry in valid}:
+    for tab in tabs_to_clear:
         clear_replace_for_tab(tab)
     stored_keys: set[str] = set()
     for entry in valid:

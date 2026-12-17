@@ -634,23 +634,20 @@ function paintPickerList() {
     }
     for (const it of b.items) {
       const lab = document.createElement("label");
-      const usable = !it.pending && !it.error && (it.diff > 0);
-      lab.className = "pick-item" + (usable ? "" : " pick-pending");
+      const markable = !it.pending && !it.error && (it.diff > 0);
+      const editable = markable || ((!!it.pending || !!it.error) && !!it.replace);
+      lab.className = "pick-item" + (editable ? "" : " pick-pending");
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.dataset.batch = b.key;
       cb.dataset.idx = it.idx;
-      if (!usable) {
-        cb.disabled = true;
-        cb.checked = false;
-      } else {
-        cb.checked = !!it.replace;
-      }
+      cb.disabled = !editable;
+      cb.checked = editable ? !!it.replace : false;
       lab.appendChild(cb);
       const txt = document.createElement("span");
       txt.textContent = it.short || ("Capítulo " + (it.idx + 1));
       lab.appendChild(txt);
-      if (usable && it.summary) {
+      if (markable && it.summary) {
         const sum = document.createElement("span");
         sum.className = "pick-sum";
         sum.textContent = it.summary;
@@ -712,13 +709,20 @@ async function acceptReplacePicker() {
     + (r && r.warn ? ` Aviso: ${r.warn}.` : ""));
 }
 async function applyReplace() {
-  if (!confirm("¿Escribir result.json con lo marcado en TODOS los batches y cerrar?")) return;
   try {
-    const r = await api().ui_apply_replace();
-    if (!r || r.error) { alert((r && r.error) || "No se pudo aplicar"); return; }
-    if (!r.count) {
+    const info = await api().ui_apply_replace(true);
+    if (!info || info.error) { alert((info && info.error) || "No se pudo aplicar"); return; }
+    if (!info.count) {
+      if (!info.scope) {
+        alert("No hay capítulos marcados para sustituir.");
+        return;
+      }
       if (!confirm("No hay capítulos marcados. ¿Limpiar las sustituciones preparadas y cerrar?")) return;
+    } else if (!confirm("¿Escribir result.json con lo marcado en TODOS los batches y cerrar?")) {
+      return;
     }
+    const r = await api().ui_apply_replace(false, info.count, info.scope);
+    if (!r || r.error) { alert((r && r.error) || "No se pudo aplicar"); return; }
     try { await api().ui_close(); } catch (e) {}
   } catch (e) {
     alert("Error: " + (e && e.message ? e.message : e));

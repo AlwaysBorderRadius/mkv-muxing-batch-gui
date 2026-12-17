@@ -97,6 +97,21 @@ def is_old_track_flag_changed(new_value: bool | int, original_value: bool | int)
     return new_value != original_value
 
 
+def old_track_delay_seconds(bulk_track) -> float:
+    try:
+        return float(getattr(bulk_track, "delay", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def is_old_track_delay_changed(bulk_track, original_track) -> bool:
+    new_delay = old_track_delay_seconds(bulk_track)
+    old_delay = (
+        old_track_delay_seconds(original_track) if original_track is not None else 0.0
+    )
+    return abs(new_delay - old_delay) > 1e-9
+
+
 def change_file_extension_to_mkv(file_name, force_mks=False):
     extension = (
         "mks"
@@ -498,6 +513,13 @@ class GetJsonForMkvmergeJob:
                         add_json_line("--forced-display-flag")
                     )
                     old_subtitle_command_list.append(add_json_line(f"{track_id}:no"))
+                if is_old_track_delay_changed(bulk_track, original_track):
+                    delay_ms = round(old_track_delay_seconds(bulk_track) * 1000)
+                    if delay_ms != 0:
+                        old_subtitle_command_list.append(add_json_line("--sync"))
+                        old_subtitle_command_list.append(
+                            add_json_line(f"{track_id}:{delay_ms}")
+                        )
             self.old_subtitle_append_command = "".join(old_subtitle_command_list)
 
     def setup_new_subtitle_tracks_options(self):
@@ -535,7 +557,7 @@ class GetJsonForMkvmergeJob:
                         subtitle_command_list.append(add_json_line("--forced-track"))
                         subtitle_command_list.append(add_json_line("0:no"))
                     # add subtitle delay
-                    subtitle_delay_in_millisecond = int(
+                    subtitle_delay_in_millisecond = round(
                         1000 * float(self.job.subtitle_delay[i])
                     )
                     subtitle_command_list.append(add_json_line("--sync"))
@@ -750,6 +772,13 @@ class GetJsonForMkvmergeJob:
                 ):
                     old_audio_command_list.append(add_json_line("--forced-display-flag"))
                     old_audio_command_list.append(add_json_line(f"{track_id}:no"))
+                if is_old_track_delay_changed(bulk_track, original_track):
+                    delay_ms = round(old_track_delay_seconds(bulk_track) * 1000)
+                    if delay_ms != 0:
+                        old_audio_command_list.append(add_json_line("--sync"))
+                        old_audio_command_list.append(
+                            add_json_line(f"{track_id}:{delay_ms}")
+                        )
             self.old_audio_append_command = "".join(old_audio_command_list)
 
     def setup_new_audio_tracks_options(self):
@@ -793,7 +822,7 @@ class GetJsonForMkvmergeJob:
                     else:
                         audio_command_list.append(add_json_line("0:no"))
                     # add audio delay
-                    audio_delay_in_millisecond = int(
+                    audio_delay_in_millisecond = round(
                         1000 * float(self.job.audio_delay[i])
                     )
                     audio_command_list.append(add_json_line("--sync"))

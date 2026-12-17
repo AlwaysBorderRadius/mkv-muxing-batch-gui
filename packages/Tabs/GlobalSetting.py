@@ -166,6 +166,7 @@ def refresh_old_tracks_info_as_bulk(tracks_info: list[list[SingleOldTrackData]])
             single_old_track_data.is_default = track.is_default
             single_old_track_data.is_forced = track.is_forced
             single_old_track_data.is_enabled = track.is_enabled
+            single_old_track_data.delay = getattr(track, "delay", 0.0)
             track_dict[track_id][video_id] = single_old_track_data
 
     for order_id, track_id in enumerate(track_dict.keys()):
@@ -421,3 +422,30 @@ class GlobalSetting(QWidget):
 
     def __init__(self):
         super().__init__()
+
+
+def old_tracks_delay_active() -> bool:
+    """True when an enabled old subtitle/audio track has a delay set."""
+    checks = (
+        (
+            GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_MODIFIED_ACTIVATED,
+            GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_BULK_SETTING,
+        ),
+        (
+            GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_MODIFIED_ACTIVATED,
+            GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_BULK_SETTING,
+        ),
+    )
+    for active, bulk in checks:
+        if not active:
+            continue
+        for track in (bulk or {}).values():
+            if not getattr(track, "is_enabled", False):
+                continue
+            try:
+                delay = float(getattr(track, "delay", 0.0) or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if abs(delay) > 1e-9:
+                return True
+    return False

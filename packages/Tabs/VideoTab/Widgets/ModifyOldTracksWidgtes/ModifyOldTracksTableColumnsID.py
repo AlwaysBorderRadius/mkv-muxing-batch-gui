@@ -6,6 +6,7 @@ class ModifyOldTracksTableColumnsID:
         "Set Forced",
         "Track Language",
         "Track Name",
+        "Delay (s)",
     ]
     ID = 0
     Enable = 1
@@ -13,3 +14,4 @@ class ModifyOldTracksTableColumnsID:
     Set_Forced = 3
     Track_Language = 4
     Track_Name = 5
+    Delay = 6

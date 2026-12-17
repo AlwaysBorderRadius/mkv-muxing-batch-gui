@@ -155,6 +155,38 @@ def load_session_file(path):
         ref = b.get("internal_ref") or {}
         if not isinstance(ref, dict):
             raise TypeError("session.json: 'internal_ref' must be an object.")
+        replace_raw = b.get("replace", [])
+        replace_marks = []
+        if isinstance(replace_raw, list):
+            for item in replace_raw:
+                if isinstance(item, bool):
+                    continue
+                try:
+                    idx = int(item)
+                except (TypeError, ValueError):
+                    continue
+                if idx >= 0:
+                    replace_marks.append(idx)
+        raw_meta = b.get("replace_meta", {})
+        replace_meta = {}
+        if isinstance(raw_meta, dict):
+            for raw_idx, item in raw_meta.items():
+                try:
+                    idx = int(raw_idx)
+                except (TypeError, ValueError):
+                    continue
+                if idx < 0 or not isinstance(item, dict):
+                    continue
+                replace_meta[str(idx)] = {
+                    "video": str(item.get("video") or ""),
+                    "external": str(item.get("external") or ""),
+                    "old_tid": str(item.get("old_tid") or ""),
+                    "language_code": str(item.get("language_code") or ""),
+                    "language_legacy": str(item.get("language_legacy") or ""),
+                    "track_name": str(item.get("track_name") or ""),
+                    "default": bool(item.get("default", False)),
+                    "forced": bool(item.get("forced", False)),
+                }
         out.append(
             {
                 "key": str(b.get("key", b.get("label", "?"))),
@@ -163,6 +195,8 @@ def load_session_file(path):
                 "videos": [str(p) for p in videos],
                 "externals": [str(p) for p in externals],
                 "internal_ref": ref,
+                "replace": replace_marks,
+                "replace_meta": replace_meta,
             }
         )
     return {"batches": out, "options": data.get("options", {})}
@@ -309,14 +343,37 @@ class Api:
         self._batch_order = []
         for b in batches:
             key = str(b["key"])
+            paths_a = list(b.get("videos", []))
+            paths_b = list(b.get("externals", []))
+            pair_count = min(len(paths_a), len(paths_b))
+            initial_replace = {}
+            for raw_idx in b.get("replace", []) or []:
+                try:
+                    idx = int(raw_idx)
+                except (TypeError, ValueError):
+                    continue
+                if 0 <= idx < pair_count:
+                    initial_replace[idx] = True
+            initial_replace_meta = {}
+            raw_meta = b.get("replace_meta", {})
+            if isinstance(raw_meta, dict):
+                for raw_idx, item in raw_meta.items():
+                    try:
+                        idx = int(raw_idx)
+                    except (TypeError, ValueError):
+                        continue
+                    if idx in initial_replace and isinstance(item, dict):
+                        initial_replace_meta[idx] = dict(item)
             entry = {
                 "label": b["label"],
                 "lang": b.get("lang", ""),
-                "paths_a": list(b.get("videos", [])),
-                "paths_b": list(b.get("externals", [])),
+                "paths_a": paths_a,
+                "paths_b": paths_b,
                 "chosen_track": None,
                 "chosen_tid": (b.get("internal_ref") or {}).get("id"),
                 "session": None,
+                "initial_replace": initial_replace,
+                "initial_replace_meta": initial_replace_meta,
             }
             self._resolve_batch_track(entry)
             self._batches[key] = entry
@@ -490,6 +547,7 @@ class Api:
             "progress": {},
             "gen": {},
             "replace": {},
+            "replace_meta": {},
             "fast": bool((opts or {}).get("fast", True)),
             "owner": owner if owner is not None else self._active_key,
             "track": track
@@ -521,8 +579,15 @@ class Api:
                 pairs, opt, opts or {},
                 owner=self._active_key, track=b.get("chosen_track"),
             )
-            # Keep user marks across re-compare (same file pairs).
-            s["replace"] = dict((b.get("session") or {}).get("replace", {}))
+            # Keep user marks across re-compare (same file pairs); on the
+            # first compare of this window seed from the marks saved by Qt.
+            prev_session = b.get("session")
+            if prev_session is not None:
+                s["replace"] = dict(prev_session.get("replace", {}))
+                s["replace_meta"] = dict(prev_session.get("replace_meta", {}) or {})
+            else:
+                s["replace"] = dict(b.get("initial_replace", {}))
+                s["replace_meta"] = dict(b.get("initial_replace_meta", {}) or {})
             self._session = s
             b["session"] = s
             self._default_opts = self._canon_opts(opts, self._default_opts)
@@ -549,8 +614,19 @@ class Api:
                 s = self._new_session(
                     pairs, opt, opts or {}, owner=key, track=b.get("chosen_track"),
                 )
-                # Keep user marks across re-compare (same file pairs).
-                s["replace"] = dict((b.get("session") or {}).get("replace", {}))
+                # Keep user marks across re-compare (same file pairs); on the
+                # first compare of this window seed from the saved marks.
+                prev_session = b.get("session")
+                if prev_session is not None:
+                    s["replace"] = dict(prev_session.get("replace", {}))
+                    s["replace_meta"] = dict(
+                        prev_session.get("replace_meta", {}) or {}
+                    )
+                else:
+                    s["replace"] = dict(b.get("initial_replace", {}))
+                    s["replace_meta"] = dict(
+                        b.get("initial_replace_meta", {}) or {}
+                    )
                 b["session"] = s
                 if key == self._active_key:
                     self._session = s
@@ -942,6 +1018,28 @@ class Api:
         }
 
     # -- replacement ------------------------------------------------------
+    @staticmethod
+    def _meta_from_result(pa, pb, res):
+        if res is None or res.error:
+            return None
+        track = res.track or {}
+        old_tid = res.tid if res.tid is not None else track.get("id")
+        if old_tid is None or str(old_tid) == "":
+            return None
+        language_code = str(
+            track.get("language_ietf") or track.get("language") or ""
+        )
+        return {
+            "video": pa if is_mkv(pa) else (pb if is_mkv(pb) else pa),
+            "external": pb if is_sub(pb) else (pa if is_sub(pa) else pb),
+            "old_tid": str(old_tid),
+            "language_code": language_code,
+            "language_legacy": str(track.get("language") or ""),
+            "track_name": str(track.get("name") or ""),
+            "default": bool(track.get("default")),
+            "forced": bool(track.get("forced")),
+        }
+
     def ui_set_replace(self, idx, replace):
         s = self._session
         if not s:
@@ -953,6 +1051,7 @@ class Api:
         with self._lock:
             if not replace:
                 s.setdefault("replace", {}).pop(idx, None)
+                s.setdefault("replace_meta", {}).pop(idx, None)
                 return {"ok": True, "replace": False}
             pairs = s.get("pairs", [])
             if idx < 0 or idx >= len(pairs):
@@ -963,6 +1062,10 @@ class Api:
             if (res.stats.get("diff", 0) or 0) <= 0:
                 return {"error": "Sin cambios que sustituir"}
             s.setdefault("replace", {})[idx] = True
+            pa, pb = pairs[idx]
+            meta = self._meta_from_result(pa, pb, res)
+            if meta is not None:
+                s.setdefault("replace_meta", {})[idx] = meta
         return {"ok": True, "replace": True}
 
     def ui_replace_all(self, replace):
@@ -971,6 +1074,8 @@ class Api:
             return {"error": "Sin sesión"}
         with self._lock:
             rep = s.setdefault("replace", {})
+            meta_map = s.setdefault("replace_meta", {})
+            pairs = s.get("pairs", [])
             count = 0
             for idx, res in s.get("cache", {}).items():
                 if res.error:
@@ -979,9 +1084,19 @@ class Api:
                     rep[idx] = bool(replace)
                     if replace:
                         count += 1
+                        if 0 <= idx < len(pairs):
+                            pa, pb = pairs[idx]
+                            meta = self._meta_from_result(pa, pb, res)
+                            if meta is not None:
+                                meta_map[idx] = meta
             if not replace:
-                rep.clear()
-            pending = len(s.get("pairs", [])) - len(s.get("cache", {}))
+                for idx in list(rep.keys()):
+                    if not rep.get(idx):
+                        del rep[idx]
+            for meta_key in list(meta_map.keys()):
+                if not rep.get(meta_key):
+                    del meta_map[meta_key]
+            pending = len(pairs) - len(s.get("cache", {}))
         out = {"ok": True, "marked": count if replace else 0, "pending": max(pending, 0)}
         if replace and pending > 0:
             out["warn"] = f"{pending} sin comparar (pulsa Comparar)."
@@ -998,6 +1113,9 @@ class Api:
                 s = b.get("session")
                 pairs = list(s.get("pairs", [])) if s else self._batch_pairs(b)
                 shorts = [ep_label(i, pa) for i, (pa, _pb) in enumerate(pairs)]
+                marks = (
+                    s.get("replace", {}) if s else b.get("initial_replace", {})
+                ) or {}
                 items = []
                 for idx, short in enumerate(shorts):
                     res = s.get("cache", {}).get(idx) if s else None
@@ -1007,7 +1125,7 @@ class Api:
                                 "idx": idx,
                                 "short": short,
                                 "pending": True,
-                                "replace": False,
+                                "replace": bool(marks.get(idx, False)),
                             }
                         )
                         continue
@@ -1017,7 +1135,7 @@ class Api:
                                 "idx": idx,
                                 "short": short,
                                 "error": res.error,
-                                "replace": False,
+                                "replace": bool(marks.get(idx, False)),
                             }
                         )
                         continue
@@ -1053,30 +1171,58 @@ class Api:
             for key, idxs in (sel or {}).items():
                 key = str(key)
                 b = self._batches.get(key)
-                s = b.get("session") if b else None
-                if s is None:
-                    if idxs:
-                        warnings.append(
-                            f"lote {(b or {}).get('label', key)} sin comparar, ignorado"
-                        )
+                if b is None:
                     continue
                 try:
                     wanted = {int(i) for i in (idxs or [])}
                 except (TypeError, ValueError):
                     continue
+                s = b.get("session")
+                if s is None:
+                    pairs = self._batch_pairs(b)
+                    old_marks = dict(b.get("initial_replace", {}) or {})
+                    old_meta = dict(b.get("initial_replace_meta", {}) or {})
+                    new_marks = {
+                        int(i): True
+                        for i in wanted
+                        if 0 <= int(i) < len(pairs) and int(i) in old_marks
+                    }
+                    if new_marks != old_marks:
+                        b["marks_touched"] = True
+                    b["initial_replace"] = new_marks
+                    b["initial_replace_meta"] = {
+                        i: old_meta[i] for i in new_marks if i in old_meta
+                    }
+                    state_map[key] = {str(k): True for k in new_marks}
+                    marked += len(new_marks)
+                    continue
+                old_rep = dict(s.get("replace", {}) or {})
                 rep = s.setdefault("replace", {})
                 rep.clear()
+                meta_map = s.setdefault("replace_meta", {})
                 pairs = s.get("pairs", [])
                 for idx in wanted:
                     if idx < 0 or idx >= len(pairs):
                         continue
                     res = s.get("cache", {}).get(idx)
                     if res is None or res.error:
+                        # Pending or failed episode: keep an existing mark,
+                        # never create one without a comparison result.
+                        if old_rep.get(idx):
+                            rep[idx] = True
+                            marked += 1
                         continue
                     if (res.stats.get("diff", 0) or 0) <= 0:
                         continue
                     rep[idx] = True
                     marked += 1
+                    pa, pb = pairs[idx]
+                    meta = self._meta_from_result(pa, pb, res)
+                    if meta is not None:
+                        meta_map[idx] = meta
+                for meta_key in list(meta_map.keys()):
+                    if meta_key not in rep:
+                        del meta_map[meta_key]
                 state_map[key] = {str(k): True for k in rep}
         out = {"ok": True, "marked": marked, "replace": state_map}
         if warnings:
@@ -1100,8 +1246,37 @@ class Api:
             pass
         return {"ok": True}
 
-    def ui_apply_replace(self):
-        """Dump result.json with marked decisions. Never muxes."""
+    @staticmethod
+    def _meta_decision(key, label, idx, meta):
+        old_tid = str(meta.get("old_tid") or "")
+        return {
+            "batch_key": key,
+            "batch_label": label,
+            "video": str(meta.get("video") or ""),
+            "external": str(meta.get("external") or ""),
+            "internal_tid": old_tid,
+            "internal_props": {
+                "id": old_tid,
+                "language": str(meta.get("language_code") or ""),
+                "language_legacy": str(meta.get("language_legacy") or ""),
+                "name": str(meta.get("track_name") or ""),
+                "codec": "",
+                "codec_id": "",
+                "default": bool(meta.get("default")),
+                "forced": bool(meta.get("forced")),
+            },
+            "stats": {},
+            "index": idx,
+        }
+
+    def ui_apply_replace(self, dry_run=False, expected_count=None, expected_scope=None):
+        """Dump result.json with marked decisions. Never muxes.
+
+        With dry_run=True only returns count/scope without writing, so the
+        viewer can confirm before committing an empty selection. Optional
+        expected_count/expected_scope guard the commit against background
+        comparisons finishing between preview and commit.
+        """
         if not self._result_path:
             return {"error": "Missing result path (--result absent)."}
         if not _valid_result_path(self._result_path):
@@ -1116,57 +1291,135 @@ class Api:
                 else:
                     b = self._batches.get(key)
                     s = b.get("session") if b else None
-                if not s:
+                if key is None:
+                    if not s:
+                        continue
+                    snap.append(
+                        (
+                            key,
+                            "",
+                            list(s.get("pairs", [])),
+                            dict(s.get("replace", {})),
+                            dict(s.get("cache", {})),
+                            dict(s.get("replace_meta", {}) or {}),
+                            True,
+                        )
+                    )
+                    continue
+                b = b or {}
+                if s is None:
+                    if not b.get("marks_touched"):
+                        continue
+                    snap.append(
+                        (
+                            str(key),
+                            b.get("label", ""),
+                            self._batch_pairs(b),
+                            dict(b.get("initial_replace", {}) or {}),
+                            {},
+                            dict(b.get("initial_replace_meta", {}) or {}),
+                            False,
+                        )
+                    )
                     continue
                 snap.append(
                     (
-                        key,
-                        (b or {}).get("label", ""),
+                        str(key),
+                        b.get("label", ""),
                         list(s.get("pairs", [])),
                         dict(s.get("replace", {})),
                         dict(s.get("cache", {})),
+                        dict(s.get("replace_meta", {}) or {}),
+                        True,
                     )
                 )
         decisions = []
-        for key, label, pairs, rep, cache in snap:
+        all_tabs = []
+        for key, label, pairs, rep, cache, meta, has_session in snap:
+            all_tabs.append(str(key))
             for idx, (pa, pb) in enumerate(pairs):
                 if not rep.get(idx):
                     continue
-                res = cache.get(idx)
-                if res is None or res.error:
-                    continue
-                track = res.track or {}
-                decisions.append(
-                    {
-                        "batch_key": key,
-                        "batch_label": label,
-                        "video": pa if is_mkv(pa) else (pb if is_mkv(pb) else pa),
-                        "external": pb if is_sub(pb) else (pa if is_sub(pa) else pb),
-                        "internal_tid": res.tid,
-                        "internal_props": {
-                            "id": track.get("id"),
-                            "language": track.get("language") or "",
-                            "name": track.get("name") or "",
-                            "codec": track.get("codec") or "",
-                            "codec_id": track.get("codec_id") or "",
-                            "default": bool(track.get("default")),
-                            "forced": bool(track.get("forced")),
+                res = cache.get(idx) if has_session else None
+                if res is not None and not res.error:
+                    if (res.stats.get("diff", 0) or 0) <= 0:
+                        continue
+                    track = res.track or {}
+                    decisions.append(
+                        {
+                            "batch_key": key,
+                            "batch_label": label,
+                            "video": pa if is_mkv(pa) else (pb if is_mkv(pb) else pa),
+                            "external": pb
+                            if is_sub(pb)
+                            else (pa if is_sub(pa) else pb),
+                            "internal_tid": res.tid,
+                            "internal_props": {
+                                "id": track.get("id"),
+                                "language": track.get("language_ietf")
+                                or track.get("language")
+                                or "",
+                                "language_legacy": track.get("language") or "",
+                                "name": track.get("name") or "",
+                                "codec": track.get("codec") or "",
+                                "codec_id": track.get("codec_id") or "",
+                                "default": bool(track.get("default")),
+                                "forced": bool(track.get("forced")),
+                            }
+                            if track
+                            else None,
+                            "stats": res.stats,
+                            "index": idx,
                         }
-                        if track
-                        else None,
-                        "stats": res.stats,
-                        "index": idx,
-                    }
-                )
+                    )
+                    continue
+                # Pending / failed / unbegun batch: keep the prior stored
+                # decision metadata so a kept mark is not lost on apply.
+                meta_item = meta.get(idx)
+                if meta_item:
+                    decisions.append(
+                        self._meta_decision(key, label, idx, meta_item)
+                    )
         if len(decisions) > 100000:
             return {"error": "Too many decisions, refusing to write."}
+        if not dry_run and expected_count is not None:
+            try:
+                want_count = int(expected_count)
+                want_scope = (
+                    int(expected_scope)
+                    if expected_scope is not None
+                    else len(all_tabs)
+                )
+            except (TypeError, ValueError):
+                want_count = None
+                want_scope = None
+            if want_count is not None and (
+                len(decisions) != want_count or len(all_tabs) != want_scope
+            ):
+                return {
+                    "error": "La comparación cambió mientras tanto; vuelve a intentarlo."
+                }
+        if not all_tabs and not decisions:
+            return {
+                "ok": True,
+                "count": 0,
+                "scope": 0,
+                "dry_run": bool(dry_run),
+            }
+        if dry_run:
+            return {
+                "ok": True,
+                "dry_run": True,
+                "count": len(decisions),
+                "scope": len(all_tabs),
+            }
         try:
             tmp = self._result_path + ".part"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(
                     {
                         "decisions": decisions,
-                        "tabs": [k for k, _, _, _, _ in snap],
+                        "tabs": all_tabs,
                     },
                     f,
                     ensure_ascii=False,
@@ -1175,7 +1428,12 @@ class Api:
             os.replace(tmp, self._result_path)
         except OSError as e:
             return {"error": f"Could not write result file: {e}"}
-        return {"ok": True, "written": self._result_path, "count": len(decisions)}
+        return {
+            "ok": True,
+            "written": self._result_path,
+            "count": len(decisions),
+            "scope": len(all_tabs),
+        }
 
 
 def _valid_result_path(path) -> bool:

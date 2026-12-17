@@ -24,6 +24,7 @@ class ModifyOldTracksTabsManager(QTabWidget):
             tracks_info=GlobalSetting.VIDEO_OLD_TRACKS_VIDEOS_INFO,
             all_languages=AllVideosLanguages,
             all_track_names=Options.Video_Favorite_Track_Names,
+            allow_delay=False,
         )
         self.subtitle_tab = OldTracksTable(
             original_setting=GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_BULK_SETTING_ORIGINAL,
