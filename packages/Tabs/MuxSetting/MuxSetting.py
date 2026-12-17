@@ -22,6 +22,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from packages.Startup.FileTitle import (
+    FILE_TITLE_CUSTOM,
+    is_file_title_setting_active,
+)
 from packages.Startup.Options import Options
 from packages.Tabs.GlobalSetting import (
     GlobalSetting,
@@ -36,6 +40,12 @@ from packages.Tabs.MuxSetting.Widgets.ConfirmUsingMkvpropedit import (
     ConfirmUsingMkvpropedit,
 )
 from packages.Tabs.MuxSetting.Widgets.ControlQueueButton import ControlQueueButton
+from packages.Tabs.MuxSetting.Widgets.FileTitleCustomLineEdit import (
+    FileTitleCustomLineEdit,
+)
+from packages.Tabs.MuxSetting.Widgets.FileTitleSourceComboBox import (
+    FileTitleSourceComboBox,
+)
 from packages.Tabs.MuxSetting.Widgets.JobQueueLayout import JobQueueLayout
 from packages.Tabs.MuxSetting.Widgets.MakeThisAudioDefaultCheckBox import (
     MakeThisAudioDefaultCheckBox,
@@ -115,6 +125,10 @@ def check_if_at_least_one_muxing_setting_has_been_selected(window_parent):
         or GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_MODIFIED_ACTIVATED
         or GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_MODIFIED_ACTIVATED
         or GlobalSetting.VIDEO_DEFAULT_DURATION_FPS not in ["", "Default"]
+        or is_file_title_setting_active(
+            GlobalSetting.MUX_SETTING_FILE_TITLE_SOURCE,
+            GlobalSetting.MUX_SETTING_FILE_TITLE_CUSTOM_TEXT,
+        )
     ):
         return True
     else:
@@ -197,6 +211,7 @@ class MuxSettingTab(QWidget):
         self.create_widgets()
         self.setup_widgets()
         self.connect_signals()
+        self.refresh_file_title_custom_line_edit()
 
     def connect_signals(self):
         self.tab_clicked_signal.connect(self.tab_clicked)
@@ -260,6 +275,9 @@ class MuxSettingTab(QWidget):
         )
 
         self.keep_log_file_checkBox.stateChanged.connect(self.keep_log_file_state_changed)
+        self.file_title_source_comboBox.source_changed.connect(
+            self.file_title_source_changed
+        )
         self.job_queue_layout.update_task_bar_progress_signal.connect(
             self.update_task_bar_progress
         )
@@ -276,6 +294,7 @@ class MuxSettingTab(QWidget):
         self.setup_destination_path_label()
         self.setup_destination_path_lineEdit()
         self.setup_destination_path_button()
+        self.setup_file_title_label()
         self.setup_abort_on_errors_checkBox()
         self.setup_discard_old_attachments_checkBox()
         self.setup_keep_log_file_checkBox()
@@ -291,6 +310,7 @@ class MuxSettingTab(QWidget):
         self.job_queue_groupBox.setLayout(self.job_queue_layout)
         self.setup_mux_tools_layout_first_row()
         self.setup_mux_tools_layout_second_row()
+        self.setup_file_title_layout()
         self.setup_mux_setting_layout()
         self.setLayout(self.MainLayout)
 
@@ -304,6 +324,10 @@ class MuxSettingTab(QWidget):
         self.destination_path_label = QLabel()
         self.destination_path_lineEdit = QLineEdit()
         self.destination_path_button = QPushButton()
+        self.file_title_label = QLabel()
+        self.file_title_source_comboBox = FileTitleSourceComboBox()
+        self.file_title_custom_lineEdit = FileTitleCustomLineEdit()
+        self.file_title_layout = QHBoxLayout()
         self.only_keep_those_audios_checkBox = OnlyKeepThoseAudiosCheckBox()
         self.only_keep_those_subtitles_checkBox = OnlyKeepThoseSubtitlesCheckBox()
         self.only_keep_those_audios_multi_choose_comboBox = AudioTracksCheckableComboBox()
@@ -333,6 +357,12 @@ class MuxSettingTab(QWidget):
         self.mux_setting_layout.addWidget(self.only_keep_those_subtitles_checkBox, 2, 0)
         self.mux_setting_layout.addLayout(self.mux_tools_layout_first_row, 1, 1)
         self.mux_setting_layout.addLayout(self.mux_tools_layout_second_row, 2, 1)
+        self.mux_setting_layout.addWidget(self.file_title_label, 3, 0)
+        self.mux_setting_layout.addLayout(self.file_title_layout, 3, 1, 1, 2)
+
+    def setup_file_title_layout(self):
+        self.file_title_layout.addWidget(self.file_title_source_comboBox)
+        self.file_title_layout.addWidget(self.file_title_custom_lineEdit, 1)
 
     def setup_mux_tools_layout_first_row(self):
         self.h1 = QHBoxLayout()
@@ -417,6 +447,9 @@ class MuxSettingTab(QWidget):
 
     def setup_destination_path_label(self):
         self.destination_path_label.setText("Videos Destination Folder :")
+
+    def setup_file_title_label(self):
+        self.file_title_label.setText("File Title :")
 
     def setup_MainLayout(self):
         self.MainLayout.addWidget(self.mux_setting_groupBox)
@@ -679,6 +712,31 @@ class MuxSettingTab(QWidget):
         self.make_this_subtitle_default_checkBox.set_tool_tip_hint_no_check()
         self.make_this_audio_default_checkBox.set_tool_tip_hint_no_check()
 
+    def file_title_source_changed(self, _source):
+        self.refresh_file_title_custom_line_edit()
+
+    def refresh_file_title_custom_line_edit(self):
+        is_queue_editable = self.file_title_source_comboBox.isEnabled()
+        custom_selected = (
+            GlobalSetting.MUX_SETTING_FILE_TITLE_SOURCE == FILE_TITLE_CUSTOM
+        )
+        if not is_queue_editable:
+            self.file_title_custom_lineEdit.setDisabled(True)
+            self.file_title_custom_lineEdit.setToolTip(
+                "<nobr>" + GlobalSetting.DISABLE_TOOLTIP
+            )
+            return
+        self.file_title_custom_lineEdit.setEnabled(custom_selected)
+        if custom_selected:
+            self.file_title_custom_lineEdit.setToolTip(
+                "<nobr>File Title text applied to every output file "
+                "when mode is <b>Custom text</b>"
+            )
+        else:
+            self.file_title_custom_lineEdit.setToolTip(
+                "<nobr>Enable <b>Custom text</b> as File Title mode to edit this field"
+            )
+
     def add_to_queue_button_clicked(self):
         self.job_queue_layout.setup_queue()
         self.show_subtitle_sync_warnings()
@@ -810,6 +868,8 @@ class MuxSettingTab(QWidget):
         self.make_this_audio_default_comboBox.setEnabled(False)
         self.add_crc_checksum_checkBox.setEnabled(False)
         self.remove_old_crc_checksum_checkBox.setEnabled(False)
+        self.file_title_source_comboBox.setDisabled(True)
+        self.refresh_file_title_custom_line_edit()
 
     def enable_editable_widgets(self):
         self.only_keep_those_subtitles_checkBox.setEnabled(True)
@@ -830,6 +890,8 @@ class MuxSettingTab(QWidget):
         )
         self.add_crc_checksum_checkBox.setEnabled(True)
         self.remove_old_crc_checksum_checkBox.setEnabled(True)
+        self.file_title_source_comboBox.setEnabled(True)
+        self.refresh_file_title_custom_line_edit()
 
     def only_keep_those_audios_close_list(self):
         GlobalSetting.MUX_SETTING_ONLY_KEEP_THOSE_AUDIOS_TRACKS_LANGUAGES = (
@@ -1098,3 +1160,4 @@ class MuxSettingTab(QWidget):
     def update_theme_mode_state(self):
         self.make_this_audio_default_comboBox.update_theme_mode_state()
         self.make_this_subtitle_default_comboBox.update_theme_mode_state()
+        self.file_title_source_comboBox.update_theme_mode_state()

@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from packages.Startup import GlobalFiles
+from packages.Startup.FileTitle import build_mkvpropedit_file_title_command
 from packages.Startup.PreDefined import (
     effective_track_language,
     language_codes_match,
@@ -125,6 +126,7 @@ class GetJsonForMkvpropeditJob:
         self.modify_old_videos_command = ""
         self.modify_old_audios_command = ""
         self.modify_old_subtitles_command = ""
+        self.file_title_command = ""
         self.final_command = ""
         self.json_info = ""
         self.tracks_json_info = ""
@@ -146,6 +148,7 @@ class GetJsonForMkvpropeditJob:
         self.make_this_audio_default_forced()
         self.setup_ui_language()
         self.setup_input_video_command()
+        self.setup_file_title_command()
         self.setup_final_command()
 
     def generate_info_file(self):
@@ -1229,11 +1232,19 @@ class GetJsonForMkvpropeditJob:
         )
         self.input_video_command = "".join(input_video_commands_list)
 
+    def setup_file_title_command(self):
+        self.file_title_command = build_mkvpropedit_file_title_command(
+            GlobalSetting.MUX_SETTING_FILE_TITLE_SOURCE,
+            GlobalSetting.MUX_SETTING_FILE_TITLE_CUSTOM_TEXT,
+            self.job.video_name,
+        )
+
     def setup_final_command(self):
         self.final_command = "["
         self.final_command += "\n"
         self.final_command += self.ui_language_command
         self.final_command += self.input_video_command
+        self.final_command += self.file_title_command
         self.final_command += (
             self.change_default_forced_subtitle_track_setting_source_video_command
         )

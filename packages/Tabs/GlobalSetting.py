@@ -11,6 +11,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
 
 from packages.Startup import GlobalFiles
+from packages.Startup.FileTitle import FILE_TITLE_KEEP
 from packages.Startup.PreDefined import (
     display_or_raw,
     effective_track_language,
@@ -400,6 +401,8 @@ class GlobalSetting(QWidget):
     MUX_SETTING_KEEP_LOG_FILE = False
     MUX_SETTING_ADD_CRC = False
     MUX_SETTING_REMOVE_OLD_CRC = False
+    MUX_SETTING_FILE_TITLE_SOURCE = FILE_TITLE_KEEP
+    MUX_SETTING_FILE_TITLE_CUSTOM_TEXT = ""
 
     DESTINATION_FOLDER_PATH = ""
     OVERWRITE_SOURCE_FILES = False

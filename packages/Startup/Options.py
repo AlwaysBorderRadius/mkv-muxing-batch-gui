@@ -3,6 +3,11 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QWidget
 
+from packages.Startup.FileTitle import (
+    FILE_TITLE_KEEP,
+    normalize_file_title_custom_text,
+    normalize_file_title_source,
+)
 from packages.Startup.GlobalFiles import SettingJsonInfoFilePath
 from packages.Widgets.SingleDefaultPresetsData import SingleDefaultPresetsData
 
@@ -102,6 +107,8 @@ class Options(QWidget):
     Subtitle_Favorite_Track_Names = []
     Audio_Favorite_Track_Names = []
     Video_Favorite_Track_Names = []
+    File_Title_Source = FILE_TITLE_KEEP
+    File_Title_Custom_Text = ""
 
 
 def save_options():
@@ -186,6 +193,8 @@ def save_options():
         "Subtitle_Favorite_Track_Names": Options.Subtitle_Favorite_Track_Names,
         "Audio_Favorite_Track_Names": Options.Audio_Favorite_Track_Names,
         "Video_Favorite_Track_Names": Options.Video_Favorite_Track_Names,
+        "File_Title_Source": Options.File_Title_Source,
+        "File_Title_Custom_Text": Options.File_Title_Custom_Text,
     }
     options_file_path = Path(SettingJsonInfoFilePath)
     with open(options_file_path, "w+", encoding="UTF-8") as option_file:
@@ -483,6 +492,20 @@ def read_option_file(option_file):
                     json_data=data,
                     attribute="Video_Favorite_Track_Names",
                     default_value=[],
+                )
+            )
+            Options.File_Title_Source = normalize_file_title_source(
+                get_data_from_json(
+                    json_data=data,
+                    attribute="File_Title_Source",
+                    default_value=FILE_TITLE_KEEP,
+                )
+            )
+            Options.File_Title_Custom_Text = normalize_file_title_custom_text(
+                get_data_from_json(
+                    json_data=data,
+                    attribute="File_Title_Custom_Text",
+                    default_value="",
                 )
             )
     save_options()

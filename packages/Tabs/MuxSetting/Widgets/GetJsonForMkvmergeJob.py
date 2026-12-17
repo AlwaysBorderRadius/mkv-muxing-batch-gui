@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from packages.Startup import GlobalFiles
+from packages.Startup.FileTitle import build_mkvmerge_file_title_command
 from packages.Startup.PreDefined import (
     ISO_639_2_LANGUAGES,
     effective_track_language,
@@ -157,6 +158,7 @@ class GetJsonForMkvmergeJob:
         self.specify_subtitle_track_source_video_command = ""
         self.specify_audio_track_source_video_command = ""
         self.video_default_duration_fps_command = ""
+        self.file_title_command = ""
         self.track_order_line = ""
         self.track_order_command = ""
         self.final_command = ""
@@ -190,6 +192,7 @@ class GetJsonForMkvmergeJob:
         self.setup_output_video_command()
         self.setup_input_video_command()
         self.setup_video_default_duration_fps_command()
+        self.setup_file_title_command()
         self.setup_track_order_command()
         self.setup_final_command()
 
@@ -316,6 +319,13 @@ class GetJsonForMkvmergeJob:
             self.video_default_duration_fps_command = add_json_line(
                 "--default-duration"
             ) + add_json_line("0:" + GlobalSetting.VIDEO_DEFAULT_DURATION_FPS)
+
+    def setup_file_title_command(self):
+        self.file_title_command = build_mkvmerge_file_title_command(
+            GlobalSetting.MUX_SETTING_FILE_TITLE_SOURCE,
+            GlobalSetting.MUX_SETTING_FILE_TITLE_CUSTOM_TEXT,
+            self.job.video_name,
+        )
 
     def setup_video_track_order(self):
         if GlobalSetting.VIDEO_OLD_TRACKS_VIDEOS_REORDER_ACTIVATED:
@@ -1640,6 +1650,7 @@ class GetJsonForMkvmergeJob:
             or self.specify_subtitle_track_source_video_command
             or self.specify_audio_track_source_video_command
             or self.video_default_duration_fps_command
+            or self.file_title_command
             or (reorder_requested and self.track_order_command)
         )
         return not has_new_content and not has_old_changes
@@ -1665,6 +1676,7 @@ class GetJsonForMkvmergeJob:
         )
 
         self.final_command += self.video_default_duration_fps_command
+        self.final_command += self.file_title_command
         self.final_command += self.input_video_command
         self.final_command += self.new_audio_append_command
         self.final_command += self.new_subtitle_append_command

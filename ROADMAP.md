@@ -11,6 +11,8 @@ Upstream al día (ver `docs/upstream-tracking.md`).
 
 ### Pestaña de metadatos (quitar title, etc.)
 
-- Única feature nueva pedida que aún no existe.
-- Diseño abierto: vía `mkvpropedit` (fast-path) o re-mux, por fichero
-  o en lote. Build propio con pruebas manuales, sin mezclar con nada más.
+- File Title implementado en una fila de **Mux Setting**: modos
+  `Keep existing` / `Custom text` / `Filename` / `Remove title`, aplicado
+  en lote con mkvmerge y fast-path mkvpropedit, persistido en `setting.json`.
+- Pendiente: otros metadatos (p. ej. cover u otros tags) cuando se pidan;
+  ahí tendría sentido valorar una pestaña propia.
