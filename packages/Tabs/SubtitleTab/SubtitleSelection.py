@@ -51,6 +51,9 @@ from packages.Tabs.SubtitleTab.Widgets.Compare.CompareButton import CompareButto
 from packages.Tabs.SubtitleTab.Widgets.Compare.CompareInternalTrackComboBox import (
     CompareInternalTrackComboBox,
 )
+from packages.Tabs.SubtitleTab.Widgets.Compare.FreeCompareButton import (
+    FreeCompareButton,
+)
 from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
     clear_replace_for_tab,
     tab_used_comparator,
@@ -104,6 +107,9 @@ class SubtitleSelectionSetting(QGroupBox):
             self.tab_index
         )
         self.subtitle_compare_button = CompareButton(self.tab_index, parent=self)
+        self.subtitle_free_compare_button = FreeCompareButton(
+            self.tab_index, parent=self
+        )
         self.subtitle_compare_status_label = QLabel("")
         self.subtitle_mux_order_widget = SubtitleMuxOrderWidget(self.tab_index)
         self.subtitle_match_layout = MatchSubtitleLayout(
@@ -199,6 +205,7 @@ class SubtitleSelectionSetting(QGroupBox):
     def setup_subtitle_compare_layout(self):
         self.subtitle_compare_layout.addWidget(self.subtitle_compare_track_comboBox)
         self.subtitle_compare_layout.addWidget(self.subtitle_compare_button)
+        self.subtitle_compare_layout.addWidget(self.subtitle_free_compare_button)
         self.subtitle_compare_layout.addWidget(self.subtitle_compare_status_label)
         self.subtitle_compare_layout.addStretch()
 
@@ -548,6 +555,8 @@ class SubtitleSelectionSetting(QGroupBox):
         self.subtitle_start_review_button.setEnabled(False)
         self.subtitle_compare_track_comboBox.setEnabled(False)
         self.subtitle_compare_button.setEnabled(False)
+        # Free comparison is read-only: remain available when locked/queued.
+        self.subtitle_free_compare_button.setEnabled(True)
         self.setCheckable(False)
         self.subtitle_clear_button.setEnabled(False)
         self.subtitle_mux_order_widget.setEnabled(False)
@@ -565,6 +574,7 @@ class SubtitleSelectionSetting(QGroupBox):
         self.subtitle_set_forced_checkBox.setEnabled(True)
         self.subtitle_compare_track_comboBox.setEnabled(True)
         self.subtitle_compare_button.setEnabled(True)
+        self.subtitle_free_compare_button.setEnabled(True)
         self.subtitle_clear_button.setEnabled(True)
         self.subtitle_mux_order_widget.setEnabled(True)
         if not self.is_drag_and_drop:

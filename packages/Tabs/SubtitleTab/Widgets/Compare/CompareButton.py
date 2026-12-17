@@ -12,11 +12,11 @@ class CompareButton(QPushButton):
     """Open the compare window with every configured batch."""
 
     def __init__(self, tab_index: int, parent=None):
-        super().__init__("Comparar...", parent)
+        super().__init__("Sustitución…", parent)
         self.tab_index = tab_index
         self.setToolTip(
-            "Open compare window with every batch that has\n"
-            "an internal track + files. Decide replacements there."
+            "Open the substitution comparator with every batch that has\n"
+            "an internal track + files. Prepare/mark replacements there."
         )
         self._launcher = CompareLauncher(self)
         self._launcher.finished_ok_signal.connect(self._on_decisions)

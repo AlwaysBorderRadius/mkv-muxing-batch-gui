@@ -2,13 +2,9 @@ from PySide6.QtWidgets import QComboBox
 
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Tabs.GlobalSetting import GlobalSetting
-
-
-def _track_label(track_id: str, language: str, name: str) -> str:
-    label = f"TID {track_id} [{language}]"
-    if name and name != "[Old]":
-        label += f' "{name}"'
-    return label
+from packages.Tabs.SubtitleTab.Widgets.Compare.session_builder import (
+    collect_embedded_tracks,
+)
 
 
 class CompareInternalTrackComboBox(QComboBox):
@@ -51,28 +47,11 @@ class CompareInternalTrackComboBox(QComboBox):
 
     @staticmethod
     def _collect_tracks() -> list[tuple[str, str]]:
-        """Union of internal subtitle tracks across loaded videos.
-
-        Same TID with differing language/name across episodes is
-        labelled [varies] so the combo never pretends uniformity.
-        """
-        infos = GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_INFO
-        by_id: dict[str, set[tuple[str, str]]] = {}
-        for tracks in infos or []:
-            for track in tracks or []:
-                tid = str(track.id)
-                by_id.setdefault(tid, set()).add(
-                    (str(track.language or ""), str(track.track_name or ""))
-                )
-        out: list[tuple[str, str]] = []
-        for tid in sorted(by_id, key=lambda v: int(v) if v.isdigit() else v):
-            variants = by_id[tid]
-            if len(variants) == 1:
-                lang, name = next(iter(variants))
-                out.append((tid, _track_label(tid, lang, name)))
-            else:
-                out.append((tid, f"TID {tid} [varies by episode]"))
-        return out
+        """Union of internal subtitle tracks across loaded videos."""
+        return [
+            (entry["tid"], entry["label"])
+            for entry in collect_embedded_tracks()
+        ]
 
     def set_tid(self, tid: str | None) -> None:
         idx = 0 if tid is None else self.findData(str(tid))

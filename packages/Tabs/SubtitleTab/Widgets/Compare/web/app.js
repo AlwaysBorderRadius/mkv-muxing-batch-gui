@@ -7,7 +7,12 @@ const state = {
   pollTimer: null, bulkTimer: null, renderedEp: null,
   batches: [], activeBatch: null, allPairs: {}, begun: {}, selKey: null,
   optKey: {}, scope: null, optsTimer: null, pickTab: null, pickData: [],
+  mode: "replace", freeSources: [], freeSel: { a: null, b: null },
+  freeSeq: 0,
 };
+function isFree() {
+  return state.mode === "free";
+}
 function optsKey(o) {
   return JSON.stringify([!!o.fmt, !!o.ws, !!o.num, o.tol | 0, !!o.fast,
     !!o.showCodes, !!o.pairSlots]);
@@ -24,7 +29,7 @@ function refreshStale() {
 }
 function titleFor(ep) {
   const base = "● " + ep.short + (ep.error ? " — ERROR" : "");
-  return base + (ep.replace ? " [SUSTITUIR]" : "");
+  return isFree() ? base : base + (ep.replace ? " [SUSTITUIR]" : "");
 }
 
 function readOpts() {
@@ -50,14 +55,142 @@ function applyOpts(o) {
   document.getElementById("opt-xpair").checked = !!o.pairSlots;
 }
 
+/* ---------- modos: sustitucion / comparacion libre ---------- */
+function applyModeUI() {
+  const free = isFree();
+  document.body.classList.toggle("free-mode", free);
+  const titleA = document.getElementById("v-title-a");
+  const titleB = document.getElementById("v-title-b");
+  if (titleA) titleA.textContent = free ? "Pista A" : "Pista interna del MKV";
+  if (titleB) titleB.textContent = free ? "Pista B" : "Pista externa del MKV";
+  const freeBar = document.getElementById("free-bar");
+  if (freeBar) freeBar.hidden = !free;
+  const compareAll = document.getElementById("v-compare-all");
+  if (compareAll) compareAll.hidden = free;
+  const compareTab = document.getElementById("v-compare-tab");
+  if (compareTab) {
+    compareTab.title = free
+      ? "Compara todos los capítulos de las fuentes A y B"
+      : "Comparar los capítulos del batch activo";
+  }
+}
+function paintFreeControls() {
+  if (!isFree()) return;
+  const sources = state.freeSources || [];
+  const paint = (id, side) => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const other = side === "a" ? state.freeSel.b : state.freeSel.a;
+    const current = side === "a" ? state.freeSel.a : state.freeSel.b;
+    sel.innerHTML = "";
+    if (!sources.length) {
+      const o = document.createElement("option");
+      o.value = "";
+      o.textContent = "Sin fuentes";
+      sel.appendChild(o);
+      return;
+    }
+    const groups = [["internal", "Embebidas"], ["external", "Externas"]];
+    for (const [kind, groupLabel] of groups) {
+      const items = sources.filter(src => src.kind === kind);
+      if (!items.length) continue;
+      const group = document.createElement("optgroup");
+      group.label = groupLabel;
+      for (const src of items) {
+        const o = document.createElement("option");
+        o.value = src.id;
+        o.disabled = src.id === other;
+        o.textContent = src.label + (src.count ? ` (${src.count})` : "");
+        group.appendChild(o);
+      }
+      sel.appendChild(group);
+    }
+    if (current && sources.some(src => src.id === current)) sel.value = current;
+    else if (sel.options.length) sel.value = sel.options[0].value;
+  };
+  paint("v-free-a", "a");
+  paint("v-free-b", "b");
+  const summary = document.getElementById("v-free-summary");
+  if (summary) {
+    summary.textContent = state.pairs.length
+      ? `${state.pairs.length} capítulos` : "Sin capítulos";
+  }
+}
+async function applyFreeSelection(sourceA, sourceB) {
+  if (!isFree()) return;
+  if (!sourceA || !sourceB || sourceA === sourceB) {
+    alert("Elige dos fuentes distintas (usa ⇄ para invertirlas).");
+    paintFreeControls();
+    return;
+  }
+  const activeIdx = state.ep;
+  const prevSel = { a: state.freeSel.a, b: state.freeSel.b };
+  // Optimistic desired selection: subsequent changes/swaps read this state
+  // and the painted <select> values while the backend request is pending.
+  state.freeSel = { a: sourceA, b: sourceB };
+  paintFreeControls();
+  const seq = ++state.freeSeq;
+  bump();
+  let st;
+  try { st = await api().ui_free_select(sourceA, sourceB, seq); }
+  catch (e) {
+    if (seq !== state.freeSeq) return;
+    alert("Error: " + (e && e.message ? e.message : e));
+    state.freeSel = prevSel;
+    paintFreeControls();
+    return;
+  }
+  if (seq !== state.freeSeq) return; // superseded by a newer source choice
+  if (st && st.error) {
+    alert(st.error);
+    state.freeSel = prevSel;
+    paintFreeControls();
+    return;
+  }
+  // Sync controls even if an unrelated bump() happened while awaiting.
+  const resumeIdx = state.ep >= 0 ? state.ep : activeIdx;
+  state.freeSources = st.freeSources || state.freeSources;
+  state.freeSel = st.freeSelection || { a: sourceA, b: sourceB };
+  state.pairs = st.pairs || [];
+  state.activeBatch = st.activeBatch || state.activeBatch;
+  state.begun[state.activeBatch] = !!st.begun;
+  state.cache = {}; state.renderedEp = null; state.selKey = null;
+  fillEpSelect(state.pairs);
+  paintFreeControls();
+  if (resumeIdx >= 0 && resumeIdx < state.pairs.length) await ensure(resumeIdx);
+  else showIdleHint();
+}
+function onFreeSourceChange(side, value) {
+  const aEl = document.getElementById("v-free-a");
+  const bEl = document.getElementById("v-free-b");
+  const a = side === "a" ? value : (aEl ? aEl.value : state.freeSel.a);
+  const b = side === "b" ? value : (bEl ? bEl.value : state.freeSel.b);
+  applyFreeSelection(a, b);
+}
+function swapFreeSources() {
+  const aEl = document.getElementById("v-free-a");
+  const bEl = document.getElementById("v-free-b");
+  const a = aEl ? aEl.value : state.freeSel.a;
+  const b = bEl ? bEl.value : state.freeSel.b;
+  if (!a || !b) return;
+  applyFreeSelection(b, a);
+}
+
 /* ---------- batches ---------- */
 async function boot() {
   const vs0 = state.vseq;
   try {
     const s = await api().ui_state();
-    state.batches = s.batches || [];
+    state.mode = s.mode || "replace";
+    state.batches = isFree() ? [] : (s.batches || []);
     state.activeBatch = s.activeBatch || null;
     state.pairs = s.pairs || [];
+    if (isFree()) {
+      state.freeSources = s.freeSources || [];
+      state.freeSel = s.freeSelection || { a: null, b: null };
+    }
+    applyModeUI();
+    if (isFree()) paintFreeControls();
     if (state.activeBatch) state.begun[state.activeBatch] = !!s.begun;
     paintBatches();
     const w = document.getElementById("tools-warn");
@@ -77,6 +210,7 @@ async function boot() {
 function paintBatches() {
   const bar = document.getElementById("batch-bar");
   bar.innerHTML = "";
+  if (isFree()) return;
   state.batches.forEach(b => {
     const btn = document.createElement("button");
     btn.textContent = `${b.label} (${b.countA}↔${b.countB})`;
@@ -86,6 +220,7 @@ function paintBatches() {
   });
 }
 async function selectBatch(key) {
+  if (isFree()) return;
   try {
     bump();
     const vs = state.vseq;
@@ -133,8 +268,8 @@ function setSources(a, b) {
   const eb = document.getElementById("v-src-b");
   ea.textContent = a || "";
   eb.textContent = b || "";
-  ea.title = a || "Pista interna del MKV";
-  eb.title = b || "Pista externa del MKV";
+  ea.title = a || (isFree() ? "Pista A" : "Pista interna del MKV");
+  eb.title = b || (isFree() ? "Pista B" : "Pista externa del MKV");
 }
 function showIdleHint() {
   document.getElementById("v-info").textContent = "";
@@ -156,8 +291,11 @@ async function ensureSession() {
 async function ensureFreshOpts() {
   if (!state.begun[state.activeBatch]) return true; // begin covers it
   if (state.optKey[state.activeBatch] === optsKey(readOpts())) return true;
-  if (!confirm("Las opciones cambiaron: ¿re-comparar este capítulo? "
-    + "(se conservan las marcas)")) return false;
+  const msg = isFree()
+    ? "Las opciones cambiaron: ¿re-comparar este capítulo?"
+    : "Las opciones cambiaron: ¿re-comparar este capítulo? "
+      + "(se conservan las marcas)";
+  if (!confirm(msg)) return false;
   state.cache = {}; state.renderedEp = null; state.selKey = null;
   return beginActive(true);
 }
@@ -190,6 +328,7 @@ async function compareTab() {
   pollBulk();
 }
 async function compareAll() {
+  if (isFree()) return compareTab();
   bump();
   state.scope = "all";
   const opts = readOpts();
@@ -522,6 +661,7 @@ function gotoDiff(i) {
 
 /* ---------- sustitucion (GUI principal) ---------- */
 function syncReplaceUI(ep) {
+  if (isFree()) return;
   const box = document.getElementById("v-replace");
   if (!box) return;
   const can = !ep.error && (ep.diffCount || 0) > 0;
@@ -539,6 +679,7 @@ function updateReplaceCount() {
   el.textContent = n ? `${n} marcados en este batch` : "";
 }
 async function toggleReplace(on) {
+  if (isFree()) return;
   try {
     const r = await api().ui_set_replace(state.ep, on);
     if (r && r.error) { alert(r.error); return; }
@@ -558,6 +699,7 @@ function setPickerVisible(on) {
   if (el) el.focus();
 }
 async function openReplacePicker() {
+  if (isFree()) return;
   let data;
   try { data = await api().ui_replace_candidates(); }
   catch (e) { alert("Error: " + (e && e.message ? e.message : e)); return; }
@@ -679,6 +821,7 @@ function setPickerAll(on, batchKey) {
   });
 }
 async function acceptReplacePicker() {
+  if (isFree()) return;
   const sel = {};
   document.querySelectorAll("#v-pick-list input[type=checkbox]").forEach(cb => {
     const k = cb.dataset.batch;
@@ -709,6 +852,7 @@ async function acceptReplacePicker() {
     + (r && r.warn ? ` Aviso: ${r.warn}.` : ""));
 }
 async function applyReplace() {
+  if (isFree()) return;
   try {
     const info = await api().ui_apply_replace(true);
     if (!info || info.error) { alert((info && info.error) || "No se pudo aplicar"); return; }
@@ -772,6 +916,18 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("v-reload").addEventListener("click", reloadEp);
   document.getElementById("v-compare-tab").addEventListener("click", compareTab);
   document.getElementById("v-compare-all").addEventListener("click", compareAll);
+  const vFreeA = document.getElementById("v-free-a");
+  if (vFreeA) {
+    vFreeA.addEventListener("change", e =>
+      onFreeSourceChange("a", e.target.value));
+  }
+  const vFreeB = document.getElementById("v-free-b");
+  if (vFreeB) {
+    vFreeB.addEventListener("change", e =>
+      onFreeSourceChange("b", e.target.value));
+  }
+  const vFreeSwap = document.getElementById("v-free-swap");
+  if (vFreeSwap) vFreeSwap.addEventListener("click", swapFreeSources);
   document.querySelectorAll('input[name="vf"]').forEach(r =>
     r.addEventListener("change", render));
   document.getElementById("v-prev-diff").addEventListener("click", () => gotoDiff(state.diffPos - 1));

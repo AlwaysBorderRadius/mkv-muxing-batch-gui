@@ -7,10 +7,12 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QProcess, Signal
 
 from packages.Tabs.SubtitleTab.Widgets.Compare.session_builder import (
+    build_free_compare_session,
     collect_compare_batches,
     read_compare_result,
     read_compare_session_options,
     write_compare_session,
+    write_free_compare_session,
 )
 
 _HERE = Path(__file__).resolve().parent
@@ -54,6 +56,9 @@ class CompareLauncher(QObject):
         self._process: QProcess | None = None
         self._result_path: Path | None = None
         self._session_path: Path | None = None
+        self._mode = "replace"
+        self._released = True
+        self._proc_error: str | None = None
 
     def is_running(self) -> bool:
         proc = self._process
@@ -86,23 +91,60 @@ class CompareLauncher(QObject):
         except OSError as e:
             self.failed_signal.emit(f"Could not write session file: {e}")
             return
+        self._mode = "replace"
         self._result_path = result_path
         self._session_path = session_path
-        proc = QProcess(self)
-        proc.finished.connect(self._on_finished)
-        proc.errorOccurred.connect(self._on_error)
-        proc.start(
+        self._start_process(
             program,
             [*prefix, "--session", str(session_path), "--result", str(result_path)],
         )
-        if not proc.waitForStarted(10000):
+
+    def launch_free(self, tab_index: int | None = None) -> None:
+        """Open the read-only free comparison viewer (no --result)."""
+        if self.is_running() or CompareLauncher.any_running():
+            self.failed_signal.emit("Comparator is already open.")
+            return
+        try:
+            payload, error = build_free_compare_session(tab_index)
+        except (TypeError, ValueError) as e:
+            self.failed_signal.emit(str(e))
+            return
+        if error or not payload:
+            self.failed_signal.emit(
+                error or "No hay fuentes para comparación libre."
+            )
+            return
+        try:
+            program, prefix = _resolve_comparator()
+        except FileNotFoundError as e:
+            self.failed_signal.emit(str(e))
+            return
+        try:
+            session_path = write_free_compare_session(payload)
+        except OSError as e:
+            self.failed_signal.emit(f"Could not write session file: {e}")
+            return
+        self._mode = "free"
+        self._result_path = None
+        self._session_path = session_path
+        self._start_process(program, [*prefix, "--session", str(session_path)])
+
+    def _start_process(self, program: str, args: list[str]) -> None:
+        proc = QProcess(self)
+        self._process = proc
+        self._released = False
+        self._proc_error = None
+        CompareLauncher._active = self
+        proc.finished.connect(self._on_finished)
+        proc.errorOccurred.connect(self._on_error)
+        proc.start(program, args)
+        started = proc.waitForStarted(10000)
+        if not started and not self._released:
             self.failed_signal.emit(
                 "Could not start comparator (pywebview/WebView2 missing?). "
                 f"Program: {program}"
             )
-            return
-        self._process = proc
-        CompareLauncher._active = self
+            self._release()
 
     def stop(self) -> None:
         proc = self._process
@@ -140,9 +182,24 @@ class CompareLauncher(QObject):
                 opts.get("fast", Options.Compare_Fast_Extract))
             save_options()
 
+    def _is_current_process(self) -> bool:
+        sender = self.sender()
+        if self._released:
+            return False
+        return sender is None or sender is self._process
+
     def _on_finished(self, exit_code: int, status) -> None:
+        if not self._is_current_process():
+            return
         crashed = status == QProcess.ExitStatus.CrashExit
         self._write_back_options()
+        if self._mode == "free":
+            if crashed or exit_code != 0:
+                self.failed_signal.emit(
+                    f"Comparator failed (code {exit_code}): no result written"
+                )
+            self._release()
+            return
         if self._result_path is None:
             self.failed_signal.emit("Comparator finished with no result path.")
             self._release()
@@ -157,13 +214,20 @@ class CompareLauncher(QObject):
             # explicitly applied an empty selection -> clear the scope.
             self.finished_ok_signal.emit([], tabs)
         elif crashed or exit_code != 0:
-            detail = error or "no result written"
+            detail = error or self._proc_error or "no result written"
             self.failed_signal.emit(f"Comparator failed (code {exit_code}): {detail}")
         else:
             self.finished_empty_signal.emit(error or "No changes applied.")
         self._release()
 
     def _on_error(self, error) -> None:
+        if not self._is_current_process():
+            return
+        if self._mode == "replace":
+            # Keep the replace path alive for finished(): result.json may
+            # already hold applied decisions even if the process then crashes.
+            self._proc_error = str(error)
+            return
         self.failed_signal.emit(
             f"Comparator process error ({error}). "
             "Check pywebview/WebView2 install and the app log."
@@ -174,3 +238,5 @@ class CompareLauncher(QObject):
         if CompareLauncher._active is self:
             CompareLauncher._active = None
         self._process = None
+        self._released = True
+        self._proc_error = None

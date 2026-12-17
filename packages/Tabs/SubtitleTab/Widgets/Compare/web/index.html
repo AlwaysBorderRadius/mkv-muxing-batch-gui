@@ -11,6 +11,14 @@
 <!-- ============ VISOR (única pantalla; precargado desde el muxer) ============ -->
 <section id="screen-viewer" class="screen">
   <div id="batch-bar" class="batchbar"></div>
+  <div id="free-bar" class="freebar" hidden>
+    <label for="v-free-a" title="Fuente de la columna izquierda (A)">Fuente A:</label>
+    <select id="v-free-a" title="Elige pista embebida o lote externo para A"></select>
+    <button id="v-free-swap" type="button" title="Intercambiar fuentes A y B">⇄</button>
+    <label for="v-free-b" title="Fuente de la columna derecha (B)">Fuente B:</label>
+    <select id="v-free-b" title="Elige pista embebida o lote externo para B"></select>
+    <span id="v-free-summary" class="vprogress"></span>
+  </div>
   <div class="vbar">
     <button id="v-prev-ep" title="Capítulo anterior">◀</button>
     <select id="v-ep" title="Elige un capítulo o pulsa Comparar batch / Comparar todos"></select>
@@ -20,7 +28,7 @@
     <button id="v-compare-all" title="Comparar los capítulos de todos los batches">Comparar todos</button>
     <label title="Lee solo los bloques de subtítulos en vez del archivo entero (mucho más rápido; si falla usa mkvextract). Cambiarlo re-compara con las mismas marcas."><input type="checkbox" id="opt-fast" checked> Extracción rápida</label>
   </div>
-  <div class="replacebar">
+  <div class="replacebar" id="v-replacebar">
     <label><input type="checkbox" id="v-replace"> Sustituir este capítulo</label>
     <button id="v-replace-pick" title="Elegir qué capítulos sustituir en todos los batches">Elegir sustituciones…</button>
     <button id="v-apply" class="primary" title="Escribe result.json y cierra">Aplicar sustitución</button>
@@ -43,11 +51,11 @@
   <div class="vtable" id="v-table">
     <div class="vhead vhead-sticky">
       <div class="hcell">
-        <div class="vtitle">Pista interna del MKV</div>
+        <div class="vtitle" id="v-title-a">Pista interna del MKV</div>
         <div class="vsrc" id="v-src-a"></div>
       </div>
       <div class="hcell">
-        <div class="vtitle">Pista externa del MKV</div>
+        <div class="vtitle" id="v-title-b">Pista externa del MKV</div>
         <div class="vsrc" id="v-src-b"></div>
       </div>
     </div>

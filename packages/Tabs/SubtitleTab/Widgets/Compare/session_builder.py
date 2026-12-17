@@ -82,6 +82,165 @@ def _str_list(values) -> list[str]:
     return [str(v) for v in values]
 
 
+def embedded_track_label(tid: str, language: str, name: str) -> str:
+    label = f"TID {tid} [{language}]"
+    if name and name != "[Old]":
+        label += f' "{name}"'
+    return label
+
+
+def collect_embedded_tracks(videos: list[str] | None = None) -> list[dict]:
+    """Union of internal subtitle tracks across loaded videos.
+
+    Same TID with differing language/name across episodes is labelled
+    [varies by episode]. When videos is given, non-MKV files are skipped
+    because the comparator only extracts embedded tracks from MKV.
+    """
+    infos = GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_INFO or []
+    by_id: dict[str, set[tuple[str, str]]] = {}
+    meta: dict[str, dict] = {}
+    for index, tracks in enumerate(infos):
+        if videos is not None:
+            if index >= len(videos):
+                break
+            if not str(videos[index]).lower().endswith(".mkv"):
+                continue
+        for track in tracks or []:
+            tid = str(getattr(track, "id", "") or "").strip()
+            if not tid:
+                continue
+            language = str(getattr(track, "language", "") or "")
+            name = str(getattr(track, "track_name", "") or "")
+            by_id.setdefault(tid, set()).add((language, name))
+            if tid not in meta:
+                meta[tid] = {
+                    "language_code": str(
+                        getattr(track, "language_code", "") or ""
+                    ),
+                    "track_name": name,
+                }
+    out: list[dict] = []
+    for tid in sorted(
+        by_id, key=lambda v: (0, int(v)) if v.isdigit() else (1, v)
+    ):
+        variants = by_id[tid]
+        if len(variants) == 1:
+            language, name = next(iter(variants))
+            label = embedded_track_label(tid, language, name)
+        else:
+            label = f"TID {tid} [varies by episode]"
+        out.append(
+            {
+                "id": f"int:{tid}",
+                "tid": tid,
+                "label": label,
+                **meta[tid],
+            }
+        )
+    return out
+
+
+def _tab_sort_key(tab) -> tuple:
+    try:
+        return (0, int(tab))
+    except (TypeError, ValueError):
+        return (1, str(tab))
+
+
+def collect_external_compare_sources() -> list[dict]:
+    """External subtitle batches (one per tab with loaded files)."""
+    out: list[dict] = []
+    for tab_index in sorted(
+        GlobalSetting.SUBTITLE_FILES_LIST.keys(), key=_tab_sort_key
+    ):
+        files = _str_list(
+            GlobalSetting.SUBTITLE_FILES_ABSOLUTE_PATH_LIST.get(tab_index, [])
+        )
+        if not files:
+            continue
+        try:
+            tab_no: int | str = int(tab_index)
+        except (TypeError, ValueError):
+            tab_no = str(tab_index)
+        number = tab_no + 1 if isinstance(tab_no, int) else tab_no
+        lang = str(GlobalSetting.SUBTITLE_LANGUAGE.get(tab_index, "") or "")
+        label = f"Batch {number} [{lang}]" if lang else f"Batch {number}"
+        out.append(
+            {
+                "id": f"ext:{tab_no}",
+                "tab": str(tab_no),
+                "label": label,
+                "files": files,
+            }
+        )
+    return out
+
+
+def default_free_sources(
+    tab_index: int | None,
+    embedded: list[dict],
+    externals: list[dict],
+) -> tuple[str | None, str | None]:
+    """Contextual initial A/B selection for free comparison.
+
+    Viewer-only: never writes SUBTITLE_COMPARE_INTERNAL_TID.
+    """
+    embedded_ids = [e["id"] for e in embedded]
+    external_ids = [e["id"] for e in externals]
+    all_ids = embedded_ids + external_ids
+    if len(all_ids) < 2:
+        return (all_ids[0] if all_ids else None), None
+    pref_a = None
+    pref_b = None
+    if tab_index is not None:
+        tid = GlobalSetting.SUBTITLE_COMPARE_INTERNAL_TID.get(tab_index)
+        if tid is not None and f"int:{tid}" in embedded_ids:
+            pref_a = f"int:{tid}"
+        if f"ext:{tab_index}" in external_ids:
+            pref_b = f"ext:{tab_index}"
+    a = pref_a or all_ids[0]
+    b = pref_b if pref_b and pref_b != a else None
+    if b is None:
+        b = next((item for item in external_ids if item != a), None)
+    if b is None:
+        b = next((item for item in all_ids if item != a), None)
+    return a, b
+
+
+def build_free_compare_session(
+    tab_index: int | None = None,
+) -> tuple[dict | None, str | None]:
+    """Build the free-comparison payload (loaded sources only)."""
+    videos = _str_list(GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST)
+    if not videos:
+        return None, "No hay vídeos cargados."
+    embedded = collect_embedded_tracks(videos)
+    externals = collect_external_compare_sources()
+    if len(embedded) + len(externals) < 2:
+        return (
+            None,
+            (
+                "Comparación libre necesita al menos dos fuentes cargadas "
+                "(pistas embebidas o lotes externos)."
+            ),
+        )
+    source_a, source_b = default_free_sources(tab_index, embedded, externals)
+    if not source_a or not source_b or source_a == source_b:
+        return None, "No hay dos fuentes distintas para comparar."
+    return (
+        {
+            "mode": "free",
+            "videos": videos,
+            "embedded": embedded,
+            "externals": externals,
+            "selection": {"a": source_a, "b": source_b},
+            "tool_dir": str(GlobalFiles.ToolsFolderPath.resolve()),
+            "options": _compare_options_from_settings(),
+        },
+        None,
+    )
+
+
 def collect_compare_batches(
     only_tab: int | None = None,
 ) -> tuple[list[dict], list[str]]:
@@ -239,6 +398,26 @@ def write_compare_session(
         json.dump(payload, f, ensure_ascii=False, indent=2)
     prune_compare_sessions()
     return session_path, result_path
+
+
+def write_free_compare_session(
+    payload: dict, dest_dir: Path | None = None
+) -> Path:
+    """Write a free-comparison session.json (no result.json reserved)."""
+    data = dict(payload)
+    if "mode" not in data:
+        data["mode"] = "free"
+    if "options" not in data:
+        data["options"] = _compare_options_from_settings()
+    base = dest_dir or (
+        _sessions_root() / f"{int(time.time())}_{uuid.uuid4().hex[:8]}"
+    )
+    base.mkdir(exist_ok=True, parents=True)
+    session_path = base / "session.json"
+    with open(session_path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    prune_compare_sessions()
+    return session_path
 
 
 def read_compare_session_options(session_path) -> dict:

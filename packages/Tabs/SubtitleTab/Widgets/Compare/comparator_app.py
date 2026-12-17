@@ -137,10 +137,87 @@ def _drop_cache_file(dest):
         pass
 
 
+def _load_free_session_file(data):
+    """Read and sanitize a free-comparison session.json (raise TypeError)."""
+    raw_videos = data.get("videos", [])
+    if not isinstance(raw_videos, list):
+        raise TypeError("session.json: 'videos' must be a list.")
+    videos = [str(p) for p in raw_videos]
+    raw_embedded = data.get("embedded", [])
+    if not isinstance(raw_embedded, list):
+        raise TypeError("session.json: 'embedded' must be a list.")
+    embedded = []
+    for item in raw_embedded:
+        if not isinstance(item, dict):
+            continue
+        tid = str(item.get("tid") or "").strip()
+        if not tid:
+            continue
+        source_id = str(item.get("id") or f"int:{tid}")
+        embedded.append(
+            {
+                "id": source_id,
+                "tid": tid,
+                "label": str(item.get("label") or f"TID {tid}"),
+                "language_code": str(item.get("language_code") or ""),
+                "track_name": str(item.get("track_name") or ""),
+            }
+        )
+    raw_externals = data.get("externals", [])
+    if not isinstance(raw_externals, list):
+        raise TypeError("session.json: 'externals' must be a list.")
+    externals = []
+    for item in raw_externals:
+        if not isinstance(item, dict):
+            continue
+        tab = item.get("tab")
+        tab_s = str(tab if tab is not None else "").strip()
+        if not tab_s:
+            continue
+        files_raw = item.get("files", [])
+        if not isinstance(files_raw, list):
+            raise TypeError("session.json: external 'files' must be a list.")
+        files = [str(p) for p in files_raw]
+        if not files:
+            continue
+        externals.append(
+            {
+                "id": str(item.get("id") or f"ext:{tab_s}"),
+                "tab": tab_s,
+                "label": str(item.get("label") or f"Batch {tab_s}"),
+                "files": files,
+            }
+        )
+    raw_selection = data.get("selection", {})
+    selection = raw_selection if isinstance(raw_selection, dict) else {}
+    options = data.get("options", {})
+    if not isinstance(options, dict):
+        options = {}
+    return {
+        "mode": "free",
+        "videos": videos,
+        "embedded": embedded,
+        "externals": externals,
+        "selection": {
+            "a": str(selection.get("a") or ""),
+            "b": str(selection.get("b") or ""),
+        },
+        "tool_dir": str(data.get("tool_dir") or ""),
+        "options": options,
+    }
+
+
 def load_session_file(path):
     """Read GUI session.json with schema checks (raise TypeError)."""
     with open(path, "r", encoding="utf-8") as f:
         data = json.load(f)
+    if not isinstance(data, dict):
+        raise TypeError("session.json: root must be an object.")
+    mode = str(data.get("mode") or "replace")
+    if mode == "free":
+        return _load_free_session_file(data)
+    if mode != "replace":
+        raise TypeError(f"session.json: unknown mode '{mode}'.")
     raw_batches = data.get("batches", [])
     if not isinstance(raw_batches, list):
         raise TypeError("session.json: 'batches' must be a list.")
@@ -199,7 +276,10 @@ def load_session_file(path):
                 "replace_meta": replace_meta,
             }
         )
-    return {"batches": out, "options": data.get("options", {})}
+    options = data.get("options", {})
+    if not isinstance(options, dict):
+        options = {}
+    return {"batches": out, "options": options}
 
 
 class EpisodeResult:
@@ -302,6 +382,260 @@ class Api:
         self._result_path = None
         self._session_path = None
         self._default_opts: dict = {}
+        self._mode = "replace"
+        # Free comparison catalog (loaded sources only).
+        self._free_batch_key = "free"
+        self._free_videos: list[str] = []
+        self._free_embedded: dict[str, dict] = {}
+        self._free_externals: dict[str, dict] = {}
+        self._free_order: list[str] = []
+        self._free_selection: dict = {"a": None, "b": None}
+        self._free_track_cache: dict[tuple, list] = {}
+        self._free_select_seq = -1
+
+    def _set_default_options(self, options) -> None:
+        self._default_opts = dict(options or {})
+        try:
+            self._cache_ttl_days = max(
+                1, int(self._default_opts.get("cacheTtl", 7))
+            )
+        except (TypeError, ValueError):
+            self._cache_ttl_days = CACHE_TTL_DAYS
+
+    def load_free_session(
+        self, data, result_path=None, options=None, session_path=None
+    ):
+        """Preload a free-comparison catalog (no session/compare yet)."""
+        self._mode = "free"
+        self._result_path = result_path
+        self._session_path = session_path
+        self._set_default_options(options)
+        self._free_videos = [str(p) for p in data.get("videos", [])]
+        self._free_embedded = {}
+        self._free_externals = {}
+        self._free_order = []
+        for item in data.get("embedded", []) or []:
+            source_id = str(item.get("id") or "")
+            if source_id and source_id not in self._free_embedded:
+                self._free_embedded[source_id] = dict(item)
+                self._free_order.append(source_id)
+        for item in data.get("externals", []) or []:
+            source_id = str(item.get("id") or "")
+            if (
+                source_id
+                and source_id not in self._free_embedded
+                and source_id not in self._free_externals
+            ):
+                self._free_externals[source_id] = dict(item)
+                self._free_order.append(source_id)
+        selection = data.get("selection") or {}
+        source_a = str(selection.get("a") or "")
+        source_b = str(selection.get("b") or "")
+        if not self._free_valid_selection(source_a, source_b):
+            source_a, source_b = self._default_free_selection()
+        self._free_selection = {"a": source_a, "b": source_b}
+        self._free_track_cache = {}
+        self._free_select_seq = -1
+        self._batches = {}
+        self._batch_order = []
+        self._active_key = self._free_batch_key
+        self._rebuild_free_batch()
+        return {
+            "sources": self._free_public_catalog(),
+            "selection": dict(self._free_selection),
+        }
+
+    def _free_valid_selection(self, source_a, source_b) -> bool:
+        if not source_a or not source_b or source_a == source_b:
+            return False
+        known = set(self._free_embedded) | set(self._free_externals)
+        return source_a in known and source_b in known
+
+    def _default_free_selection(self) -> tuple[str | None, str | None]:
+        ids = list(self._free_order)
+        if len(ids) < 2:
+            return (ids[0] if ids else None), None
+        return ids[0], ids[1]
+
+    def _free_public_catalog(self) -> list[dict]:
+        out = []
+        for source_id in self._free_order:
+            if source_id in self._free_embedded:
+                item = self._free_embedded[source_id]
+                out.append(
+                    {
+                        "id": source_id,
+                        "kind": "internal",
+                        "label": item.get("label") or source_id,
+                        "count": len(self._free_videos),
+                    }
+                )
+            else:
+                item = self._free_externals[source_id]
+                files = item.get("files") or []
+                out.append(
+                    {
+                        "id": source_id,
+                        "kind": "external",
+                        "label": item.get("label") or source_id,
+                        "count": min(len(self._free_videos), len(files)),
+                    }
+                )
+        return out
+
+    def _free_side_for_id(self, source_id):
+        if source_id in self._free_embedded:
+            item = self._free_embedded[source_id]
+            return {
+                "id": source_id,
+                "kind": "internal",
+                "tid": str(item.get("tid") or ""),
+                "language_code": item.get("language_code") or "",
+                "track_name": item.get("track_name") or "",
+                "label": item.get("label") or source_id,
+            }
+        item = self._free_externals.get(source_id)
+        if item is not None:
+            return {
+                "id": source_id,
+                "kind": "external",
+                "tab": item.get("tab") or "",
+                "files": list(item.get("files") or []),
+                "label": item.get("label") or source_id,
+            }
+        return None
+
+    @staticmethod
+    def _free_track_cache_key(video):
+        """Cache key for list_sub_tracks: (path, mtime, size)."""
+        try:
+            st = os.stat(video)
+            return (str(video), st.st_mtime_ns, st.st_size)
+        except OSError:
+            return (str(video), None, None)
+
+    @staticmethod
+    def _free_synthetic_track(side):
+        tid = str((side or {}).get("tid") or "")
+        numeric_id = int(tid) if tid.isdigit() else tid
+        return {
+            "id": numeric_id,
+            "language": (side or {}).get("language_code") or "",
+            "name": (side or {}).get("track_name") or "",
+            "codec": "",
+            "codec_id": "",
+            "number": None,
+            "default": False,
+            "forced": False,
+            "is_text": True,
+        }
+
+    def _free_find_track(self, tid, catalog_item):
+        """Resolve an embedded TID against the loaded MKVs (once per video).
+
+        Runs in compare workers (never under self._lock) so startup and
+        source selection do not launch mkvmerge -J synchronously.
+        """
+        for video in self._free_videos:
+            if not is_mkv(video):
+                continue
+            cache_key = self._free_track_cache_key(video)
+            with self._lock:
+                cached = self._free_track_cache.get(cache_key)
+            if cached is None:
+                try:
+                    subs, err = list_sub_tracks(video)
+                except OSError:
+                    subs, err = None, "error"
+                if err or subs is None:
+                    continue
+                cached = subs
+                with self._lock:
+                    self._free_track_cache[cache_key] = cached
+            for track in cached:
+                if str(track.get("id")) == str(tid):
+                    return track
+        return self._free_synthetic_track(catalog_item)
+
+    def _free_side_paths(self, side: dict) -> list[str]:
+        if side["kind"] == "internal":
+            return list(self._free_videos)
+        return list(side.get("files") or [])[: len(self._free_videos)]
+
+    def _build_free_batch(self, side_a, side_b):
+        paths_a = self._free_side_paths(side_a)
+        paths_b = self._free_side_paths(side_b)
+        count = min(len(paths_a), len(paths_b))
+        if count <= 0:
+            return None
+        return {
+            "label": "Comparación libre",
+            "lang": "",
+            "paths_a": paths_a[:count],
+            "paths_b": paths_b[:count],
+            "episode_paths": list(self._free_videos[:count]),
+            "chosen_track": None,
+            "chosen_tid": None,
+            "session": None,
+            "initial_replace": {},
+            "initial_replace_meta": {},
+            "free_side_a": side_a,
+            "free_side_b": side_b,
+        }
+
+    def _prepare_free_batch(self, source_a, source_b):
+        """Resolve source descriptors (no subprocesses, no lock needed)."""
+        if source_a == source_b:
+            return None
+        side_a = self._free_side_for_id(source_a)
+        side_b = self._free_side_for_id(source_b)
+        if side_a is None or side_b is None:
+            return None
+        return self._build_free_batch(side_a, side_b)
+
+    def _apply_free_batch_locked(self, entry) -> None:
+        self._batches = {}
+        self._batch_order = []
+        self._active_key = self._free_batch_key
+        self._session = None
+        if entry is not None:
+            self._batches[self._free_batch_key] = entry
+            self._batch_order = [self._free_batch_key]
+
+    def _rebuild_free_batch(self) -> None:
+        entry = self._prepare_free_batch(
+            self._free_selection.get("a"), self._free_selection.get("b")
+        )
+        self._apply_free_batch_locked(entry)
+
+    def ui_free_select(self, source_a, source_b, seq=None):
+        if self._mode != "free":
+            return {"error": "Sólo disponible en comparación libre."}
+        source_a = str(source_a or "")
+        source_b = str(source_b or "")
+        if not self._free_valid_selection(source_a, source_b):
+            return {"error": "Elige dos fuentes distintas."}
+        try:
+            seq_val = int(seq) if seq is not None else None
+        except (TypeError, ValueError):
+            seq_val = None
+        with self._lock:
+            stale = (
+                seq_val is not None and seq_val < self._free_select_seq
+            )
+            if not stale and seq_val is not None:
+                self._free_select_seq = seq_val
+        if stale:
+            return self.ui_state()
+        # Source descriptors are cheap; resolve side tracks later in workers.
+        entry = self._prepare_free_batch(source_a, source_b)
+        if entry is None:
+            return {"error": "Sin parejas para estas fuentes."}
+        with self._lock:
+            if seq_val is None or seq_val == self._free_select_seq:
+                self._free_selection = {"a": source_a, "b": source_b}
+                self._apply_free_batch_locked(entry)
+        return self.ui_state()
 
     # -- multi-batch session -------------------------------------------
     def _resolve_batch_track(self, b: dict) -> None:
@@ -332,13 +666,10 @@ class Api:
     def load_batches(self, batches, result_path=None, options=None,
                      session_path=None):
         """Preload batches from session.json. No compare starts here."""
+        self._mode = "replace"
         self._result_path = result_path
         self._session_path = session_path
-        self._default_opts = dict(options or {})
-        try:
-            self._cache_ttl_days = max(1, int(self._default_opts.get("cacheTtl", 7)))
-        except (TypeError, ValueError):
-            self._cache_ttl_days = CACHE_TTL_DAYS
+        self._set_default_options(options)
         self._batches = {}
         self._batch_order = []
         for b in batches:
@@ -384,6 +715,8 @@ class Api:
         return {"batches": self.ui_batches()}
 
     def ui_batches(self):
+        if self._mode == "free":
+            return []
         out = []
         for key in self._batch_order:
             b = self._batches[key]
@@ -434,9 +767,16 @@ class Api:
     def ui_state(self):
         b = self._active_batch()
         track = (b or {}).get("chosen_track")
-        pairs = self._shorts(self._batch_pairs(b)) if b else []
-        return {
+        pairs = (
+            self._shorts(
+                self._batch_pairs(b), (b or {}).get("episode_paths")
+            )
+            if b
+            else []
+        )
+        state = {
             "toolsWarn": self._tools_warn(),
+            "mode": self._mode,
             "batches": self.ui_batches(),
             "activeBatch": self._active_key,
             "trackLabel": track_label(track) if track else "",
@@ -444,6 +784,11 @@ class Api:
             "begun": (b or {}).get("session") is not None,
             "pairs": pairs,
         }
+        if self._mode == "free":
+            state["hasTrack"] = bool(pairs)
+            state["freeSources"] = self._free_public_catalog()
+            state["freeSelection"] = dict(self._free_selection)
+        return state
 
     def ui_get_options(self):
         with self._lock:
@@ -536,7 +881,20 @@ class Api:
         )
         return opt, None
 
-    def _new_session(self, pairs, opt, opts, owner=None, track=None):
+    def _new_session(
+        self,
+        pairs,
+        opt,
+        opts,
+        owner=None,
+        track=None,
+        mode="replace",
+        chosen_a=None,
+        chosen_b=None,
+        episode_paths=None,
+        free_side_a=None,
+        free_side_b=None,
+    ):
         return {
             "pairs": pairs,
             "opt": opt,
@@ -553,48 +911,114 @@ class Api:
             "track": track
             if track is not None
             else (self._active_batch() or {}).get("chosen_track"),
+            "mode": mode,
+            "chosen_a": chosen_a,
+            "chosen_b": chosen_b,
+            "episode_paths": (
+                [str(p) for p in episode_paths[: len(pairs)]]
+                if episode_paths
+                else None
+            ),
+            "free_side_a": free_side_a,
+            "free_side_b": free_side_b,
         }
 
-    def _shorts(self, pairs):
+    def _shorts(self, pairs, episode_paths=None):
         # Chapter labels (video side only); no state/summary here.
-        return [ep_label(i, pa) for i, (pa, _pb) in enumerate(pairs)]
+        paths = list(episode_paths) if episode_paths else None
+        out = []
+        for i, (pa, _pb) in enumerate(pairs):
+            label_path = (
+                paths[i] if paths is not None and i < len(paths) else pa
+            )
+            out.append(ep_label(i, label_path))
+        return out
+
+    @staticmethod
+    def _side_chosen(session, side):
+        s = session or {}
+        if s.get("mode") == "free":
+            chosen = s.get("chosen_a" if side == "a" else "chosen_b")
+            if chosen is not None:
+                return chosen
+            side_info = s.get("free_side_a" if side == "a" else "free_side_b") or {}
+            if side_info.get("kind") == "internal":
+                return Api._free_synthetic_track(side_info)
+            return None
+        return s.get("track")
+
+    def _free_session_kwargs(self, b: dict) -> dict:
+        if self._mode != "free":
+            return {}
+        return {
+            "mode": "free",
+            "episode_paths": b.get("episode_paths"),
+            "free_side_a": b.get("free_side_a"),
+            "free_side_b": b.get("free_side_b"),
+        }
 
     def ui_begin(self, opts):
         with self._lock:
             b = self._active_batch()
             if b is None:
-                return {"error": "Sin batch activo"}
+                return {
+                    "error": "Sin parejas para estas fuentes."
+                    if self._mode == "free"
+                    else "Sin batch activo"
+                }
             if not b.get("paths_a") or not b.get("paths_b"):
-                return {"error": "Este batch no tiene vídeos y externos."}
+                return {
+                    "error": "Sin parejas para estas fuentes."
+                    if self._mode == "free"
+                    else "Este batch no tiene vídeos y externos."
+                }
             pairs = self._batch_pairs(b)
             if not pairs:
                 return {"error": "Sin parejas en este batch."}
-            if any(is_mkv(pa) or is_mkv(pb) for pa, pb in pairs):
+            if self._mode == "replace" and any(
+                is_mkv(pa) or is_mkv(pb) for pa, pb in pairs
+            ):
                 if b.get("chosen_track") is None:
                     return {"error": "Este batch no tiene pista interna elegida."}
             opt, err = self._make_opt(opts or {})
             if err:
                 return err
             s = self._new_session(
-                pairs, opt, opts or {},
-                owner=self._active_key, track=b.get("chosen_track"),
+                pairs,
+                opt,
+                opts or {},
+                owner=self._active_key,
+                track=b.get("chosen_track"),
+                **self._free_session_kwargs(b),
             )
-            # Keep user marks across re-compare (same file pairs); on the
-            # first compare of this window seed from the marks saved by Qt.
-            prev_session = b.get("session")
-            if prev_session is not None:
-                s["replace"] = dict(prev_session.get("replace", {}))
-                s["replace_meta"] = dict(prev_session.get("replace_meta", {}) or {})
-            else:
-                s["replace"] = dict(b.get("initial_replace", {}))
-                s["replace_meta"] = dict(b.get("initial_replace_meta", {}) or {})
+            if self._mode == "replace":
+                # Keep user marks across re-compare (same file pairs); on the
+                # first compare of this window seed from the marks saved by Qt.
+                prev_session = b.get("session")
+                if prev_session is not None:
+                    s["replace"] = dict(prev_session.get("replace", {}))
+                    s["replace_meta"] = dict(
+                        prev_session.get("replace_meta", {}) or {}
+                    )
+                else:
+                    s["replace"] = dict(b.get("initial_replace", {}))
+                    s["replace_meta"] = dict(
+                        b.get("initial_replace_meta", {}) or {}
+                    )
             self._session = s
             b["session"] = s
             self._default_opts = self._canon_opts(opts, self._default_opts)
             self._persist_session_options(self._default_opts)
-            return {"pairs": self._shorts(pairs)}
+            return {"pairs": self._shorts(pairs, b.get("episode_paths"))}
 
     def ui_begin_all(self, opts):
+        if self._mode == "free":
+            result = self.ui_begin(opts)
+            if result.get("error"):
+                return result
+            return {
+                "batches": {self._free_batch_key: result.get("pairs", [])}
+            }
         out = {}
         with self._lock:
             self._stash_active()
@@ -630,7 +1054,7 @@ class Api:
                 b["session"] = s
                 if key == self._active_key:
                     self._session = s
-                out[key] = self._shorts(pairs)
+                out[key] = self._shorts(pairs, b.get("episode_paths"))
             self._default_opts = self._canon_opts(opts, self._default_opts)
             self._persist_session_options(self._default_opts)
         if not out:
@@ -713,12 +1137,13 @@ class Api:
                         )
                         fb_warn = f"Lector rápido falló ({e}); usando mkvextract"
                     if fb_text is not None:
+                        tmp = f"{dest}.{threading.get_ident()}.part"
                         try:
-                            tmp = dest + ".part"
                             with open(tmp, "w", encoding="utf-8") as f:
                                 f.write(fb_text)
                             os.replace(tmp, dest)
                         except OSError as e:
+                            _drop_cache_file(tmp)
                             return None, f"No se pudo guardar en caché: {e}", None, None
                 if not self._cache_valid(dest):
                     if on_stage:
@@ -730,7 +1155,7 @@ class Api:
                         except Exception:
                             pass
 
-                    tmp = dest + ".part"
+                    tmp = f"{dest}.{threading.get_ident()}.part"
                     err = extract_track_progress(
                         path, tid, tmp, on_pct=_pct if on_stage else None
                     )
@@ -786,7 +1211,10 @@ class Api:
 
     def _compute(self, s, idx):
         pa, pb = s["pairs"][idx]
-        short = ep_label(idx, pa)
+        episode_paths = s.get("episode_paths") or []
+        short = ep_label(
+            idx, episode_paths[idx] if idx < len(episode_paths) else pa
+        )
 
         def stage_a(stage, pct):
             with self._lock:
@@ -800,25 +1228,59 @@ class Api:
 
         try:
             use_fast = s.get("fast", True)
-            chosen = s.get("track")
+            free_mode = s.get("mode") == "free"
+            if free_mode:
+                side_a = s.get("free_side_a") or {}
+                side_b = s.get("free_side_b") or {}
+                chosen_a = None
+                chosen_b = None
+                if side_a.get("kind") == "internal":
+                    chosen_a = self._free_find_track(
+                        str(side_a.get("tid") or ""), side_a
+                    )
+                if side_b.get("kind") == "internal":
+                    chosen_b = self._free_find_track(
+                        str(side_b.get("tid") or ""), side_b
+                    )
+            else:
+                chosen_a = self._side_chosen(s, "a")
+                chosen_b = self._side_chosen(s, "b")
+            if free_mode and chosen_a is not None and not is_mkv(pa):
+                res = EpisodeResult(
+                    short,
+                    error="A: pista embebida sólo disponible en MKV.",
+                )
+                res.src_a = os.path.basename(pa)
+                res.src_b = self._src_label(pb, chosen_b)
+                return res
+            if free_mode and chosen_b is not None and not is_mkv(pb):
+                res = EpisodeResult(
+                    short,
+                    error="B: pista embebida sólo disponible en MKV.",
+                )
+                res.src_a = self._src_label(pa, chosen_a)
+                res.src_b = os.path.basename(pb)
+                return res
             ca, ea, wa, ta = self._load_cues(
-                pa, chosen=chosen, on_stage=stage_a, use_fast=use_fast
+                pa, chosen=chosen_a, on_stage=stage_a, use_fast=use_fast
             )
             if ea is None:
-                cb, eb, wb, _tb = self._load_cues(
-                    pb, chosen=chosen, on_stage=stage_b, use_fast=use_fast
+                cb, eb, wb, tb = self._load_cues(
+                    pb, chosen=chosen_b, on_stage=stage_b, use_fast=use_fast
                 )
             else:
-                cb, eb, wb, _tb = None, None, None, None
+                cb, eb, wb, tb = None, None, None, None
             if ea:
                 res = EpisodeResult(short, error=f"A: {ea}")
-                res.src_a = self._src_label(pa, chosen)
-                res.src_b = self._src_label(pb, chosen)
+                res.src_a = self._src_label(pa, chosen_a)
+                res.src_b = self._src_label(pb, chosen_b)
                 return res
             if eb:
                 res = EpisodeResult(short, error=f"B: {eb}")
-                res.src_a = self._src_label(pa, ta)
-                res.src_b = self._src_label(pb, chosen)
+                res.src_a = self._src_label(
+                    pa, ta if ta is not None else chosen_a
+                )
+                res.src_b = self._src_label(pb, chosen_b)
                 return res
             warn = "; ".join(w for w in (wa, wb) if w) or None
             with self._lock:
@@ -830,19 +1292,22 @@ class Api:
             if is_mkv(pa) and ta:
                 res.tid = ta.get("id")
                 res.track = ta
-            elif is_mkv(pb) and _tb:
-                res.tid = _tb.get("id")
-                res.track = _tb
-            res.src_a = self._src_label(pa, ta)
-            res.src_b = self._src_label(pb, _tb)
+            elif is_mkv(pb) and tb:
+                res.tid = tb.get("id")
+                res.track = tb
+            res.src_a = self._src_label(
+                pa, ta if ta is not None else chosen_a
+            )
+            res.src_b = self._src_label(
+                pb, tb if tb is not None else chosen_b
+            )
             return res
         except Exception as e:
             res = EpisodeResult(short, error=f"Fallo interno: {e}")
             try:
                 _pa, _pb = s["pairs"][idx]
-                chosen = (s or {}).get("track")
-                res.src_a = self._src_label(_pa, chosen)
-                res.src_b = self._src_label(_pb, chosen)
+                res.src_a = self._src_label(_pa, self._side_chosen(s, "a"))
+                res.src_b = self._src_label(_pb, self._side_chosen(s, "b"))
             except Exception:
                 pass
             return res
@@ -858,14 +1323,28 @@ class Api:
             except Exception as e:
                 try:
                     pa, pb = s["pairs"][idx]
-                    short = ep_label(idx, pa)
+                    episode_paths = s.get("episode_paths") or []
+                    short = ep_label(
+                        idx,
+                        episode_paths[idx]
+                        if idx < len(episode_paths)
+                        else pa,
+                    )
                     base_a, base_b = os.path.basename(pa), os.path.basename(pb)
                 except Exception:
                     pa, pb, base_a, base_b = None, None, "", ""
                     short = ep_label(idx, "")
                 res = EpisodeResult(short, error=f"Fallo interno: {e}")
-                res.src_a = self._src_label(pa, (s or {}).get("track")) if pa else base_a
-                res.src_b = self._src_label(pb, (s or {}).get("track")) if pb else base_b
+                res.src_a = (
+                    self._src_label(pa, self._side_chosen(s, "a"))
+                    if pa
+                    else base_a
+                )
+                res.src_b = (
+                    self._src_label(pb, self._side_chosen(s, "b"))
+                    if pb
+                    else base_b
+                )
         with self._lock:
             if not self._owns(s):
                 return
@@ -1041,6 +1520,8 @@ class Api:
         }
 
     def ui_set_replace(self, idx, replace):
+        if self._mode != "replace":
+            return {"error": "No disponible en comparación libre."}
         s = self._session
         if not s:
             return {"error": "Sin sesión"}
@@ -1069,6 +1550,8 @@ class Api:
         return {"ok": True, "replace": True}
 
     def ui_replace_all(self, replace):
+        if self._mode != "replace":
+            return {"error": "No disponible en comparación libre."}
         s = self._session
         if not s:
             return {"error": "Sin sesión"}
@@ -1104,6 +1587,8 @@ class Api:
 
     def ui_replace_candidates(self):
         """Episodes with changes per batch for the pick dialog (all batches)."""
+        if self._mode != "replace":
+            return {"batches": []}
         out = []
         with self._lock:
             for key in self._batch_order:
@@ -1162,6 +1647,8 @@ class Api:
 
     def ui_replace_set(self, sel):
         """Exact replace selection across batches (from the pick dialog)."""
+        if self._mode != "replace":
+            return {"error": "No disponible en comparación libre."}
         if not isinstance(sel, dict):
             return {"error": "Selección no válida"}
         marked = 0
@@ -1230,6 +1717,8 @@ class Api:
         return out
 
     def ui_get_replace(self):
+        if self._mode != "replace":
+            return {"replace": {}}
         s = self._session
         if not s:
             return {"replace": {}}
@@ -1278,7 +1767,11 @@ class Api:
         comparisons finishing between preview and commit.
         """
         if not self._result_path:
+            if self._mode != "replace":
+                return {"error": "No disponible en comparación libre."}
             return {"error": "Missing result path (--result absent)."}
+        if self._mode != "replace":
+            return {"error": "No disponible en comparación libre."}
         if not _valid_result_path(self._result_path):
             return {"error": "Refusing to write outside CompareSessions dir."}
         with self._lock:
@@ -1471,20 +1964,31 @@ def main():
     except (OSError, ValueError, TypeError) as e:
         print(f"No se pudo leer la sesión: {e}", file=sys.stderr)
         raise SystemExit(2)
-    tool_dir = None
-    for b in data.get("batches", []):
-        td = (b.get("internal_ref") or {}).get("tool_dir")
-        if td and os.path.isdir(td):
-            tool_dir = td
-            break
+    mode = data.get("mode") or "replace"
+    tool_dir = data.get("tool_dir") or None
+    if not tool_dir or not os.path.isdir(tool_dir):
+        tool_dir = None
+        for b in data.get("batches", []):
+            td = (b.get("internal_ref") or {}).get("tool_dir")
+            if td and os.path.isdir(td):
+                tool_dir = td
+                break
     if tool_dir and not os.environ.get("MKVTOOLNIX_PATH"):
         os.environ["MKVTOOLNIX_PATH"] = tool_dir
-    api.load_batches(
-        data.get("batches", []),
-        result_path=args.result,
-        options=data.get("options", {}),
-        session_path=args.session,
-    )
+    if mode == "free":
+        api.load_free_session(
+            data,
+            result_path=args.result,
+            options=data.get("options", {}),
+            session_path=args.session,
+        )
+    else:
+        api.load_batches(
+            data.get("batches", []),
+            result_path=args.result,
+            options=data.get("options", {}),
+            session_path=args.session,
+        )
     try:
         ttl = int((data.get("options", {}) or {}).get("cacheTtl", CACHE_TTL_DAYS))
     except (TypeError, ValueError):
@@ -1497,7 +2001,9 @@ def main():
         print(f"[cache] limpieza omitida: {e}")
     index = os.path.join(WEB_DIR, "index.html")
     window = webview.create_window(
-        "Comparador de subtítulos en batch",
+        "Comparación libre de subtítulos"
+        if mode == "free"
+        else "Comparador de subtítulos en batch",
         url=index,
         js_api=api,
         width=1380,
