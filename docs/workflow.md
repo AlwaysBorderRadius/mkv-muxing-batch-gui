@@ -105,23 +105,26 @@ git push fork upstream-last-reviewed --force
 
 ## Releases (draft-first, publish manual)
 
-- Preview en `dev` (`/changelog-preview`, sin efectos; las notas son el ES
-  final, fuente única) → README ES con el preview de chuleta (si se edita
-  en la web apuntando a `dev`, al volver en local reconciliar con
-  `git pull --ff-only fork dev` + re-correr `ruff` y smoke antes del merge)
-  → `/release` crea el draft temprano (ES final + EN pendiente, sin asset)
-  → el usuario retoca el ES en la web → `/translate` reconcilia el local
-  desde el draft y rellena el EN espejo 1:1 desplegado, actualizando el
-  draft in place → gate pre-merge en `dev` (`setup.py build_exe` + smoke
-  del `.exe`; el mux manual vale una sola vez, sirve el test periódico
-  con el `.bat`; sin esto no hay merge) → merge `[vN]` + tag lockstep
-  (gate de `/review` ya pasado antes del merge, no después) → `/release`
-  sube el asset al draft existente (`--draft` siempre; tag publicado =
-  abortar). Cuerpos editados a mano en la web se preservan: el refresco
-  de esqueleto nunca pisa ediciones manuales; regenerar todo exige orden
-  explícita. La sección ES del cuerpo es verbatim de las notas del preview
-  y el EN es su espejo 1:1 desplegado (sin `<details>`); plantilla con
-  emojis e instrucciones fijas en `.opencode/agents/releaser.md`.
+- `/release` crea en `dev` el draft temprano con la mitad española del body
+  (generada directamente en `.dist/vN-body.md`: cabecera, ancla ES, Novedades,
+  instrucciones y Descargas, sin sección EN ni marcadores pendientes; sin
+  archivo `notes` aparte) y sin asset → el usuario retoca el ES en la web del
+  draft (ese ES es la fuente única) → `/translate` descarga el ES del draft,
+  refresca `.dist/vN-body.md` si difiere y añade el espejo EN 1:1 desplegado
+  (separadores + `<a id="english"></a>` + What's new / Update instructions /
+  Downloads), actualizando el draft in place; también regenera `README.md`
+  desde `README.es.md` (si se edita el README en la web apuntando a `dev`, al
+  volver en local reconciliar con `git pull --ff-only fork dev` + re-correr
+  `ruff` y smoke antes del merge) → gate pre-merge en `dev` (`setup.py build_exe`
+  + smoke del `.exe`; el mux manual vale una sola vez, sirve el test periódico
+  con el `.bat`; sin esto no hay merge) → merge `[vN]` + tag lockstep (gate de
+  `/review` ya pasado antes del merge, no después) → `/release` sube el asset
+  al draft existente (`--draft` siempre; tag publicado = abortar). Cuerpos
+  editados a mano en la web se preservan: el refresco de esqueleto nunca pisa
+  ediciones manuales; regenerar todo exige orden explícita. El ES del draft es
+  la fuente única de las notas y el EN es su espejo 1:1 desplegado (sin
+  `<details>`); plantilla con emojis e instrucciones fijas en
+  `.opencode/agents/releaser.md`.
 - Publish manual en la web. Beta privada = ficheros de `.dist/` a mano,
   sin tag/draft/merge.
 - `README.es.md` = fuente, `README.md` = espejo EN vía `/translate`.

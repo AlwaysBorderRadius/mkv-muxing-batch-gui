@@ -1,5 +1,5 @@
 ---
-description: Draft temprano, translate, merge+tag, asset y draft final (siempre draft)
+description: Draft temprano con ES, translate, merge+tag, asset y draft final (siempre draft)
 ---
 Flujo /release (el agente principal lo ejecuta paso a paso, nada es automatico):
 
@@ -8,29 +8,34 @@ Flujo /release (el agente principal lo ejecuta paso a paso, nada es automatico):
    == `pyproject.toml:version` == version del tag previsto `vN`.
    Hoy `RELEASE_SUFFIX = ""`, pero el check es sobre `FINAL_VERSION`, no solo `VERSION`.
    Tags legacy sin `v` no se repiten.
-1. `dev` listo: bump de version + `README.es.md` + notas del preview (ES final)
-   commiteados; `ruff` + smoke OK. El mux manual vale una sola vez: sirve el
+1. `dev` listo: bump de version + `ruff` + smoke OK. `README.es.md`/`README.md`
+   se actualizan antes del merge (si se edita el README en la web de GitHub
+   apuntando a rama `dev`, al volver en local hay que reconciliar:
+   `git pull --ff-only fork dev` + re-correr `ruff` y smoke (un commit web
+   salta la verificacion local)). El mux manual vale una sola vez: sirve el
    test periodico con el `.bat` si ya cubrio lo tocado.
-   Vale editar el README en la web de GitHub apuntando a rama `dev`, pero al volver
-   en local hay que reconciliar: `git pull --ff-only fork dev` + re-correr `ruff`
-   y smoke (un commit web salta la verificacion local).
    Hacer `git fetch origin` y anotar si `upstream-last-reviewed` avanzo
    (no bloquea, ver `docs/upstream-tracking.md`).
-2. Draft temprano: delega el cuerpo en el subagente `releaser` pasandole en el prompt
-   el LOG (`git log --no-merges --grep="^docs sync:" --invert-grep <ultimo-publicado>..HEAD --oneline`),
-   FINAL_VERSION, FULL_NAME y comparativa de versiones (`Version.py` vs `pyproject.toml`).
-   REGLA DE FUENTE UNICA: la seccion ES del cuerpo es verbatim de las notas
-   del preview (`.dist/vN-notes.md`), ya cerradas; no se regenera. El EN queda
-   marcado como pendiente (el subagente `releaser` pone el marcador, nunca
-   auto-relleno).
+2. Draft temprano: delega la mitad española del cuerpo en el subagente `releaser`
+   pasandole en el prompt el LOG (`git log --no-merges --grep="^docs sync:" --invert-grep <ultimo-publicado>..HEAD --oneline`),
+   FINAL_VERSION, FULL_NAME, comparativa de versiones (`Version.py` vs
+   `pyproject.toml`) y cualquier cambio visible que no salga en los commits.
+   El subagente devuelve SOLO la mitad ES del body, con decoraciones fijas
+   (cabecera, ancla ES, Novedades, instrucciones y Descargas), sin separadores
+   finales, sin `<a id="english"></a>`, sin seccion EN ni marcadores EN.
    Guarda su salida en `.dist/vN-body.md` y crea el draft YA, sin asset:
    `gh release create vN --draft --title "vN" -R AlwaysBorderRadius/mkv-muxing-batch-gui -F .dist/vN-body.md`
    (`gh` apunta a `origin` por defecto, que aquí es solo lectura: siempre `-R` al `fork`.)
-   Si el cuerpo fue editado a mano en la web, esa es la version buena y se conserva.
-3. El usuario retoca el ES en la web. `/translate` reconcilia el local desde el draft
-   (`gh release view vN --json body`; si discrepa de lo local, pregunta) y rellena
-   el EN como espejo 1:1 desplegado, actualizando el draft in place
-   (`gh release edit vN --notes-file .dist/vN-body.md -R ...fork`).
+   No existe archivo `notes`: `.dist/vN-body.md` es el unico artefacto local
+   de notas y su ES inicial es el body del draft.
+3. El usuario retoca el ES directamente en la web del draft (ese ES es la
+   fuente unica definitiva). Cuando confirme que esta a su gusto, `/translate`
+   descarga el ES del draft (`gh release view vN --json body`), refresca
+   `.dist/vN-body.md` si el local difiere, y añade el espejo EN 1:1
+   (separadores + `<a id="english"></a>` + What's new / Update instructions /
+   Downloads) actualizando el draft in place
+   (`gh release edit vN --notes-file .dist/vN-body.md -R ...fork`). `/translate`
+   genera tambien `README.md` desde `README.es.md` antes del merge.
 4. Gate pre-merge (obligatorio salvo docs-only): `/review` sin criticos sobre el diff
    `main..dev` + compilado de prueba en `dev` (`python setup.py build_exe` con
    `FINAL_VERSION` ya fijada + arranque smoke del `.exe` en `build/exe.win-amd64-*/`

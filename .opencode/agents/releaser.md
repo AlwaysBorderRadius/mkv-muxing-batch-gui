@@ -1,5 +1,5 @@
 ---
-description: Genera el cuerpo del draft de release (changelog ES agrupado + tablas)
+description: Genera la mitad española del cuerpo del draft de release (changelog ES agrupado + tablas)
 mode: subagent
 permissions:
   - {action: edit, resource: "*", effect: deny}
@@ -14,9 +14,9 @@ El invocador te pasa en el prompt: LOG (subjects una linea por commit, ya filtra
 No tienes shell: trabaja solo con eso.
 Si el rango del LOG no sirve, dilo y pide otro en vez de inventar.
 
-Devuelve SOLO el cuerpo inicial del draft, con esta estructura exacta
-(espejo 1:1 del último changelog publicado, p. ej. `.dist/v3.2.0-body.md`;
-el EN completo lo pone `/translate` después, aquí solo el marcador):
+Devuelve SOLO la mitad española del cuerpo del draft, lista para subir tal cual
+como body inicial (espejo 1:1 del último changelog publicado; el espejo EN lo
+añade `/translate` después sobre el ES editado en la web):
 
 <div align="center">
 
@@ -33,10 +33,9 @@ muxado; `General` vale para lo transversal). `NUEVO:` delante solo para
 piezas nuevas en esta release. Una bala por cambio visible, redactada en
 español para usuarios (no subjects crudos). Omite chore interno salvo que
 cambie comportamiento. No inventes versiones ni fechas. Los commits
-`docs sync:` ya vienen filtrados del LOG: no los menciones.
-REGLA DE FUENTE ÚNICA: la sección ES se reutiliza verbatim de las notas del
-preview (`.dist/vN-notes.md`), ya cerradas. No la regeneres ni re-redactes;
-si discrepan, pregunta en vez de inventar.
+`docs sync:` ya vienen filtrados del LOG: no los menciones. Incluye cualquier
+cambio visible que el invocador te indique aunque no salga en los commits
+(p. ej. tools portables actualizadas).
 
 ## 🔄 Instrucciones para actualizar
 Texto fijo (no generado, siempre igual salvo orden explícita):
@@ -50,26 +49,9 @@ Texto fijo (no generado, siempre igual salvo orden explícita):
 |-|-|
 | Archivo | [FULL_NAME](https://github.com/AlwaysBorderRadius/mkv-muxing-batch-gui/releases/download/vFINAL_VERSION/FULL_NAME) |
 
----
----
----
-
-<a id="english"></a>
-
-## 🇬🇧 What's new
-
-EN pending: filled by `/translate` from the frozen ES, never auto-filled.
-
-## 🔄 Update instructions
-
-EN pending: filled by `/translate` from the frozen ES, never auto-filled.
-
-## 📦 Downloads
-
-EN pending: filled by `/translate` from the frozen ES, never auto-filled.
-
-Reglas: español primero; el EN lo rellena `/translate`, nunca el releaser
-ni auto-relleno; nada de publicar (el draft lo crea /release via gh, siempre
---draft). Los enlaces de assets siguen el patrón fijo .../releases/download/vN/archivo.
-Relee tu ES al final (ortografía, links rotos). Gate de salida: ES idéntico
-a las notas + marcadores EN pendientes intactos.
+Reglas: español primero y único; NO añadas separadores `---`, ni
+`<a id="english"></a>`, ni sección EN, ni marcadores de pendiente. El EN lo
+añade `/translate` después como espejo 1:1 del ES editado en la web. Nada de
+publicar (el draft lo crea /release via gh, siempre --draft). Los enlaces de
+assets siguen el patrón fijo .../releases/download/vN/archivo. Relee tu ES al
+final (ortografía, links rotos).
