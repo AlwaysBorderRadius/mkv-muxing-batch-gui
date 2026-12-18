@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ES-ES subtitle fix (4 lanes)</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="brand" data-i18n="ES-ES correction - 4 lanes">ES-ES correction - 4 lanes</div>
+    <button id="prev-ep" title="Previous episode" data-i18n-title="Previous episode">&#9664;</button>
+    <select id="ep" title="Choose an episode" data-i18n-title="Choose an episode"></select>
+    <button id="next-ep" title="Next episode" data-i18n-title="Next episode">&#9654;</button>
+    <button id="reload" title="Reload current episode" data-i18n-title="Reload current episode">&#8635; <span data-i18n="Reload">Reload</span></button>
+    <span class="spacer"></span>
+    <label title="Show only rows where Result differs from ES" data-i18n-title="Show only rows where Result differs from ES"><input type="checkbox" id="only-changed"> <span data-i18n="Only changed">Only changed</span></label>
+    <label title="Show raw ASS codes instead of plain text" data-i18n-title="Show raw ASS codes instead of plain text"><input type="checkbox" id="show-tags"> <span data-i18n="Show ASS tags">Show ASS tags</span></label>
+    <label title="Preview ES original in the Result lane" data-i18n-title="Preview ES original in the Result lane"><input type="checkbox" id="res-original"> <span data-i18n="Result = ES original">Result = ES original</span></label>
+  </div>
+
+  <div class="sourcebar">
+    <label class="src src-en"><span class="srcname">EN</span>
+      <select id="sel-en" title="Source EN" data-i18n-title="Source EN"></select></label>
+    <label class="src src-lat"><span class="srcname">LAT</span>
+      <select id="sel-lat" title="Source LATAM" data-i18n-title="Source LATAM"></select></label>
+    <label class="src src-es"><span class="srcname">ES</span>
+      <select id="sel-es" title="Source ES-ES" data-i18n-title="Source ES-ES"></select></label>
+    <label class="src src-result"><span class="srcname">RESULT</span>
+      <select id="sel-result" title="Result preview source (optional)" data-i18n-title="Result preview source (optional)"></select></label>
+  </div>
+
+  <div id="loadbar" class="loadbar" hidden>
+    <span id="loadlabel"></span>
+    <div class="loadtrack"><div id="loadfill"></div></div>
+  </div>
+  <div id="warn" class="warn" hidden></div>
+  <div id="stats" class="stats"></div>
+  <div id="empty" class="empty" data-i18n="Choose an episode to show its four lanes.">Choose an episode to show its four lanes.</div>
+  <div id="list" class="list" hidden></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

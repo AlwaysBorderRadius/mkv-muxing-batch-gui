@@ -38,6 +38,18 @@ include_files = [
         "packages/Tabs/SubtitleTab/Widgets/Compare/comparator_app.py",
         "packages/Tabs/SubtitleTab/Widgets/Compare/comparator_app.py",
     ],
+    [
+        "packages/Tabs/SubtitleTab/Widgets/CrSubfix/web/",
+        "packages/Tabs/SubtitleTab/Widgets/CrSubfix/web/",
+    ],
+    [
+        "packages/Tabs/SubtitleTab/Widgets/CrSubfix/engine/",
+        "packages/Tabs/SubtitleTab/Widgets/CrSubfix/engine/",
+    ],
+    [
+        "packages/Tabs/SubtitleTab/Widgets/CrSubfix/crsubfix_app.py",
+        "packages/Tabs/SubtitleTab/Widgets/CrSubfix/crsubfix_app.py",
+    ],
 ]
 
 for tool in ["mkvmerge", "mkvpropedit", "mkvextract"]:
@@ -90,6 +102,13 @@ cx_Freeze.setup(
             "icon": f"Resources/Icons/App{icon_suffix}",
             "copyright": "Copyright (c) AlwaysBorderRadius",
             "target_name": "compare-subs",
+        },
+        {
+            "script": "packages/Tabs/SubtitleTab/Widgets/CrSubfix/crsubfix_app.py",
+            "base": "gui" if sys.platform == "win32" else None,
+            "icon": f"Resources/Icons/App{icon_suffix}",
+            "copyright": "Copyright (c) AlwaysBorderRadius",
+            "target_name": "cr-subfix-subs",
         },
     ],
 )
