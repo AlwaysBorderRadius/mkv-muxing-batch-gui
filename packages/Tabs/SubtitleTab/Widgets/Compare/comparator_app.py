@@ -790,6 +790,49 @@ class Api:
             state["freeSelection"] = dict(self._free_selection)
         return state
 
+    def ui_overview(self):
+        """Per-episode status/marks for the active batch (dropdown labels)."""
+        with self._lock:
+            b = self._active_batch()
+            key = self._active_key
+            if b is None:
+                return {"key": key, "marked": 0, "episodes": []}
+            s = b.get("session")
+            pairs = (
+                list(s.get("pairs", [])) if s is not None else self._batch_pairs(b)
+            )
+            if s is not None:
+                marks = s.get("replace", {}) or {}
+                cache = s.get("cache", {}) or {}
+            else:
+                marks = b.get("initial_replace", {}) or {}
+                cache = {}
+            episodes = []
+            marked = 0
+            for idx in range(len(pairs)):
+                replace = bool(marks.get(idx, False))
+                if replace:
+                    marked += 1
+                res = cache.get(idx)
+                if res is None:
+                    status = "pending"
+                    diff = 0
+                elif res.error:
+                    status = "error"
+                    diff = 0
+                else:
+                    status = "ready"
+                    diff = res.stats.get("diff", 0) or 0
+                episodes.append(
+                    {
+                        "idx": idx,
+                        "replace": replace,
+                        "status": status,
+                        "diff": diff,
+                    }
+                )
+        return {"key": key, "marked": marked, "episodes": episodes}
+
     def ui_get_options(self):
         with self._lock:
             d = dict(self._default_opts or {})
@@ -1362,6 +1405,8 @@ class Api:
         if not s:
             return {"error": "Sin sesión"}
         with self._lock:
+            if idx < 0 or idx >= len(s.get("pairs", [])):
+                return {"error": "Índice de capítulo no válido"}
             if not force and idx in s["cache"]:
                 return {"status": "ready"}
             if idx in s["loading"]:
@@ -1381,6 +1426,8 @@ class Api:
         try:
             idx = int(idx)
         except (TypeError, ValueError):
+            return {"status": "none", "error": "Índice no válido"}
+        if idx < 0 or idx >= len(s.get("pairs", [])):
             return {"status": "none", "error": "Índice no válido"}
         if idx in s["cache"]:
             d = ep_to_dict(s["cache"][idx])

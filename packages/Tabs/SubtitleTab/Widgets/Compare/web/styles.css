@@ -202,6 +202,25 @@ button:disabled {
   max-width: 520px;
 }
 
+#v-ep option.ep-diff {
+  color: #176b1a;
+  font-weight: 600;
+}
+
+#v-ep option.ep-error {
+  color: #b00020;
+}
+
+@media (prefers-color-scheme: dark) {
+  #v-ep option.ep-diff {
+    color: #7ee787;
+  }
+
+  #v-ep option.ep-error {
+    color: #ff8a9d;
+  }
+}
+
 .vinfo {
   font-weight: 600;
   color: var(--accent);
@@ -458,9 +477,20 @@ button:disabled {
 .pick-item {
   display: flex;
   gap: 8px;
-  align-items: baseline;
+  align-items: flex-start;
   font-size: 13px;
   padding: 2px 4px;
+}
+
+.pick-item input[type=checkbox] {
+  margin-top: 2px;
+}
+
+.pick-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
 }
 
 .pick-item .pick-sum {
