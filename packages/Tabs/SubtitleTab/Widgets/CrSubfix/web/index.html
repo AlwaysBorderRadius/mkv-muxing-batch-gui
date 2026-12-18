@@ -20,17 +20,6 @@
     <label title="Preview ES original in the Result lane" data-i18n-title="Preview ES original in the Result lane"><input type="checkbox" id="res-original"> <span data-i18n="Result = ES original">Result = ES original</span></label>
   </div>
 
-  <div class="sourcebar">
-    <label class="src src-en"><span class="srcname">EN</span>
-      <select id="sel-en" title="Source EN" data-i18n-title="Source EN"></select></label>
-    <label class="src src-lat"><span class="srcname">LAT</span>
-      <select id="sel-lat" title="Source LATAM" data-i18n-title="Source LATAM"></select></label>
-    <label class="src src-es"><span class="srcname">ES</span>
-      <select id="sel-es" title="Source ES-ES" data-i18n-title="Source ES-ES"></select></label>
-    <label class="src src-result"><span class="srcname">RESULT</span>
-      <select id="sel-result" title="Result preview source (optional)" data-i18n-title="Result preview source (optional)"></select></label>
-  </div>
-
   <div id="loadbar" class="loadbar" hidden>
     <span id="loadlabel"></span>
     <div class="loadtrack"><div id="loadfill"></div></div>
@@ -38,7 +27,39 @@
   <div id="warn" class="warn" hidden></div>
   <div id="stats" class="stats"></div>
   <div id="empty" class="empty" data-i18n="Choose an episode to show its four lanes.">Choose an episode to show its four lanes.</div>
-  <div id="list" class="list" hidden></div>
+
+  <div id="timeline" class="timeline-scroll" hidden>
+    <div id="timeline-content" class="timeline-content">
+      <section class="panel panel-en" data-lane="en">
+        <div class="panel-head">
+          <span class="lane-chip">EN</span>
+          <select id="sel-en" title="Source EN" data-i18n-title="Source EN"></select>
+        </div>
+        <div id="grid-en" class="lane-grid"></div>
+      </section>
+      <section class="panel panel-lat" data-lane="lat">
+        <div class="panel-head">
+          <span class="lane-chip">LAT</span>
+          <select id="sel-lat" title="Source LATAM" data-i18n-title="Source LATAM"></select>
+        </div>
+        <div id="grid-lat" class="lane-grid"></div>
+      </section>
+      <section class="panel panel-es" data-lane="es">
+        <div class="panel-head">
+          <span class="lane-chip">ES</span>
+          <select id="sel-es" title="Source ES-ES" data-i18n-title="Source ES-ES"></select>
+        </div>
+        <div id="grid-es" class="lane-grid"></div>
+      </section>
+      <section class="panel panel-result" data-lane="result">
+        <div class="panel-head">
+          <span class="lane-chip">RESULT</span>
+          <select id="sel-result" title="Result preview source (optional)" data-i18n-title="Result preview source (optional)"></select>
+        </div>
+        <div id="grid-result" class="lane-grid"></div>
+      </section>
+    </div>
+  </div>
 </div>
 <script src="app.js"></script>
 </body>
