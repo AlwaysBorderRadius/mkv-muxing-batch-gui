@@ -154,7 +154,8 @@ def cleanup_cache(max_age_days=None):
 
 
 def ext_for_codec(codec_id):
-    return ".ass" if "ASS" in (codec_id or "") else ".srt"
+    codec = (codec_id or "").upper()
+    return ".ass" if ("ASS" in codec or "SSA" in codec) else ".srt"
 
 
 def is_mkv(path):
@@ -220,7 +221,7 @@ def _load_free_session_file(data):
             {
                 "id": str(item.get("id") or f"ext:{tab_s}"),
                 "tab": tab_s,
-                "label": str(item.get("label") or f"Batch {tab_s}"),
+                "label": str(item.get("label") or tr("Batch {number}", number=tab_s)),
                 "files": files,
             }
         )
@@ -1336,7 +1337,7 @@ class Api:
             else:
                 chosen_a = self._side_chosen(s, "a")
                 chosen_b = self._side_chosen(s, "b")
-            if free_mode and chosen_a is not None and not is_mkv(pa):
+            if (not free_mode or chosen_a is not None) and not is_mkv(pa):
                 res = EpisodeResult(
                     short,
                     error=tr("A: embedded track only available in MKV."),

@@ -178,6 +178,8 @@
   "Available Languages:": "Idiomas disponibles:",
   "B: embedded track only available in MKV.": "B: pista embebida sólo disponible en MKV.",
   "Batch subtitle comparator": "Comparador de subtítulos en batch",
+  "Batch {number}": "Lote {number}",
+  "Batch {number} [{lang}]": "Lote {number} [{lang}]",
   "Batch {tab}: invalid internal TID ({error}).": "Batch {tab}: TID interna no válida ({error}).",
   "Because you have modified some audio tracks in <b>Modify Old Tracks</b> option in Video Tab ": "Porque has modificado algunas pistas de audio en la opción <b>Modificar pistas antiguas</b> de la pestaña Vídeo ",
   "Because you have modified some subtitle tracks in <b>Modify Old Tracks</b> option in Video Tab ": "Porque has modificado algunas pistas de subtítulos en la opción <b>Modificar pistas antiguas</b> de la pestaña Vídeo ",

@@ -144,6 +144,32 @@ def _tab_sort_key(tab) -> tuple:
         return (1, str(tab))
 
 
+def subtitle_tab_number(tab_index) -> int | str:
+    """Visible 1-based tab number matching the subtitle tab selector."""
+    try:
+        wanted = int(tab_index)
+    except (TypeError, ValueError):
+        return str(tab_index)
+    keys: list[int] = []
+    for raw in GlobalSetting.SUBTITLE_FILES_LIST:
+        try:
+            keys.append(int(raw))
+        except (TypeError, ValueError):
+            continue
+    keys = sorted(set(keys))
+    try:
+        return keys.index(wanted) + 1
+    except ValueError:
+        return wanted + 1
+
+
+def batch_label(tab_index, lang="") -> str:
+    number = subtitle_tab_number(tab_index)
+    if lang:
+        return tr("Batch {number} [{lang}]", number=number, lang=lang)
+    return tr("Batch {number}", number=number)
+
+
 def collect_external_compare_sources() -> list[dict]:
     """External subtitle batches (one per tab with loaded files)."""
     out: list[dict] = []
@@ -157,9 +183,8 @@ def collect_external_compare_sources() -> list[dict]:
             tab_no: int | str = int(tab_index)
         except (TypeError, ValueError):
             tab_no = str(tab_index)
-        number = tab_no + 1 if isinstance(tab_no, int) else tab_no
         lang = str(GlobalSetting.SUBTITLE_LANGUAGE.get(tab_index, "") or "")
-        label = f"Batch {number} [{lang}]" if lang else f"Batch {number}"
+        label = batch_label(tab_index, lang)
         out.append(
             {
                 "id": f"ext:{tab_no}",
@@ -266,7 +291,7 @@ def collect_compare_batches(
                 tr("Batch {tab}: invalid internal TID ({error}).", tab=tab_index, error=e)
             )
         lang = GlobalSetting.SUBTITLE_LANGUAGE.get(tab_index, "")
-        label = f"Batch {tab_index + 1} [{lang}]" if lang else f"Batch {tab_index + 1}"
+        label = batch_label(tab_index, lang)
         marks = []
         replace_meta = {}
         pair_count = min(len(videos), len(externals))

@@ -60,12 +60,18 @@ def clear_all_replace() -> int:
 
 
 def tab_used_comparator(tab_index: int) -> bool:
-    """True if the comparator stored any decision for this tab (batch)."""
+    """True if the comparator stored a valid decision for this tab (batch)."""
     try:
         wanted = int(tab_index)
     except (TypeError, ValueError):
         return False
-    return any(_tab_of_key(k) == wanted for k in GlobalSetting.SUBTITLE_REPLACE_DECISIONS)
+    for key, entry in list(GlobalSetting.SUBTITLE_REPLACE_DECISIONS.items()):
+        if _tab_of_key(key) != wanted or not isinstance(entry, dict):
+            continue
+        video = entry.get("video")
+        if video and get_replace_for_row(video, wanted) is not None:
+            return True
+    return False
 
 
 def row_will_skip_external(video_abs, tab_index) -> bool:
@@ -349,7 +355,7 @@ def get_replace_for_row(video_abs, tab_index: int) -> dict | None:
     if not video_abs:
         return None
     entry = GlobalSetting.SUBTITLE_REPLACE_DECISIONS.get(make_key(video_abs, tab_index))
-    if entry is None:
+    if not isinstance(entry, dict):
         return None
     norm_videos = [_norm(v) for v in GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST]
     if _norm(video_abs) not in norm_videos:

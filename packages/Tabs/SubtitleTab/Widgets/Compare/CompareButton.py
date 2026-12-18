@@ -6,6 +6,9 @@ from packages.Tabs.SubtitleTab.Widgets.Compare.launcher import CompareLauncher
 from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
     save_compare_decisions,
 )
+from packages.Tabs.SubtitleTab.Widgets.Compare.session_builder import (
+    subtitle_tab_number,
+)
 from packages.Widgets.WarningDialog import WarningDialog
 
 
@@ -61,16 +64,14 @@ class CompareButton(QPushButton):
         for key in stored_keys:
             tab = key.rsplit("||", 1)[-1]
             per_batch[tab] = per_batch.get(tab, 0) + 1
-        try:
-            summary = ", ".join(
-                tr("batch {number}: {count}", number=int(tab) + 1, count=count)
-                for tab, count in sorted(per_batch.items())
+        summary = ", ".join(
+            tr(
+                "batch {number}: {count}",
+                number=subtitle_tab_number(tab),
+                count=count,
             )
-        except ValueError:
-            summary = ", ".join(
-                tr("batch {number}: {count}", number=tab, count=count)
-                for tab, count in sorted(per_batch.items())
-            )
+            for tab, count in sorted(per_batch.items())
+        )
         message = tr(
             "Stored {count} replacements{summary}.\n"
             "Rebuild the queue in Mux Setting to include them.",

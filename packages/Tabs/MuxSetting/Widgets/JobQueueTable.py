@@ -857,7 +857,12 @@ class JobQueueTable(TableWidget):
                 subtitles_default_value_track_name = []
                 subtitles_default_value_set_default = []
                 subtitles_default_value_set_forced = []
-                for i in GlobalSetting.SUBTITLE_FILES_LIST.keys():
+                included_tabs = list(
+                    getattr(self.data[row_index], "subtitle_tab_index", []) or []
+                )
+                if not included_tabs:
+                    included_tabs = list(GlobalSetting.SUBTITLE_FILES_LIST.keys())
+                for i in included_tabs:
                     if len(GlobalSetting.SUBTITLE_FILES_LIST[i]) > row_index:
                         subtitles_default_value_delay_list.append(
                             GlobalSetting.SUBTITLE_DELAY[i]

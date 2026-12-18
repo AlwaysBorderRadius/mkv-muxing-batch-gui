@@ -543,11 +543,7 @@ class SettingDialog(MyDialog):
         except Exception:
             self.compare_cache_info_label.setText(tr("Comparator cache: unknown"))
         try:
-            n, size = (0, 0)
-            for folder in self._font_cache_folders():
-                count, total = self._folder_usage(folder)
-                n += count
-                size += total
+            n, size = self._folders_usage(self._font_cache_folders())
             self.font_cache_info_label.setText(
                 tr(
                     "Font cache: {count} files ({size:.1f} MB)",
@@ -585,6 +581,15 @@ class SettingDialog(MyDialog):
                 pass
         return n, size
 
+    @staticmethod
+    def _folders_usage(folders) -> tuple[int, int]:
+        n, size = 0, 0
+        for folder in folders:
+            count, total = SettingDialog._folder_usage(folder)
+            n += count
+            size += total
+        return n, size
+
     def clear_compare_cache_now(self) -> None:
         try:
             from packages.Tabs.SubtitleTab.Widgets.Compare.session_builder import (
@@ -609,9 +614,9 @@ class SettingDialog(MyDialog):
                 cleanup_old_font_caches,
             )
 
-            before_n, before_size = self._folder_usage(self._font_cache_folders())
+            before_n, before_size = self._folders_usage(self._font_cache_folders())
             cleanup_old_font_caches(int(self.font_cache_age_spin.value()))
-            after_n, after_size = self._folder_usage(self._font_cache_folders())
+            after_n, after_size = self._folders_usage(self._font_cache_folders())
             self.refresh_cache_labels()
             self.font_cache_info_label.setText(
                 tr(

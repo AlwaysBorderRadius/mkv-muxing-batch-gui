@@ -56,6 +56,11 @@ def get_files_size_with_absolute_path_list(files_name_absolute_path: list[Path])
 
 
 def update_global_videos_tracks_info():
+    from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
+        prune_replace_store,
+    )
+
+    prune_replace_store()
     GlobalSetting.MUX_SETTING_AUDIO_TRACKS_LIST = refresh_tracks("audio")
     GlobalSetting.MUX_SETTING_SUBTITLE_TRACKS_LIST = refresh_tracks("subtitles")
     refresh_old_tracks_info("video")

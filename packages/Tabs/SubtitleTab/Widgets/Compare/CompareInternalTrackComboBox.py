@@ -43,15 +43,22 @@ class CompareInternalTrackComboBox(QComboBox):
                 self.setCurrentIndex(0)
             else:
                 idx = self.findData(str(current))
-                self.setCurrentIndex(max(idx, 0))
+                if idx < 0:
+                    idx = 0
+                    GlobalSetting.SUBTITLE_COMPARE_INTERNAL_TID[self.tab_index] = None
+                    GlobalSetting.SUBTITLE_COMPARE_INTERNAL_LABEL[self.tab_index] = ""
+                self.setCurrentIndex(idx)
             self._update_tooltip()
         finally:
             self.blockSignals(False)
 
     @staticmethod
     def _collect_tracks() -> list[tuple[str, str]]:
-        """Union of internal subtitle tracks across loaded videos."""
-        return [(entry["tid"], entry["label"]) for entry in collect_embedded_tracks()]
+        """Union of internal subtitle tracks across loaded MKV videos."""
+        videos = [str(v) for v in GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST]
+        return [
+            (entry["tid"], entry["label"]) for entry in collect_embedded_tracks(videos)
+        ]
 
     def set_tid(self, tid: str | None) -> None:
         idx = 0 if tid is None else self.findData(str(tid))

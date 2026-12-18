@@ -1,4 +1,5 @@
 """Utilidades para leer subtitulos .ass/.ssa/.srt/.vtt sin dependencias externas."""
+
 import os
 import re
 
@@ -19,6 +20,10 @@ def read_text_smart(path):
 
 def ass_time_to_ms(s):
     s = s.strip()
+    if not s:
+        return 0
+    # Drop trailing cue settings (e.g. VTT "align:start") before parsing.
+    s = s.split(None, 1)[0]
     # Formatos: H:MM:SS.cc  H:MM:SS.mmm  MM:SS,mmm (srt)
     s = s.replace(",", ".")
     parts = s.split(":")
@@ -98,32 +103,44 @@ def parse_ass(text):
         # secciones tras [Events] ([Fonts], [Graphics], Extradata...): no
         # abortar al verlas, solo marcar si estamos dentro de [Events].
         if s.startswith("[") and s.endswith("]"):
-            in_events = (s.lower() == "[events]")
+            in_events = s.lower() == "[events]"
             continue
         if not in_events:
             continue
         if s.lower().startswith("format:"):
-            fmt = [c.strip().lower() for c in s[len("format:"):].split(",")]
+            fmt = [c.strip().lower() for c in s[len("format:") :].split(",")]
             continue
         if s.lower().startswith("dialogue:"):
-            body = s[len("dialogue:"):].lstrip()
+            body = s[len("dialogue:") :].lstrip()
             # Dialogue tiene 9 comas separando 10 campos (el texto puede tener comas)
-            cols = ["layer", "start", "end", "style", "name", "marginl",
-                    "marginr", "marginv", "effect", "text"]
+            cols = [
+                "layer",
+                "start",
+                "end",
+                "style",
+                "name",
+                "marginl",
+                "marginr",
+                "marginv",
+                "effect",
+                "text",
+            ]
             if fmt and len(fmt) >= 10:
                 cols = fmt
             parts = body.split(",", 9)
             while len(parts) < 10:
                 parts.append("")
             row = dict(zip(cols, parts))
-            cues.append(Cue(
-                idx=len(cues),
-                start=ass_time_to_ms(row.get("start", "0:00:00.00")),
-                end=ass_time_to_ms(row.get("end", "0:00:00.00")),
-                style=row.get("style", ""),
-                name=row.get("name", ""),
-                raw=row.get("text", ""),
-            ))
+            cues.append(
+                Cue(
+                    idx=len(cues),
+                    start=ass_time_to_ms(row.get("start", "0:00:00.00")),
+                    end=ass_time_to_ms(row.get("end", "0:00:00.00")),
+                    style=row.get("style", ""),
+                    name=row.get("name", ""),
+                    raw=row.get("text", ""),
+                )
+            )
     return cues
 
 
@@ -146,16 +163,18 @@ def parse_srt(text):
                 break
         if t_idx is None:
             continue
-        m = re.match(r"\s*(.+?)\s*-->\s*(.+)", lines[t_idx])
+        m = re.match(r"\s*(\S+)\s*-->\s*(\S+)", lines[t_idx])
         if not m:
             continue
-        body = "\n".join(lines[t_idx + 1:])
-        cues.append(Cue(
-            idx=len(cues),
-            start=ass_time_to_ms(m.group(1)),
-            end=ass_time_to_ms(m.group(2)),
-            raw=body,
-        ))
+        body = "\n".join(lines[t_idx + 1 :])
+        cues.append(
+            Cue(
+                idx=len(cues),
+                start=ass_time_to_ms(m.group(1)),
+                end=ass_time_to_ms(m.group(2)),
+                raw=body,
+            )
+        )
     return cues
 
 
