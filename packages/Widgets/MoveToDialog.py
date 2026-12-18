@@ -1,13 +1,14 @@
-from PySide6 import QtGui, QtCore
+from PySide6 import QtCore, QtGui
 from PySide6.QtWidgets import (
-    QHBoxLayout,
-    QSpinBox,
+    QAbstractSpinBox,
     QGridLayout,
+    QHBoxLayout,
     QLabel,
     QPushButton,
-    QAbstractSpinBox,
+    QSpinBox,
 )
 
+from packages.Startup.I18n import tr
 from packages.Widgets.MyDialog import MyDialog
 
 
@@ -16,8 +17,8 @@ class MoveToDialog(MyDialog):
         super().__init__(parent)
         self.message = QLabel()
         self.extra_message = QLabel()
-        self.yesButton = QPushButton("OK")
-        self.noButton = QPushButton("Cancel")
+        self.yesButton = QPushButton(tr("OK"))
+        self.noButton = QPushButton(tr("Cancel"))
 
         self.buttonLayout = QHBoxLayout()
         self.buttonLayout.addWidget(self.noButton)

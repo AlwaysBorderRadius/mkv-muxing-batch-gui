@@ -2,8 +2,9 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontMetrics, QResizeEvent
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidgetItem, QLabel
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLabel, QTableWidgetItem
 
+from packages.Startup.I18n import tr
 from packages.Tabs.VideoTab.Widgets.ModifyOldTracksWidgtes.TrackInfoTableColumnsID import (
     TrackInfoTableColumnsID,
 )
@@ -11,7 +12,6 @@ from packages.Widgets.GreenTikCell import GreenTikCell
 from packages.Widgets.RedCrossCell import RedCrossCell
 from packages.Widgets.SingleOldTrackData import SingleOldTrackData
 from packages.Widgets.TableWidget import TableWidget
-
 
 _InfoKey = tuple[tuple[str, ...], tuple[tuple[str, ...], ...]]
 
@@ -60,9 +60,7 @@ class TrackInfoTable(TableWidget):
         # as a side effect of dragging any other column.
         self.horizontalHeader().sectionResized.connect(self.mark_user_resized)
 
-    def mark_user_resized(
-        self, logical_index: int, old_size: int, new_size: int
-    ) -> None:
+    def mark_user_resized(self, logical_index: int, old_size: int, new_size: int) -> None:
         # Manual header drags are remembered for the session so later
         # automatic sizing never overrides them. Programmatic resizes run
         # with _auto_sizing set and are ignored here.
@@ -72,7 +70,8 @@ class TrackInfoTable(TableWidget):
     def setup_columns(self):
         for column_id in range(len(self.column_ids.columns_name)):
             self.set_column_name(
-                column_index=column_id, name=self.column_ids.columns_name[column_id]
+                column_index=column_id,
+                name=tr(self.column_ids.columns_name[column_id]),
             )
 
     def set_column_name(self, column_index, name):
@@ -127,7 +126,7 @@ class TrackInfoTable(TableWidget):
             self._auto_sizing = False
 
     def header_text_width(self, column_id: int) -> int:
-        header_text = self.column_ids.columns_name[column_id]
+        header_text = tr(self.column_ids.columns_name[column_id])
         header_metrics = QFontMetrics(self.horizontal_header.font())
         return int(header_metrics.horizontalAdvance(header_text) + 16)
 
@@ -172,11 +171,13 @@ class TrackInfoTable(TableWidget):
     def set_row_value_found_track(self, row_id, found):
         if found:
             self.setCellWidget(
-                row_id, self.column_ids.Found, GreenTikCell(tool_tip="Track Found")
+                row_id, self.column_ids.Found, GreenTikCell(tool_tip=tr("Track Found"))
             )
         else:
             self.setCellWidget(
-                row_id, self.column_ids.Found, RedCrossCell(tool_tip="Track Not Found")
+                row_id,
+                self.column_ids.Found,
+                RedCrossCell(tool_tip=tr("Track Not Found")),
             )
 
     def set_row_value_is_default_track(self, row_id, is_default):
@@ -184,13 +185,13 @@ class TrackInfoTable(TableWidget):
             self.setCellWidget(
                 row_id,
                 self.column_ids.Is_Default,
-                GreenTikCell(tool_tip="The track is default"),
+                GreenTikCell(tool_tip=tr("The track is default")),
             )
         else:
             self.setCellWidget(
                 row_id,
                 self.column_ids.Is_Default,
-                RedCrossCell(tool_tip="The track is not default"),
+                RedCrossCell(tool_tip=tr("The track is not default")),
             )
 
     def set_row_value_is_forced_track(self, row_id, is_forced):
@@ -198,13 +199,13 @@ class TrackInfoTable(TableWidget):
             self.setCellWidget(
                 row_id,
                 self.column_ids.Is_Forced,
-                GreenTikCell(tool_tip="The track is forced"),
+                GreenTikCell(tool_tip=tr("The track is forced")),
             )
         else:
             self.setCellWidget(
                 row_id,
                 self.column_ids.Is_Forced,
-                RedCrossCell(tool_tip="The track is not forced"),
+                RedCrossCell(tool_tip=tr("The track is not forced")),
             )
 
     def set_row_value_track_name(self, new_row_id, track_name):
@@ -274,9 +275,7 @@ class TrackInfoTable(TableWidget):
             finally:
                 self._auto_sizing = False
 
-    def check_if_video_name_need_resize_column_to_fit_content(
-        self, exact: bool = False
-    ):
+    def check_if_video_name_need_resize_column_to_fit_content(self, exact: bool = False):
         if self.column_ids.Video_Name in self._user_resized:
             return
         new_column_width = 0
@@ -297,9 +296,7 @@ class TrackInfoTable(TableWidget):
         if exact or new_column_width >= self.columnWidth(self.column_ids.Video_Name):
             self.setColumnWidth(self.column_ids.Video_Name, new_column_width)
 
-    def check_if_track_name_need_resize_column_to_fit_content(
-        self, exact: bool = False
-    ):
+    def check_if_track_name_need_resize_column_to_fit_content(self, exact: bool = False):
         if self.column_ids.Track_Name in self._user_resized:
             return
         new_column_width = 0

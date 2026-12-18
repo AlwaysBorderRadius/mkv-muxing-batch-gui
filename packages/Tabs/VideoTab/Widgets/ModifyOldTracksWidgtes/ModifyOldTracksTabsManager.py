@@ -1,10 +1,11 @@
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QTabWidget, QToolButton, QVBoxLayout, QWidget
 
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
 from packages.Startup.PreDefined import (
-    AllSubtitlesLanguages,
     AllAudiosLanguages,
+    AllSubtitlesLanguages,
     AllVideosLanguages,
 )
 from packages.Tabs.GlobalSetting import GlobalSetting
@@ -43,9 +44,9 @@ class ModifyOldTracksTabsManager(QTabWidget):
         self.video_tab_page = self.make_tab_page(self.video_tab)
         self.subtitle_tab_page = self.make_tab_page(self.subtitle_tab)
         self.audio_tab_page = self.make_tab_page(self.audio_tab)
-        self.addTab(self.video_tab_page, "Videos")
-        self.addTab(self.subtitle_tab_page, "Subtitles")
-        self.addTab(self.audio_tab_page, "Audios")
+        self.addTab(self.video_tab_page, tr("Videos"))
+        self.addTab(self.subtitle_tab_page, tr("Subtitles"))
+        self.addTab(self.audio_tab_page, tr("Audios"))
         self.video_tab.selected_track_changed.connect(
             self.update_current_selected_video_track
         )
@@ -64,10 +65,10 @@ class ModifyOldTracksTabsManager(QTabWidget):
         buttons_layout.addStretch(stretch=1)
         move_up_button = QToolButton()
         move_up_button.setArrowType(Qt.ArrowType.UpArrow)
-        move_up_button.setToolTip("Move track up (Ctrl+Up)")
+        move_up_button.setToolTip(tr("Move track up (Ctrl+Up)"))
         move_down_button = QToolButton()
         move_down_button.setArrowType(Qt.ArrowType.DownArrow)
-        move_down_button.setToolTip("Move track down (Ctrl+Down)")
+        move_down_button.setToolTip(tr("Move track down (Ctrl+Down)"))
         buttons_layout.addWidget(move_up_button)
         buttons_layout.addWidget(move_down_button)
         buttons_layout.addStretch(stretch=1)
@@ -94,9 +95,7 @@ class ModifyOldTracksTabsManager(QTabWidget):
             return
         current_row = table.currentRow()
         table.move_up_button.setEnabled(current_row > 0)
-        table.move_down_button.setEnabled(
-            0 <= current_row < table.rowCount() - 1
-        )
+        table.move_down_button.setEnabled(0 <= current_row < table.rowCount() - 1)
 
     def update_current_selected_video_track(self, new_track_id):
         self.current_selected_track_changed.emit(["video", new_track_id])

@@ -1,6 +1,8 @@
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QPushButton
+
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
 
 
@@ -10,7 +12,7 @@ class PresetTabDeleteButton(QPushButton):
     def __init__(self):
         super().__init__()
         self.setIcon(GlobalIcons.TrashLightIcon)
-        self.hint_when_enabled = "Delete Preset"
+        self.hint_when_enabled = tr("Delete Preset")
         self.setToolTip(self.hint_when_enabled)
         self.clicked.connect(self.remove_tab_signal.emit)
         self.dark_mode_applied = False

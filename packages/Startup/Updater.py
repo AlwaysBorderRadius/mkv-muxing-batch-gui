@@ -17,6 +17,8 @@ except ImportError:
     certifi = None  # type: ignore[no-redef]
 from PySide6.QtCore import QObject, QThread, Signal
 
+from packages.Startup.I18n import tr
+
 UPDATE_OWNER = "AlwaysBorderRadius"
 UPDATE_REPO = "mkv-muxing-batch-gui"
 UPDATE_API_LATEST_URL = (
@@ -29,6 +31,7 @@ TOOL_DOWNLOAD_PAGE_URL = "https://mkvtoolnix.download/downloads.html"
 TOOLS_CHECK_INTERVAL_DAYS = 7
 
 _VERSION_PART_RE = re.compile(r"\d+")
+
 
 def _certifi_bundle() -> str:
     if certifi is None:
@@ -84,7 +87,7 @@ def parse_version(text: str) -> tuple[int, ...]:
     cleaned = text.strip().lstrip("vV").split("-")[0].split("+")[0]
     parts = _VERSION_PART_RE.findall(cleaned)
     if not parts:
-        raise UpdaterError(f"Unparseable version: {text!r}")
+        raise UpdaterError(tr("Unparseable version: {version!r}", version=text))
     return tuple(int(part) for part in parts)
 
 
@@ -137,22 +140,20 @@ def fetch_latest_release(
             payload = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         if e.code in (403, 429):
-            raise UpdaterError("GitHub API rate limit reached, try again later")
-        raise UpdaterError(f"GitHub API HTTP error: {e.code}")
+            raise UpdaterError(tr("GitHub API rate limit reached, try again later"))
+        raise UpdaterError(tr("GitHub API HTTP error: {code}", code=e.code))
     except urllib.error.URLError as e:
-        raise UpdaterError(f"Network error: {e.reason}")
+        raise UpdaterError(tr("Network error: {reason}", reason=e.reason))
     except TimeoutError:
-        raise UpdaterError("Update check timed out")
+        raise UpdaterError(tr("Update check timed out"))
     except (ValueError, UnicodeDecodeError) as e:
-        raise UpdaterError(f"Invalid response from GitHub API: {e}")
+        raise UpdaterError(tr("Invalid response from GitHub API: {error}", error=e))
     if not isinstance(payload, dict):
-        raise UpdaterError("Invalid response from GitHub API")
+        raise UpdaterError(tr("Invalid response from GitHub API"))
     tag_name = str(payload.get("tag_name") or "").strip()
-    html_url = (
-        str(payload.get("html_url") or "").strip() or UPDATE_RELEASES_PAGE_URL
-    )
+    html_url = str(payload.get("html_url") or "").strip() or UPDATE_RELEASES_PAGE_URL
     if not tag_name:
-        raise UpdaterError("Release without tag received")
+        raise UpdaterError(tr("Release without tag received"))
     return ReleaseInfo(
         tag_name=tag_name,
         html_url=html_url,
@@ -182,14 +183,16 @@ def parse_tool_latest_xml(text: str) -> tuple[str, str]:
     try:
         root = ElementTree.fromstring(text)
     except ElementTree.ParseError as e:
-        raise UpdaterError(f"Invalid response from MKVToolNix version check: {e}")
+        raise UpdaterError(
+            tr("Invalid response from MKVToolNix version check: {error}", error=e)
+        )
     latest = root.find("latest-source")
     if latest is None:
-        raise UpdaterError("Invalid response from MKVToolNix version check")
+        raise UpdaterError(tr("Invalid response from MKVToolNix version check"))
     version = (latest.findtext("version") or "").strip()
     url = (latest.findtext("url") or "").strip() or TOOL_DOWNLOAD_PAGE_URL
     if not version:
-        raise UpdaterError("Invalid response from MKVToolNix version check")
+        raise UpdaterError(tr("Invalid response from MKVToolNix version check"))
     return version, url
 
 
@@ -208,13 +211,15 @@ def fetch_tool_info(
         ) as response:
             payload = response.read().decode("utf-8")
     except urllib.error.HTTPError as e:
-        raise UpdaterError(f"MKVToolNix check HTTP error: {e.code}")
+        raise UpdaterError(tr("MKVToolNix check HTTP error: {code}", code=e.code))
     except urllib.error.URLError as e:
-        raise UpdaterError(f"Network error: {e.reason}")
+        raise UpdaterError(tr("Network error: {reason}", reason=e.reason))
     except TimeoutError:
-        raise UpdaterError("MKVToolNix check timed out")
+        raise UpdaterError(tr("MKVToolNix check timed out"))
     except (ValueError, UnicodeDecodeError) as e:
-        raise UpdaterError(f"Invalid response from MKVToolNix version check: {e}")
+        raise UpdaterError(
+            tr("Invalid response from MKVToolNix version check: {error}", error=e)
+        )
     available, download_url = parse_tool_latest_xml(payload)
     return ToolUpdateInfo(
         running=running_version, available=available, download_url=download_url
@@ -263,9 +268,7 @@ class UpdaterWorker(QThread):
 
     def run(self) -> None:
         try:
-            release = fetch_latest_release(
-                api_url=self.api_url, timeout=self.timeout
-            )
+            release = fetch_latest_release(api_url=self.api_url, timeout=self.timeout)
         except UpdaterError as e:
             _log.warning("Update check failed: %s", e)
             if not self.isInterruptionRequested():
@@ -301,7 +304,7 @@ class MkvToolNixWorker(QThread):
         if not self.running_version:
             _log.warning("MKVToolNix check skipped: unknown running version")
             if not self.isInterruptionRequested():
-                self.check_failed.emit("Could not determine MKVToolNix version")
+                self.check_failed.emit(tr("Could not determine MKVToolNix version"))
             return
         try:
             info = fetch_tool_info(
@@ -426,9 +429,7 @@ class CombinedUpdateCheck(QObject):
     def is_running(self) -> bool:
         return self._app.is_running() or self._tools.is_running()
 
-    def start(
-        self, include_tools: bool, tool_version: str = ""
-    ) -> bool:
+    def start(self, include_tools: bool, tool_version: str = "") -> bool:
         if self.is_running():
             return False
         self._result = CombinedResult()
@@ -436,12 +437,12 @@ class CombinedUpdateCheck(QObject):
         if self._app.start():
             self._pending.add("app")
         else:
-            self._result.app_error = "Could not start update check"
+            self._result.app_error = tr("Could not start update check")
         if include_tools and tool_version:
             if self._tools.start_worker(MkvToolNixWorker(tool_version)):
                 self._pending.add("tools")
             else:
-                self._result.tools_error = "Could not start update check"
+                self._result.tools_error = tr("Could not start update check")
         if not self._pending:
             self.done.emit(self._result)
         return True

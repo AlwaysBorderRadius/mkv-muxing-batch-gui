@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QMutex, QMutexLocker, Qt, QSize, QThread, Signal
+from PySide6.QtCore import QMutex, QMutexLocker, QSize, Qt, QThread, Signal
 from PySide6.QtGui import QFontMetrics, QMovie
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from packages.Startup.GlobalFiles import SpinnerIconPath
+from packages.Startup.I18n import tr
 from packages.Tabs.AttachmentTab import FontAnalysis
 from packages.Tabs.GlobalSetting import GlobalSetting, get_readable_filesize
 from packages.Widgets.MyDialog import MyDialog
@@ -170,13 +171,18 @@ class SeriesSummaryWorker(QThread):
             episode_label = (
                 self.episode_labels[episode_index]
                 if episode_index < len(self.episode_labels)
-                else f"Episode {episode_index + 1}"
+                else tr(
+                    "Episode {number}",
+                    number=episode_index + 1,
+                )
             )
             embedded_info = ""
             if GlobalSetting.ATTACHMENT_FILTER_EMBEDDED_FONTS:
-                embedded_info = (
-                    f" — {len(embedded_fonts)} font(s) and "
-                    f"{len(embedded_subs)} subtitle track(s) embedded in this MKV"
+                embedded_info = tr(
+                    " - {fonts} font(s) and {subs} subtitle track(s) "
+                    "embedded in this MKV",
+                    fonts=len(embedded_fonts),
+                    subs=len(embedded_subs),
                 )
             subtitle_paths = [path for _, path in subtitle_groups]
             filter_active = bool(GlobalSetting.ATTACHMENT_FILTER_UNUSED_FONTS)
@@ -190,45 +196,62 @@ class SeriesSummaryWorker(QThread):
                         source_paths, subtitle_paths, True, True
                     )
                     final_size = get_readable_filesize(size_bytes=_total_size(final))
-                    info_message = (
-                        f"{episode_label} keeps {len(kept)} of {len(source_paths)} "
-                        f"fonts ({kept_size} instead of {total_size})\n"
-                        f"trimmed {len(final)} of {len(kept)} files "
-                        f"({final_size} instead of {kept_size}){embedded_info}"
+                    info_message = tr(
+                        "{episode} keeps {kept} of {total} fonts "
+                        "({kept_size} instead of {total_size})\n"
+                        "trimmed {trimmed} of {kept_count} files "
+                        "({final_size} instead of {kept_size}){embedded}",
+                        episode=episode_label,
+                        kept=len(kept),
+                        total=len(source_paths),
+                        kept_size=kept_size,
+                        total_size=total_size,
+                        trimmed=len(final),
+                        kept_count=len(kept),
+                        final_size=final_size,
+                        embedded=embedded_info,
                     )
                 else:
-                    info_message = (
-                        f"{episode_label} keeps {len(kept)} of {len(source_paths)} "
-                        f"fonts ({kept_size} instead of {total_size}){embedded_info}"
+                    info_message = tr(
+                        "{episode} keeps {kept} of {total} fonts "
+                        "({kept_size} instead of {total_size}){embedded}",
+                        episode=episode_label,
+                        kept=len(kept),
+                        total=len(source_paths),
+                        kept_size=kept_size,
+                        total_size=total_size,
+                        embedded=embedded_info,
                     )
             else:
-                info_message = (
-                    f"{episode_label}: the 'Attach Only Fonts Used by Subtitles' option "
-                    "is off, so all attached fonts would be muxed "
-                    f"({len(source_paths)} files, {total_size}).{embedded_info}"
+                info_message = tr(
+                    "{episode}: the 'Attach Only Fonts Used by Subtitles' "
+                    "option is off, so all attached fonts would be muxed "
+                    "({files} files, {size}).{embedded}",
+                    episode=episode_label,
+                    files=len(source_paths),
+                    size=total_size,
+                    embedded=embedded_info,
                 )
             if subtitle_groups and filter_active:
                 used_paths.update(kept)
             banner_text = ""
             banner_style = None
             if info["missing_custom"]:
-                banner_text = (
+                banner_text = tr(
                     "Fonts used by these subtitles but not attached, and not "
                     "standard system fonts:\n"
-                    + ", ".join(
-                        info["family_display"].get(family, family)
-                        for family in info["missing_custom"]
-                    )
+                ) + ", ".join(
+                    info["family_display"].get(family, family)
+                    for family in info["missing_custom"]
                 )
                 banner_style = WARNING_STYLE
             elif info["missing_system"]:
-                banner_text = (
-                    "Standard system fonts used (not attached; the player will use "
-                    "its local fallback):\n"
-                    + ", ".join(
-                        info["family_display"].get(family, family)
-                        for family in info["missing_system"]
-                    )
+                banner_text = tr(
+                    "Standard system fonts used (not attached; the player will "
+                    "use its local fallback):\n"
+                ) + ", ".join(
+                    info["family_display"].get(family, family)
+                    for family in info["missing_system"]
                 )
                 banner_style = INFO_STYLE
             self.episode_signal.emit(
@@ -285,7 +308,7 @@ class SeriesSummaryWorker(QThread):
 class FontsAnalysisDialog(MyDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Fonts Analysis")
+        self.setWindowTitle(tr("Fonts Analysis"))
         self.setModal(True)
         self.resize(980, 640)
 
@@ -316,7 +339,9 @@ class FontsAnalysisDialog(MyDialog):
         self.loading_widget.hide()
 
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Subtitle Track", "Fonts", "Evidence"])
+        self.table.setHorizontalHeaderLabels(
+            [tr("Subtitle Track"), tr("Fonts"), tr("Evidence")]
+        )
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setSectionResizeMode(
@@ -344,11 +369,11 @@ class FontsAnalysisDialog(MyDialog):
         self.global_info_label.setWordWrap(True)
         self.global_info_label.setStyleSheet("color: #807F7F;")
 
-        self.close_button = QPushButton("Close")
+        self.close_button = QPushButton(tr("Close"))
         self.close_button.clicked.connect(self.close)
 
         self.top_layout = QHBoxLayout()
-        self.top_layout.addWidget(QLabel("Episode:"))
+        self.top_layout.addWidget(QLabel(tr("Episode:")))
         self.top_layout.addWidget(self.episode_combo, 1)
 
         self.main_layout = QVBoxLayout()
@@ -372,17 +397,19 @@ class FontsAnalysisDialog(MyDialog):
             if i < len(GlobalSetting.VIDEO_FILES_LIST):
                 episode_labels.append(Path(GlobalSetting.VIDEO_FILES_LIST[i]).name)
             else:
-                episode_labels.append(f"Episode {i + 1} (no video)")
+                episode_labels.append(tr("Episode {number} (no video)", number=i + 1))
 
         if self.episode_count > 0:
             self.episode_combo.addItems(episode_labels)
             self.episode_combo.setCurrentIndex(0)
-            self.global_info_label.setText("Analyzing episodes and embedded fonts…")
+            self.global_info_label.setText(tr("Analyzing episodes and embedded fonts…"))
         else:
             self.episode_combo.setEnabled(False)
             self.global_info_label.setText(
-                "No videos or subtitles loaded. Open the Video/Subtitle/Groups "
-                "tabs to see the per-episode font breakdown."
+                tr(
+                    "No videos or subtitles loaded. Open the Video/Subtitle/Groups "
+                    "tabs to see the per-episode font breakdown."
+                )
             )
 
         self.worker = SeriesSummaryWorker(get_all_attachment_paths(), episode_labels)
@@ -404,7 +431,11 @@ class FontsAnalysisDialog(MyDialog):
         if self._closed:
             return
         self.loading_text_label.setText(
-            f"Analyzing episode {episode_index + 1}/{self.episode_count}…"
+            tr(
+                "Analyzing episode {current}/{total}…",
+                current=episode_index + 1,
+                total=self.episode_count,
+            )
         )
 
     def handle_episode_result(self, episode_index, result):
@@ -472,16 +503,16 @@ class FontsAnalysisDialog(MyDialog):
             if language:
                 details.append(language)
             if number is not None:
-                details.append(f"track #{number}")
+                details.append(tr("track #{number}", number=number))
             if track_id and str(number) != track_id:
                 details.append(f"t{track_id}")
             if track_info.get("default"):
-                details.append("default")
+                details.append(tr("default"))
             if track_info.get("forced"):
-                details.append("forced")
-            details.append("embedded")
+                details.append(tr("forced"))
+            details.append(tr("embedded"))
         else:
-            details.append(f"Group {tab_index}")
+            details.append(tr("Group {number}", number=tab_index))
             if language:
                 details.append(language)
             if track_name and group_name != track_name:
@@ -490,38 +521,38 @@ class FontsAnalysisDialog(MyDialog):
             title_line = track_name
         elif is_embedded:
             title_line = (
-                f"Embedded subtitle track #{number}"
+                tr("Embedded subtitle track #{number}", number=number)
                 if number is not None
-                else "Embedded subtitle track"
+                else tr("Embedded subtitle track")
             )
         else:
             title_line = group_name
         tooltip_lines = []
         if track_name:
-            tooltip_lines.append(f"Track name: {track_name}")
+            tooltip_lines.append(tr("Track name: {name}", name=track_name))
         if language:
-            tooltip_lines.append(f"Language: {language}")
+            tooltip_lines.append(tr("Language: {language}", language=language))
         if is_embedded:
             if number is not None:
-                tooltip_lines.append(f"Track number: {number}")
+                tooltip_lines.append(tr("Track number: {number}", number=number))
             if track_id:
-                tooltip_lines.append(f"Track id: {track_id}")
+                tooltip_lines.append(tr("Track id: {id}", id=track_id))
             flags = [
                 label
                 for label, enabled in (
-                    ("default", track_info.get("default")),
-                    ("forced", track_info.get("forced")),
+                    (tr("default"), track_info.get("default")),
+                    (tr("forced"), track_info.get("forced")),
                 )
                 if enabled
             ]
             if flags:
-                tooltip_lines.append("Flags: " + ", ".join(flags))
+                tooltip_lines.append(tr("Flags: {flags}", flags=", ".join(flags)))
         else:
-            tooltip_lines.append(f"Subtitle tab: {tab_index}")
-        tooltip_lines.append(f"Source: {group_path}")
+            tooltip_lines.append(tr("Subtitle tab: {tab}", tab=tab_index))
+        tooltip_lines.append(tr("Source: {path}", path=group_path))
         subtitle_title = FontAnalysis.get_subtitle_title(group_path)
         if subtitle_title and subtitle_title != track_name:
-            tooltip_lines.append(f"ASS title: {subtitle_title}")
+            tooltip_lines.append(tr("ASS title: {title}", title=subtitle_title))
         details_text = " · ".join(details)
         cell_text = f"{title_line}\n{details_text}" if details_text else title_line
         return cell_text, "\n".join(tooltip_lines)
@@ -542,8 +573,10 @@ class FontsAnalysisDialog(MyDialog):
             evidence_text = ""
             families = sorted(group["families"])
             if not families:
-                fonts_text = "(no usable font info; if only SRT/PGS, all fonts are kept)"
-                evidence_text = "—"
+                fonts_text = tr(
+                    "(no usable font info; if only SRT/PGS, all fonts are kept)"
+                )
+                evidence_text = "-"
                 entries = []
             else:
                 family_lines = []
@@ -629,20 +662,33 @@ class FontsAnalysisDialog(MyDialog):
         if style_counts:
             for style, count in sorted(style_counts.items()):
                 mechanisms.append(
-                    f"Style '{style}' -> Fontname field -> {count} dialogue lines"
+                    tr(
+                        "Style '{style}' -> Fontname field -> {count} dialogue lines",
+                        style=style,
+                        count=count,
+                    )
                 )
         fn_count = evidence.get("fn_count", 0)
         if fn_count:
-            mechanisms.append(f"\\fn override in the Text field -> {fn_count}")
+            mechanisms.append(
+                tr(
+                    "\\fn override in the Text field -> {count}",
+                    count=fn_count,
+                )
+            )
         reset_counts = evidence.get("resets")
         if reset_counts:
             for style, count in sorted(reset_counts.items()):
                 mechanisms.append(
-                    f"\\r reset to Style '{style}' -> Fontname field -> {count}"
+                    tr(
+                        "\\r reset to Style '{style}' -> Fontname field -> {count}",
+                        style=style,
+                        count=count,
+                    )
                 )
         if evidence.get("fallback"):
-            mechanisms.append("fallback: no parseable events, all styles counted")
-        return mechanisms or ["no usable evidence"]
+            mechanisms.append(tr("fallback: no parseable events, all styles counted"))
+        return mechanisms or [tr("no usable evidence")]
 
     def eventFilter(self, obj, event):
         # Fonts cells carry a combined tooltip via QTableWidgetItem.setToolTip;
@@ -654,12 +700,18 @@ class FontsAnalysisDialog(MyDialog):
         lines = []
         for entry in entries or []:
             if entry["kind"] == "file":
-                parts = [entry["name"], "File: " + entry["file"]]
+                parts = [
+                    entry["name"],
+                    tr("File: {path}", path=entry["file"]),
+                ]
                 if entry["repeats"] > 1:
                     parts.append(
-                        f"Repeated {entry['repeats']} times (identical content)"
+                        tr(
+                            "Repeated {times} times (identical content)",
+                            times=entry["repeats"],
+                        )
                     )
-                parts.append("Family: " + entry["family"])
+                parts.append(tr("Family: {family}", family=entry["family"]))
                 lines.append("\n".join(parts))
             else:
                 lines.append(self._family_entry_tooltip(entry))
@@ -668,17 +720,19 @@ class FontsAnalysisDialog(MyDialog):
     def _family_entry_tooltip(self, entry) -> str:
         family = entry["family"]
         if entry["status"] == "missing_custom":
-            return (
-                f"Family '{family}' is used by the subtitles but no matching font "
-                "file is attached.\n\n"
-                "Add this font (plus any bold/italic variants the styled subtitles "
-                "may use) so the subtitles render as intended."
+            return tr(
+                "Family '{family}' is used by the subtitles but no matching "
+                "font file is attached.\n\n"
+                "Add this font (plus any bold/italic variants the styled "
+                "subtitles may use) so the subtitles render as intended.",
+                family=family,
             )
-        return (
-            f"Family '{family}' is used by the subtitles but no matching font file "
-            "is attached.\n\n"
+        return tr(
+            "Family '{family}' is used by the subtitles but no matching font "
+            "file is attached.\n\n"
             "You may already have it installed in your operating system, "
-            "so the subtitles will fall back to it."
+            "so the subtitles will fall back to it.",
+            family=family,
         )
 
     def update_global_info(self, result):
@@ -701,52 +755,81 @@ class FontsAnalysisDialog(MyDialog):
         text_items = []
         if embedded_font_count > 0:
             external_count = total_count - embedded_font_count
-            line = f"{video_count} videos: {embedded_font_count} font(s) embedded in the MKVs ({embedded_size})"
+            line = tr(
+                "{videos} videos: {fonts} font(s) embedded in the MKVs ({size})",
+                videos=video_count,
+                fonts=embedded_font_count,
+                size=embedded_size,
+            )
             if external_count > 0:
-                line += f" + {external_count} external attachment(s)"
-            line += f" -> {unique_count} unique after dedupe ({unique_size})"
+                line += tr(" + {count} external attachment(s)", count=external_count)
+            line += tr(
+                " -> {count} unique after dedupe ({size})",
+                count=unique_count,
+                size=unique_size,
+            )
             if used_unique_count > 0:
-                line += (
-                    f" -> {used_unique_count} actually used by the subtitles "
-                    f"({used_unique_size})"
+                line += tr(
+                    " -> {count} actually used by the subtitles ({size})",
+                    count=used_unique_count,
+                    size=used_unique_size,
                 )
             text_items.append(line)
             if used_count > 0:
                 text_items.append(
-                    f"In total {used_size} of the {total_size} of attachments will be "
-                    f"muxed ({used_count} file(s) across the {video_count} episodes)."
+                    tr(
+                        "In total {used} of the {total} of attachments will be "
+                        "muxed ({files} file(s) across the {episodes} episodes).",
+                        used=used_size,
+                        total=total_size,
+                        files=used_count,
+                        episodes=video_count,
+                    )
                 )
             if embedded_sub_count > 0:
                 text_items.append(
-                    f"{embedded_sub_count} ASS/SSA subtitle track(s) found embedded in the videos"
+                    tr(
+                        "{count} ASS/SSA subtitle track(s) found embedded in the videos",
+                        count=embedded_sub_count,
+                    )
                 )
         elif total_count > 0:
-            line = (
-                "Attachments folder: "
-                f"{total_count} files ({total_size}) -> "
-                f"{unique_count} unique after dedupe ({unique_size})"
+            line = tr(
+                "Attachments folder: {files} files ({size}) -> "
+                "{unique} unique after dedupe ({unique_size})",
+                files=total_count,
+                size=total_size,
+                unique=unique_count,
+                unique_size=unique_size,
             )
             if used_unique_count > 0:
-                line += (
-                    f" -> {used_unique_count} actually used by the subtitles "
-                    f"({used_unique_size})"
+                line += tr(
+                    " -> {count} actually used by the subtitles ({size})",
+                    count=used_unique_count,
+                    size=used_unique_size,
                 )
             text_items.append(line)
             if used_count > 0:
                 text_items.append(
-                    f"In total {used_size} of the {total_size} of attachments will be "
-                    f"muxed ({used_count} file(s) across the {video_count} episodes)."
+                    tr(
+                        "In total {used} of the {total} of attachments will be "
+                        "muxed ({files} file(s) across the {episodes} episodes).",
+                        used=used_size,
+                        total=total_size,
+                        files=used_count,
+                        episodes=video_count,
+                    )
                 )
         else:
-            text_items.append("No attachments loaded.")
+            text_items.append(tr("No attachments loaded."))
         if result["missing_custom"]:
             text_items.append(
-                "Used but not attached (not standard system fonts): "
+                tr("Used but not attached (not standard system fonts): ")
                 + ", ".join(result["missing_custom"])
             )
         if result["missing_system"]:
             text_items.append(
-                "Used standard system fonts (fallback): "
+                tr("Used standard system fonts (fallback): ")
                 + ", ".join(result["missing_system"])
             )
         self.global_info_label.setText("\n".join(text_items))

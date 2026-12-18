@@ -3,6 +3,7 @@ from PySide6.QtGui import QPaintEvent
 from PySide6.QtWidgets import QPushButton
 
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 
 
 class ControlQueueButton(QPushButton):
@@ -16,44 +17,44 @@ class ControlQueueButton(QPushButton):
         self.set_state_add_to_queue()
         self.clicked.connect(self.button_clicked)
         self.states = [
-            " Add To Queue",
-            " Start Multiplexing",
-            " Pause Multiplexing",
-            " Waiting Current Job",
-            " Resume " "Multiplexing",
+            tr(" Add To Queue"),
+            tr(" Start Multiplexing"),
+            tr(" Pause Multiplexing"),
+            tr(" Waiting Current Job"),
+            tr(" Resume Multiplexing"),
         ]
 
     def set_state_add_to_queue(self):
         self.state = "ADD"
-        self.setText(" Add To Queue")
+        self.setText(tr(" Add To Queue"))
         self.setIcon(GlobalIcons.AddToQueueIcon)
         self.setToolTip("")
         self.setDisabled(False)
 
     def set_state_start_multiplexing(self):
         self.state = "START"
-        self.setText(" Start Multiplexing")
+        self.setText(tr(" Start Multiplexing"))
         self.setIcon(GlobalIcons.StartMultiplexingIcon)
         self.setToolTip("")
         self.setDisabled(False)
 
     def set_state_pause_multiplexing(self):
         self.state = "PAUSE"
-        self.setText(" Pause Multiplexing")
+        self.setText(tr(" Pause Multiplexing"))
         self.setIcon(GlobalIcons.PauseMultiplexingIcon)
         self.setToolTip("")
         self.setDisabled(False)
 
     def set_state_pausing_multiplexing(self):
         self.state = "PAUSING"
-        self.setText(" Waiting Current Job")
+        self.setText(tr(" Waiting Current Job"))
         self.setIcon(GlobalIcons.PauseMultiplexingIcon)
-        self.setToolTip("will pause muxing after current job finished")
+        self.setToolTip(tr("will pause muxing after current job finished"))
         self.setDisabled(True)
 
     def set_state_resume_multiplexing(self):
         self.state = "RESUME"
-        self.setText(" Resume Multiplexing")
+        self.setText(tr(" Resume Multiplexing"))
         self.setIcon(GlobalIcons.StartMultiplexingIcon)
         self.setToolTip("")
 

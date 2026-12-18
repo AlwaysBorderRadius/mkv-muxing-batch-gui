@@ -1,12 +1,13 @@
 import os
 
 from PySide6 import QtCore, QtGui
-from PySide6.QtCore import Qt, QEvent
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QFontMetrics
-from PySide6.QtWidgets import QStyledItemDelegate, QComboBox
+from PySide6.QtWidgets import QComboBox, QStyledItemDelegate
 
-from packages.Startup.Options import Options
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
+from packages.Startup.Options import Options
 from packages.Startup.PreDefined import AllVideosExtensions
 from packages.Tabs.GlobalSetting import (
     GlobalSetting,
@@ -155,7 +156,7 @@ class VideoExtensionsCheckableComboBox(QComboBox):
             non_italic_font.setItalic(False)
             self.lineEdit().setFont(non_italic_font)
             self.lineEdit().setText(elided_text)
-            self.hint = "<nobr>Extensions: [" + text + "]"
+            self.hint = tr("<nobr>Extensions: [{extensions}]", extensions=text)
         self.setToolTip(self.hint)
 
     def addItem(self, text, data=None):

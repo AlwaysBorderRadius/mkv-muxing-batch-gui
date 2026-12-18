@@ -11,6 +11,8 @@ Lógica en `packages/`: `Startup/`, `Tabs/`, `Widgets/`.
 - **Subtítulos**: `packages/Startup/SubtitleStartTimeSync.py` (parse SRT/ASS/SSA/VTT/SUB + sync por delay) + `packages/Tabs/SubtitleTab/Widgets/SubtitleStartReviewDialog.py` (overrides por archivo). Estado global en `packages/Tabs/GlobalSetting.py`, persistencia en `packages/Startup/Options.py` (`setting.json` en AppData).
 - Sin tests automatizados: verificación = `ruff` + arranque smoke + prueba manual de mux con 1-2 episodios.
 
+- **Idiomas / i18n**: `packages/Startup/I18n.py` (`tr(texto_en, **params)`, `set_language`, `catalog_snapshot`) + catalogo unico `Resources/Languages/ui/es.json` (claves = texto ingles fuente). `Options.Interface_Language` (`en`/`es`, por defecto `en`) se guarda en `setting.json` y se aplica al arrancar via `MainApplication`; combo en Ajustes (efecto al reiniciar). El comparador recibe `lang` en `session.json`; el visor web usa `Api.ui_i18n()` + `t()`/`data-i18n`/`data-i18n-title`/`data-i18n-aria`. `setup.py` incluye `Resources/Languages/ui/`.
+
 ## Ficheros clave + docs
 
 - `packages/Tabs/AttachmentTab/FontAnalysis.py` — familias por hash, dedupe por identidad (PostScript), trim de glifos, extracción de embebidos (`extract_embedded_assets`).
@@ -42,6 +44,7 @@ Lógica en `packages/`: `Startup/`, `Tabs/`, `Widgets/`.
 - `setdefault(key, f())` evalúa `f()` siempre: usar `if key not in d: d[key] = f()`.
 - Comparar `Path` con `==`, nunca con `is`.
 - Comentarios en inglés, cortos. Sin emojis en código.
+- i18n: textos visibles con `tr("...")` (clave en ingles; valor es en `es.json`; placeholders `{name}` con kwargs). No envolver logs, datos/valores internos (`result.json`, `setting.json`, `[Old]`, `---*---`, nombres de idiomas/presets, argumentos mkvmerge). El visor web usa `t("clave")` y atributos `data-i18n*`; mismo catalogo via `ui_i18n`.
 - `.conf`/`.json` de AppData no se commitean; ningún binario de `Resources/Tools/` se commitea (sistema/PATH o portable local, ver `.gitignore`).
 
 ## Workflow (resumen; detalle en docs/workflow.md)

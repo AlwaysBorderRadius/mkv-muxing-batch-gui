@@ -6,33 +6,35 @@ from os import makedirs
 from pathlib import Path
 from shutil import copy2
 
-from PySide6.QtCore import Signal, Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPaintEvent, QResizeEvent
 from PySide6.QtWidgets import (
-    QVBoxLayout,
-    QGridLayout,
-    QLabel,
-    QPushButton,
-    QHBoxLayout,
-    QGroupBox,
-    QFileDialog,
     QCheckBox,
+    QFileDialog,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
     QLineEdit,
+    QPushButton,
     QSizePolicy,
+    QVBoxLayout,
     QWidget,
 )
 
+from packages.Startup import GlobalFiles, GlobalIcons
 from packages.Startup.FileTitle import (
     FILE_TITLE_CUSTOM,
     is_file_title_setting_active,
 )
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
 from packages.Tabs.GlobalSetting import (
     GlobalSetting,
     get_file_name_absolute_path,
-    write_to_log_file,
     get_readable_filesize,
     old_tracks_delay_active,
+    write_to_log_file,
 )
 from packages.Tabs.MuxSetting.Widgets.AudioTracksCheckableComboBox import (
     AudioTracksCheckableComboBox,
@@ -58,7 +60,6 @@ from packages.Tabs.MuxSetting.Widgets.MakeThisTrackDefaultComboBox import (
     MakeThisTrackDefaultComboBox,
 )
 from packages.Tabs.MuxSetting.Widgets.NoSpaceWarningDialog import NoSpaceWarningDialog
-from packages.Widgets.WarningDialog import WarningDialog
 from packages.Tabs.MuxSetting.Widgets.OnlyKeepThoseAudiosCheckBox import (
     OnlyKeepThoseAudiosCheckBox,
 )
@@ -73,8 +74,7 @@ from packages.Widgets.ErrorMuxingDialog import ErrorMuxingDialog
 from packages.Widgets.FileNotFoundDialog import FileNotFoundDialog
 from packages.Widgets.InvalidPathDialog import InvalidPathDialog
 from packages.Widgets.NoSettingToApplyDialog import NoSettingToApplyDialog
-from packages.Startup import GlobalFiles, GlobalIcons
-
+from packages.Widgets.WarningDialog import WarningDialog
 
 # noinspection PyAttributeOutsideInit
 
@@ -369,7 +369,7 @@ class MuxSettingTab(QWidget):
     def setup_mux_tools_layout_first_row(self):
         self.h1 = QHBoxLayout()
         self.l1 = QLineEdit()
-        self.l1.setPlaceholderText("New Suffix")
+        self.l1.setPlaceholderText(tr("New Suffix"))
         self.c1 = QCheckBox("")
         self.h1.addWidget(self.c1)
         self.h1.addWidget(self.l1)
@@ -404,36 +404,40 @@ class MuxSettingTab(QWidget):
         self.mux_tools_layout_second_row.addWidget(self.control_queue_button)
 
     def setup_clear_job_queue_button(self):
-        self.clear_job_queue_button.setText("Clear All")
+        self.clear_job_queue_button.setText(tr("Clear All"))
         self.clear_job_queue_button.setIcon(GlobalIcons.CleanIcon)
         self.clear_job_queue_button.setDisabled(True)
 
     def setup_add_crc_checksum_checkBox(self):
-        self.add_crc_checksum_checkBox.setText("Add CRC checksum")
+        self.add_crc_checksum_checkBox.setText(tr("Add CRC checksum"))
         self.add_crc_checksum_checkBox.setToolTip(
-            "Add CRC checksum to the end of output file's name"
+            tr("Add CRC checksum to the end of output file's name")
         )
 
     def setup_remove_old_crc_checkBox(self):
-        self.remove_old_crc_checksum_checkBox.setText("Remove Old CRC   ")
+        self.remove_old_crc_checksum_checkBox.setText(tr("Remove Old CRC   "))
         self.remove_old_crc_checksum_checkBox.setToolTip(
-            "Remove Old CRC from the end of the file (will do nothing if there is "
-            "none)"
+            tr(
+                "Remove Old CRC from the end of the file (will do nothing if there is "
+                "none)"
+            )
         )
 
     def setup_keep_log_file_checkBox(self):
-        self.keep_log_file_checkBox.setText("Keep Log File")
+        self.keep_log_file_checkBox.setText(tr("Keep Log File"))
         self.keep_log_file_checkBox.setToolTip(
-            "Copy the muxing log file into the destination folder after "
-            "finished muxing (not used in overwrite mode: leave the "
-            "destination empty)"
+            tr(
+                "Copy the muxing log file into the destination folder after "
+                "finished muxing (not used in overwrite mode: leave the "
+                "destination empty)"
+            )
         )
 
     def setup_discard_old_attachments_checkBox(self):
-        self.discard_old_attachments_checkBox.setText("Discard Old Attachments ")
+        self.discard_old_attachments_checkBox.setText(tr("Discard Old Attachments "))
 
     def setup_abort_on_errors_checkBox(self):
-        self.abort_on_errors_checkBox.setText("Abort On Errors")
+        self.abort_on_errors_checkBox.setText(tr("Abort On Errors"))
         self.abort_on_errors_checkBox.setSizePolicy(
             QSizePolicy.Fixed, QSizePolicy.Preferred
         )
@@ -443,25 +447,28 @@ class MuxSettingTab(QWidget):
 
     def setup_destination_path_lineEdit(self):
         self.destination_path_lineEdit.setPlaceholderText(
-            "Enter Destination Folder Path [Leave Empty For Overwrite " "Source Files]"
+            tr(
+                "Enter Destination Folder Path [Leave Empty For Overwrite "
+                "Source Files]"
+            )
         )
         self.destination_path_lineEdit.setClearButtonEnabled(True)
 
     def setup_destination_path_label(self):
-        self.destination_path_label.setText("Videos Destination Folder :")
+        self.destination_path_label.setText(tr("Videos Destination Folder :"))
 
     def setup_file_title_label(self):
-        self.file_title_label.setText("File Title :")
+        self.file_title_label.setText(tr("File Title :"))
 
     def setup_MainLayout(self):
         self.MainLayout.addWidget(self.mux_setting_groupBox)
         self.MainLayout.addWidget(self.job_queue_groupBox)
 
     def setup_job_queue_groupBox(self):
-        self.job_queue_groupBox.setTitle("Job Queue")
+        self.job_queue_groupBox.setTitle(tr("Job Queue"))
 
     def setup_mux_setting_groupBox(self):
-        self.mux_setting_groupBox.setTitle("Mux Setting")
+        self.mux_setting_groupBox.setTitle(tr("Mux Setting"))
 
     def paintEvent(self, event: QPaintEvent):
         self.update_widgets_size()
@@ -521,14 +528,16 @@ class MuxSettingTab(QWidget):
     def open_select_destination_folder_dialog(self):
         temp_folder_path = QFileDialog.getExistingDirectory(
             self,
-            caption="Choose Destination Folder",
+            caption=tr("Choose Destination Folder"),
             dir=GlobalSetting.LAST_DIRECTORY_PATH,
         )
         if temp_folder_path == "" or temp_folder_path.isspace():
             return
         elif Path(temp_folder_path) in GlobalSetting.VIDEO_SOURCE_PATHS:
             invalid_dialog = InvalidPathDialog(
-                error_message="Some Source and destination videos are in the same folder",
+                error_message=tr(
+                    "Some Source and destination videos are in the same folder"
+                ),
                 parent=self,
             )
             invalid_dialog.execute()
@@ -575,9 +584,11 @@ class MuxSettingTab(QWidget):
             except Exception as e:
                 write_to_log_file(e)
                 invalid_dialog = InvalidPathDialog(
-                    window_title="Permission Denied",
-                    error_message="MKV Muxing Batch GUI lacks write "
-                    "permissions on Destination folder",
+                    window_title=tr("Permission Denied"),
+                    error_message=tr(
+                        "MKV Muxing Batch GUI lacks write "
+                        "permissions on Destination folder"
+                    ),
                     parent=self,
                 )
                 invalid_dialog.execute()
@@ -589,9 +600,9 @@ class MuxSettingTab(QWidget):
             write_to_log_file(e)
             error_message = ""
             if temp_destination_path == "[Empty Path]":
-                error_message = "Enter a valid destination path"
+                error_message = tr("Enter a valid destination path")
             else:
-                error_message = temp_destination_path + "\nisn't a valid path!"
+                error_message = temp_destination_path + tr("\nisn't a valid path!")
             if str(e).find("WinError 999") == -1 and str(e).find("WinError 998") == -1:
                 error_message = str(e)
             invalid_dialog = InvalidPathDialog(error_message=error_message, parent=self)
@@ -600,7 +611,9 @@ class MuxSettingTab(QWidget):
             return False
         if Path(temp_destination_path) in GlobalSetting.VIDEO_SOURCE_PATHS:
             invalid_dialog = InvalidPathDialog(
-                error_message="Some Source and destination videos are in the same folder",
+                error_message=tr(
+                    "Some Source and destination videos are in the same folder"
+                ),
                 parent=self,
             )
             invalid_dialog.execute()
@@ -635,9 +648,14 @@ class MuxSettingTab(QWidget):
                         readable_free_space = get_readable_filesize(free_space)
                         if free_space - needed_space <= 1024:
                             low_space_warning_dialog = NoSpaceWarningDialog(
-                                warning_message=f"You need about [{readable_needed_space}] for muxing file: "
-                                f"{job.video_name}.\nCurrent free space [{readable_free_space}]",
-                                window_title="Low Disk Space",
+                                warning_message=tr(
+                                    "You need about [{needed}] for muxing file: "
+                                    "{file}.\nCurrent free space [{free}]",
+                                    needed=readable_needed_space,
+                                    file=job.video_name,
+                                    free=readable_free_space,
+                                ),
+                                window_title=tr("Low Disk Space"),
                                 parent=self,
                             )
                             low_space_warning_dialog.execute()
@@ -668,9 +686,14 @@ class MuxSettingTab(QWidget):
                         readable_free_space = get_readable_filesize(free_space)
                         if free_space - needed_space <= 1024:
                             low_space_warning_dialog = NoSpaceWarningDialog(
-                                warning_message=f"You need about [{readable_needed_space}] for muxing file: "
-                                f"{job.video_name}.\nCurrent free space [{readable_free_space}]",
-                                window_title="Low Disk Space",
+                                warning_message=tr(
+                                    "You need about [{needed}] for muxing file: "
+                                    "{file}.\nCurrent free space [{free}]",
+                                    needed=readable_needed_space,
+                                    file=job.video_name,
+                                    free=readable_free_space,
+                                ),
+                                window_title=tr("Low Disk Space"),
                                 parent=self,
                             )
                             low_space_warning_dialog.execute()
@@ -697,8 +720,13 @@ class MuxSettingTab(QWidget):
                 readable_free_space = get_readable_filesize(free_space)
                 if free_space - needed_space <= 1024:
                     low_space_warning_dialog = NoSpaceWarningDialog(
-                        warning_message=f"You need about [{readable_needed_space}] for muxing your files.\nCurrent free space [{readable_free_space}]",
-                        window_title="Low Disk Space",
+                        warning_message=tr(
+                            "You need about [{needed}] for muxing your files.\n"
+                            "Current free space [{free}]",
+                            needed=readable_needed_space,
+                            free=readable_free_space,
+                        ),
+                        window_title=tr("Low Disk Space"),
                         parent=self,
                     )
                     low_space_warning_dialog.execute()
@@ -719,9 +747,7 @@ class MuxSettingTab(QWidget):
 
     def refresh_file_title_custom_line_edit(self):
         is_queue_editable = self.file_title_source_comboBox.isEnabled()
-        custom_selected = (
-            GlobalSetting.MUX_SETTING_FILE_TITLE_SOURCE == FILE_TITLE_CUSTOM
-        )
+        custom_selected = GlobalSetting.MUX_SETTING_FILE_TITLE_SOURCE == FILE_TITLE_CUSTOM
         if not is_queue_editable:
             self.file_title_custom_lineEdit.setDisabled(True)
             self.file_title_custom_lineEdit.setToolTip(
@@ -731,12 +757,16 @@ class MuxSettingTab(QWidget):
         self.file_title_custom_lineEdit.setEnabled(custom_selected)
         if custom_selected:
             self.file_title_custom_lineEdit.setToolTip(
-                "<nobr>File Title text applied to every output file "
-                "when mode is <b>Custom text</b>"
+                tr(
+                    "<nobr>File Title text applied to every output file "
+                    "when mode is <b>Custom text</b>"
+                )
             )
         else:
             self.file_title_custom_lineEdit.setToolTip(
-                "<nobr>Enable <b>Custom text</b> as File Title mode to edit this field"
+                tr(
+                    "<nobr>Enable <b>Custom text</b> as File Title mode to edit this field"
+                )
             )
 
     def add_to_queue_button_clicked(self):
@@ -758,8 +788,8 @@ class MuxSettingTab(QWidget):
             return
         unique_warnings = list(dict.fromkeys(warnings))
         warning_dialog = WarningDialog(
-            window_title="Subtitle Start-Time Sync",
-            info_message="Some subtitles could not be synchronized:\n\n"
+            window_title=tr("Subtitle Start-Time Sync"),
+            info_message=tr("Some subtitles could not be synchronized:\n\n")
             + "\n".join(unique_warnings),
             parent=self,
         )
@@ -787,10 +817,11 @@ class MuxSettingTab(QWidget):
                 or GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_MODIFIED_ACTIVATED
             ):
                 if GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_MODIFIED_ACTIVATED:
-                    disable_reason = (
-                        "Because you have modified some subtitle tracks in <b>Modify Old Tracks</b> "
-                        "option in Video Tab "
+                    disable_reason = tr(
+                        "Because you have modified some subtitle tracks in "
+                        "<b>Modify Old Tracks</b> option in Video Tab "
                     )
+                    disabled_tip = tr("<b>[Disabled]</b> {reason}", reason=disable_reason)
                     self.only_keep_those_subtitles_checkBox.setCheckState(
                         Qt.CheckState.Unchecked
                     )
@@ -799,23 +830,18 @@ class MuxSettingTab(QWidget):
                     self.make_this_subtitle_default_checkBox.setCheckState(
                         Qt.CheckState.Unchecked
                     )
-                    self.only_keep_those_subtitles_checkBox.setToolTip(
-                        f"<b>[Disabled]</b> {disable_reason}"
-                    )
-                    self.make_this_subtitle_default_checkBox.setToolTip(
-                        f"<b>[Disabled]</b> {disable_reason}"
-                    )
-                    self.make_this_subtitle_default_comboBox.setToolTip(
-                        f"<b>[Disabled]</b> {disable_reason}"
-                    )
+                    self.only_keep_those_subtitles_checkBox.setToolTip(disabled_tip)
+                    self.make_this_subtitle_default_checkBox.setToolTip(disabled_tip)
+                    self.make_this_subtitle_default_comboBox.setToolTip(disabled_tip)
                     self.only_keep_those_subtitles_multi_choose_comboBox.setToolTip(
-                        f"<b>[Disabled]</b> {disable_reason}"
+                        disabled_tip
                     )
                 if GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_MODIFIED_ACTIVATED:
-                    disable_reason = (
-                        "Because you have modified some audio tracks in <b>Modify Old Tracks</b> option "
-                        "in Video Tab "
+                    disable_reason = tr(
+                        "Because you have modified some audio tracks in "
+                        "<b>Modify Old Tracks</b> option in Video Tab "
                     )
+                    disabled_tip = tr("<b>[Disabled]</b> {reason}", reason=disable_reason)
                     self.only_keep_those_audios_checkBox.setCheckState(
                         Qt.CheckState.Unchecked
                     )
@@ -824,17 +850,11 @@ class MuxSettingTab(QWidget):
                     )
                     self.only_keep_those_audios_checkBox.setEnabled(False)
                     self.make_this_audio_default_checkBox.setEnabled(False)
-                    self.only_keep_those_audios_checkBox.setToolTip(
-                        f"<b>[Disabled]</b> {disable_reason}"
-                    )
-                    self.make_this_audio_default_checkBox.setToolTip(
-                        f"<b>[Disabled]</b> {disable_reason}"
-                    )
-                    self.make_this_audio_default_comboBox.setToolTip(
-                        f"<b>[Disabled]</b> {disable_reason}"
-                    )
+                    self.only_keep_those_audios_checkBox.setToolTip(disabled_tip)
+                    self.make_this_audio_default_checkBox.setToolTip(disabled_tip)
+                    self.make_this_audio_default_comboBox.setToolTip(disabled_tip)
                     self.only_keep_those_audios_multi_choose_comboBox.setToolTip(
-                        f"<b>[Disabled]</b> {disable_reason}"
+                        disabled_tip
                     )
 
             else:
@@ -1060,9 +1080,11 @@ class MuxSettingTab(QWidget):
             except OSError as e:
                 write_to_log_file(e)
                 error_dialog = ErrorMuxingDialog(
-                    window_title="Permission Denied",
-                    info_message="Can't save log file, MKV Muxing Batch GUI lacks write "
-                    "permissions on Source folder",
+                    window_title=tr("Permission Denied"),
+                    info_message=tr(
+                        "Can't save log file, MKV Muxing Batch GUI lacks write "
+                        "permissions on Source folder"
+                    ),
                     parent=self,
                 )
                 error_dialog.execute()
@@ -1076,9 +1098,11 @@ class MuxSettingTab(QWidget):
                 GlobalSetting.DESTINATION_FOLDER_PATH = destination
         if not destination or not os.path.isdir(destination):
             error_dialog = ErrorMuxingDialog(
-                window_title="Log File Not Saved",
-                info_message="Can't save log file: the destination folder does "
-                "not exist or is not set.\nThe muxing log is still available at:\n"
+                window_title=tr("Log File Not Saved"),
+                info_message=tr(
+                    "Can't save log file: the destination folder does "
+                    "not exist or is not set.\nThe muxing log is still available at:\n"
+                )
                 + str(GlobalFiles.MuxingLogFilePath),
                 parent=self,
             )
@@ -1093,9 +1117,11 @@ class MuxSettingTab(QWidget):
         except OSError as e:
             write_to_log_file(e)
             error_dialog = ErrorMuxingDialog(
-                window_title="Permission Denied",
-                info_message="Can't save log file, MKV Muxing Batch GUI lacks write "
-                "permissions on Destination folder",
+                window_title=tr("Permission Denied"),
+                info_message=tr(
+                    "Can't save log file, MKV Muxing Batch GUI lacks write "
+                    "permissions on Destination folder"
+                ),
                 parent=self,
             )
             error_dialog.execute()
@@ -1146,8 +1172,8 @@ class MuxSettingTab(QWidget):
         for video_file in GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST:
             if not Path.is_file(Path(video_file)):
                 invalid_dialog = FileNotFoundDialog(
-                    window_title="File Not Found",
-                    error_message='File: "' + video_file + '" is not found',
+                    window_title=tr("File Not Found"),
+                    error_message=tr('File: "') + video_file + tr('" is not found'),
                     parent=self,
                 )
                 invalid_dialog.execute()

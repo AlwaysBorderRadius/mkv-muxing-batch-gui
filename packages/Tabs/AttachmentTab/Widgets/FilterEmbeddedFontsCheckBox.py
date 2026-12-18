@@ -1,6 +1,7 @@
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QCheckBox
 
+from packages.Startup.I18n import tr
 from packages.Startup.Options import save_options
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Widgets.HintCheckBox import HintCheckBox
@@ -11,7 +12,7 @@ class FilterEmbeddedFontsCheckBox(HintCheckBox):
 
     def __init__(self):
         super().__init__()
-        self.hint_when_enabled = (
+        self.hint_when_enabled = tr(
             "Extract the fonts embedded in each MKV and filter them against the "
             "subtitles like your folder fonts.<br>"
             "Both your external subtitles and the MKV's own embedded subtitles are "
@@ -20,10 +21,10 @@ class FilterEmbeddedFontsCheckBox(HintCheckBox):
             "are re-attached<br>"
             "(this automatically enables 'Discard Old Attachments')."
         )
-        self.hint_extra = (
+        self.hint_extra = tr(
             "<br>Requires '<b>Attach Only Fonts Used by Subtitles</b>' to be enabled"
         )
-        self.setText("Filter Embedded Fonts")
+        self.setText(tr("Filter Embedded Fonts"))
         self.embedded_available = False
         # Starts gated until the attachment tab reports the queue/filter state.
         self.queue_enabled = False

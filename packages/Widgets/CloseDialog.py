@@ -1,8 +1,8 @@
-from PySide6 import QtGui, QtCore
-from PySide6.QtWidgets import QGridLayout, QLabel, QPushButton, QHBoxLayout
+from PySide6 import QtCore, QtGui
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton
 
-from packages.Startup import GlobalFiles
-from packages.Startup import GlobalIcons
+from packages.Startup import GlobalFiles, GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Widgets.MyDialog import MyDialog
 
 
@@ -17,12 +17,12 @@ class CloseDialog(MyDialog):
         self, parent=None, info_message="Close Dialog", close_button_name="Close"
     ):
         super().__init__(parent)
-        self.info_message = info_message
-        self.window_title = "Confirm Exit"
+        self.info_message = tr(info_message)
+        self.window_title = tr("Confirm Exit")
         self.message = QLabel()
         self.messageIcon = QLabel()
-        self.exit_button = QPushButton(close_button_name)
-        self.cancel_button = QPushButton("Cancel")
+        self.exit_button = QPushButton(tr(close_button_name))
+        self.cancel_button = QPushButton(tr("Cancel"))
         self.result = "Cancel"
         self.buttons_layout = QHBoxLayout()
         self.buttons_layout.addWidget(self.exit_button)

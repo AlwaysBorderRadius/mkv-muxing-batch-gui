@@ -1,13 +1,19 @@
 import PySide6
 from PySide6.QtCore import QEvent
-from PySide6.QtGui import Qt, QFontMetrics
+from PySide6.QtGui import QFontMetrics, Qt
 from PySide6.QtWidgets import QComboBox
 
-from packages.Startup.Options import Options
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
+from packages.Startup.Options import Options
 from packages.Startup.PreDefined import AllAudiosTracks
 from packages.Startup.SetupThems import get_dark_palette, get_light_palette
 from packages.Tabs.GlobalSetting import GlobalSetting
+from packages.Tabs.MuxSetting.Widgets.TracksCheckableComboBox import (
+    HEADER_LABELS,
+    HEADER_ROLE,
+    localized_item_text,
+)
 
 
 class MakeThisTrackDefaultComboBox(QComboBox):
@@ -15,8 +21,8 @@ class MakeThisTrackDefaultComboBox(QComboBox):
         super().__init__()
         self.current_list = []
         self.current_text = ""
-        self.empty_selection_string = "None"
-        self.empty_selection_hint_string = (
+        self.empty_selection_string = tr("None")
+        self.empty_selection_hint_string = tr(
             "The selected flag [default/forced/both] will be removed from all "
             "corresponding tracks"
         )
@@ -82,21 +88,21 @@ class MakeThisTrackDefaultComboBox(QComboBox):
 
     def disable_track_id_text_from_being_selected(self):
         for i in range(self.count()):
-            if self.itemText(i) == "---Track Id---":
+            if self.itemData(i, HEADER_ROLE) == "---Track Id---":
                 self.model().item(i).setEnabled(False)
                 self.model().item(i).setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 break
 
     def disable_track_language_text_from_being_selected(self):
         for i in range(self.count()):
-            if self.itemText(i) == "---Language---":
+            if self.itemData(i, HEADER_ROLE) == "---Language---":
                 self.model().item(i).setEnabled(False)
                 self.model().item(i).setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 break
 
     def disable_track_name_text_from_being_selected(self):
         for i in range(self.count()):
-            if self.itemText(i) == "---Track Name---":
+            if self.itemData(i, HEADER_ROLE) == "---Track Name---":
                 self.model().item(i).setEnabled(False)
                 self.model().item(i).setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 break
@@ -138,14 +144,23 @@ class MakeThisTrackDefaultComboBox(QComboBox):
 
     def addItems(self, texts: list):
         self.clear()
-        super().addItems(texts)
-        for i in range(len(texts)):
-            if (
-                texts[i] != "---Track Id---"
-                and texts[i] != "---Language---"
-                and texts[i] != "---Track Name---"
-            ):
-                self.setItemData(i, texts[i], Qt.ItemDataRole.ToolTipRole)
+        section = None
+        for text in texts:
+            if text in HEADER_LABELS:
+                section = {
+                    "---Track Id---": "id",
+                    "---Language---": "lang",
+                    "---Track Name---": "name",
+                }[text]
+            display = localized_item_text(
+                text, None if text in HEADER_LABELS else section
+            )
+            self.addItem(display)
+            i = self.count() - 1
+            if text in HEADER_LABELS:
+                self.setItemData(i, text, HEADER_ROLE)
+            else:
+                self.setItemData(i, text, Qt.ItemDataRole.ToolTipRole)
         self.current_list = texts.copy()
         self.setCurrentIndex(-1)
         self.disable_track_id_text_from_being_selected()
@@ -168,20 +183,24 @@ class MakeThisTrackDefaultComboBox(QComboBox):
         text = ""
         current_tracks = "None"
         for i in range(self.model().rowCount()):
-            if self.model().item(i).text() == "---Track Id---":
+            header = self.model().item(i).data(HEADER_ROLE)
+            if header == "---Track Id---":
                 current_tracks = "id"
                 continue
-            elif self.model().item(i).text() == "---Language---":
+            elif header == "---Language---":
                 current_tracks = "lang"
                 continue
-            elif self.model().item(i).text() == "---Track Name---":
+            elif header == "---Track Name---":
                 current_tracks = "name"
                 continue
             if self.currentIndex() == i:
                 if current_tracks == "id":
                     count_tracks_id += 1
                     tracks.append(self.model().item(i).text())
-                    tracks_id_text.append(self.model().item(i).text().split(" ")[1])
+                    raw = self.model().item(i).data(Qt.ItemDataRole.ToolTipRole)
+                    if not isinstance(raw, str):
+                        raw = self.model().item(i).text()
+                    tracks_id_text.append(raw.split(" ", 1)[1])
                 elif current_tracks == "lang":
                     count_tracks_languages += 1
                     tracks_languages_text.append(self.model().item(i).text())
@@ -191,37 +210,42 @@ class MakeThisTrackDefaultComboBox(QComboBox):
         self.tracks_id = tracks_id_text
         self.tracks_language = tracks_languages_text
         self.tracks_name = tracks_name_text
+        ids_display = ""
+        langs_display = ""
+        names_display = ""
         if count_tracks_id > 0:
-            tracks_id_text = "Track Id: [" + ", ".join(tracks_id_text) + "]"
-            text = tracks_id_text
+            ids_display = tr("Track Id: [{ids}]", ids=", ".join(tracks_id_text))
+            text = ids_display
         if count_tracks_languages > 0:
-            tracks_languages_text = "Language: [" + ", ".join(tracks_languages_text) + "]"
+            langs_display = tr(
+                "Language: [{langs}]", langs=", ".join(tracks_languages_text)
+            )
             if text != "":
-                text = text + "," + tracks_languages_text
+                text = text + "," + langs_display
             else:
-                text = tracks_languages_text
+                text = langs_display
         if count_tracks_names > 0:
-            tracks_name_text = "Track Name: [" + ", ".join(tracks_name_text) + "]"
+            names_display = tr("Track Name: [{names}]", names=", ".join(tracks_name_text))
             if text != "":
-                text = text + "," + tracks_name_text
+                text = text + "," + names_display
             else:
-                text = tracks_name_text
+                text = names_display
         self.current_text = text
         # Compute elided text (with "...")
         if text != "":
             self.update_shown_text()
             if count_tracks_id > 0:
-                self.hint = tracks_id_text
+                self.hint = ids_display
                 if count_tracks_languages > 0:
-                    self.hint = self.hint + "<br>" + tracks_languages_text
+                    self.hint = self.hint + "<br>" + langs_display
                 if count_tracks_names > 0:
-                    self.hint = self.hint + "<br>" + tracks_name_text
+                    self.hint = self.hint + "<br>" + names_display
             elif count_tracks_languages > 0:
-                self.hint = tracks_languages_text
+                self.hint = langs_display
                 if count_tracks_names > 0:
-                    self.hint = self.hint + "<br>" + tracks_name_text
+                    self.hint = self.hint + "<br>" + names_display
             elif count_tracks_names:
-                self.hint = tracks_name_text
+                self.hint = names_display
         else:
             italic_font = self.lineEdit().font()
             italic_font.setItalic(True)

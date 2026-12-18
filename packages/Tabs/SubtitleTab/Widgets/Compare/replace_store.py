@@ -4,6 +4,7 @@ import logging
 import os
 from pathlib import Path
 
+from packages.Startup.I18n import tr
 from packages.Startup.PreDefined import ISO_639_2_LANGUAGES, language_code_to_display
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.MuxSetting.Widgets.GetJsonForMkvpropeditJob import (
@@ -44,10 +45,7 @@ def clear_tabs_replace(tabs) -> int:
             wanted.add(int(tab))
         except (TypeError, ValueError):
             continue
-    doomed = [
-        k for k in store
-        if _tab_of_key(k) is not None and _tab_of_key(k) in wanted
-    ]
+    doomed = [k for k in store if _tab_of_key(k) is not None and _tab_of_key(k) in wanted]
     for key in doomed:
         del store[key]
     return len(doomed)
@@ -67,10 +65,7 @@ def tab_used_comparator(tab_index: int) -> bool:
         wanted = int(tab_index)
     except (TypeError, ValueError):
         return False
-    return any(
-        _tab_of_key(k) == wanted
-        for k in GlobalSetting.SUBTITLE_REPLACE_DECISIONS
-    )
+    return any(_tab_of_key(k) == wanted for k in GlobalSetting.SUBTITLE_REPLACE_DECISIONS)
 
 
 def row_will_skip_external(video_abs, tab_index) -> bool:
@@ -121,9 +116,7 @@ def resolve_replace_track_props(replace: dict) -> dict:
         bulk = GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_BULK_SETTING.get(tid)
         if bulk is None:
             return base
-        orig = GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_BULK_SETTING_ORIGINAL.get(
-            tid
-        )
+        orig = GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_BULK_SETTING_ORIGINAL.get(tid)
         out = dict(base)
         if is_old_track_language_changed(bulk, orig):
             lang = str(getattr(bulk, "language", "") or "")
@@ -147,9 +140,7 @@ def resolve_replace_track_props(replace: dict) -> dict:
             try:
                 bulk_delay = float(getattr(bulk, "delay", 0.0) or 0.0)
                 orig_delay = (
-                    float(getattr(orig, "delay", 0.0) or 0.0)
-                    if orig is not None
-                    else 0.0
+                    float(getattr(orig, "delay", 0.0) or 0.0) if orig is not None else 0.0
                 )
             except (TypeError, ValueError):
                 bulk_delay, orig_delay = 0.0, 0.0
@@ -185,30 +176,34 @@ def _split_key(key: str) -> tuple:
 
 def _validate_decision(decision: dict) -> tuple[dict | None, str | None]:
     """Return (stored_entry, skip_reason). Never raises on bad input."""
+    missing_msg = tr("Decision with missing video/external/tab/tid.")
     try:
         video = str(decision.get("video", ""))
         external = str(decision.get("external", ""))
         tab = int(decision.get("batch_key"))
         tid = str(decision.get("internal_tid"))
     except (TypeError, ValueError):
-        return None, "Decision with missing video/external/tab/tid."
+        return None, missing_msg
     if not video or not external or not tid or tid == "None":
-        return None, "Decision with missing video/external/tab/tid."
+        return None, missing_msg
     videos = [str(v) for v in GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST]
     norm_videos = [_norm(v) for v in videos]
     if _norm(video) not in norm_videos:
-        return None, f"Video no longer loaded: {Path(video).name}."
+        return None, tr("Video no longer loaded: {file}.", file=Path(video).name)
     row = norm_videos.index(_norm(video))
     tab_files = [
-        str(p)
-        for p in GlobalSetting.SUBTITLE_FILES_ABSOLUTE_PATH_LIST.get(tab, [])
+        str(p) for p in GlobalSetting.SUBTITLE_FILES_ABSOLUTE_PATH_LIST.get(tab, [])
     ]
     if row >= len(tab_files) or _norm(tab_files[row]) != _norm(external):
-        return None, f"External moved for batch {tab}: {Path(external).name}."
+        return None, tr(
+            "External moved for batch {tab}: {file}.",
+            tab=tab,
+            file=Path(external).name,
+        )
     old_infos = GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_INFO
     old_ids = [str(t.id) for t in (old_infos[row] if row < len(old_infos) else [])]
     if tid not in old_ids:
-        return None, f"TID {tid} not found in {Path(video).name}."
+        return None, tr("TID {tid} not found in {file}.", tid=tid, file=Path(video).name)
     props = decision.get("internal_props")
     if not isinstance(props, dict):
         props = {}
@@ -228,7 +223,7 @@ def _validate_decision(decision: dict) -> tuple[dict | None, str | None]:
     else:
         display = "Undetermined"
     if not raw_language or display not in ISO_639_2_LANGUAGES:
-        return None, f"Unknown language code for TID {tid}."
+        return None, tr("Unknown language code for TID {tid}.", tid=tid)
     return (
         {
             "video": video,
@@ -260,17 +255,20 @@ def save_compare_decisions(
     seen_claims: set[tuple[str, str]] = set()
     for decision in decisions or []:
         if not isinstance(decision, dict):
-            skipped.append("Malformed decision entry.")
+            skipped.append(tr("Malformed decision entry."))
             continue
         entry, reason = _validate_decision(decision)
         if reason or entry is None:
-            skipped.append(reason or "Invalid decision.")
+            skipped.append(reason or tr("Invalid decision."))
             continue
         claim = (_norm(entry["video"]), entry["old_tid"])
         if claim in seen_claims:
             skipped.append(
-                f"TID {entry['old_tid']} already claimed for "
-                f"{Path(entry['video']).name}."
+                tr(
+                    "TID {tid} already claimed for {file}.",
+                    tid=entry["old_tid"],
+                    file=Path(entry["video"]).name,
+                )
             )
             continue
         seen_claims.add(claim)
@@ -289,9 +287,7 @@ def save_compare_decisions(
     if tabs_to_clear is not None:
         tabs_to_clear |= {entry["tab"] for entry in valid}
     exclude_tabs = (
-        tabs_to_clear
-        if tabs_to_clear is not None
-        else {entry["tab"] for entry in valid}
+        tabs_to_clear if tabs_to_clear is not None else {entry["tab"] for entry in valid}
     )
     for video_norm, tid in _existing_claims(exclude_tabs):
         if (video_norm, tid) in seen_claims:
@@ -306,8 +302,11 @@ def save_compare_decisions(
             if offender is not None:
                 valid.remove(offender)
                 skipped.append(
-                    f"TID {tid} already stored for "
-                    f"{Path(offender['video']).name} (other batch)."
+                    tr(
+                        "TID {tid} already stored for {file} (other batch).",
+                        tid=tid,
+                        file=Path(offender["video"]).name,
+                    )
                 )
                 seen_claims.discard((video_norm, tid))
     if tabs_to_clear is None:
@@ -349,9 +348,7 @@ def get_replace_for_row(video_abs, tab_index: int) -> dict | None:
     """
     if not video_abs:
         return None
-    entry = GlobalSetting.SUBTITLE_REPLACE_DECISIONS.get(
-        make_key(video_abs, tab_index)
-    )
+    entry = GlobalSetting.SUBTITLE_REPLACE_DECISIONS.get(make_key(video_abs, tab_index))
     if entry is None:
         return None
     norm_videos = [_norm(v) for v in GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST]
@@ -359,8 +356,7 @@ def get_replace_for_row(video_abs, tab_index: int) -> dict | None:
         return None
     row = norm_videos.index(_norm(video_abs))
     tab_files = [
-        str(p)
-        for p in GlobalSetting.SUBTITLE_FILES_ABSOLUTE_PATH_LIST.get(tab_index, [])
+        str(p) for p in GlobalSetting.SUBTITLE_FILES_ABSOLUTE_PATH_LIST.get(tab_index, [])
     ]
     if row >= len(tab_files):
         return None

@@ -2,6 +2,41 @@
 /* No file management here: compare starts empty, user picks episode(s). */
 const api = (...a) => window.pywebview.api;
 
+const I18N = { lang: "en", strings: {} };
+function t(key, params) {
+  let text = Object.prototype.hasOwnProperty.call(I18N.strings, key)
+    ? I18N.strings[key] : key;
+  if (params) {
+    text = text.replace(/\{(\w+)\}/g, (match, name) =>
+      Object.prototype.hasOwnProperty.call(params, name)
+        ? String(params[name]) : match);
+  }
+  return text;
+}
+function applyStaticI18n() {
+  if (typeof document === "undefined") return;
+  document.documentElement.lang = I18N.lang;
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    el.textContent = t(el.getAttribute("data-i18n"));
+  });
+  document.querySelectorAll("[data-i18n-title]").forEach(el => {
+    el.title = t(el.getAttribute("data-i18n-title"));
+  });
+  document.querySelectorAll("[data-i18n-aria]").forEach(el => {
+    el.setAttribute("aria-label", t(el.getAttribute("data-i18n-aria")));
+  });
+}
+async function initI18n() {
+  try {
+    const loc = await api().ui_i18n();
+    if (loc && typeof loc.lang === "string") I18N.lang = loc.lang;
+    if (loc && loc.strings && typeof loc.strings === "object") {
+      I18N.strings = loc.strings;
+    }
+  } catch (e) {}
+  applyStaticI18n();
+}
+
 const state = {
   pairs: [], ep: -1, vseq: 0, cache: {}, diffEls: [], diffPos: -1,
   pollTimer: null, bulkTimer: null, renderedEp: null,
@@ -17,14 +52,13 @@ function optsKey(o) {
   return JSON.stringify([!!o.fmt, !!o.ws, !!o.num, o.tol | 0, !!o.fast,
     !!o.showCodes, !!o.pairSlots]);
 }
-const STALE_TXT = "Opciones cambiadas — re-comparando automáticamente…";
 function isStale() {
   if (!state.begun[state.activeBatch]) return false;
   const k = state.optKey[state.activeBatch];
   return k !== undefined && k !== optsKey(readOpts());
 }
 function refreshStale() {
-  if (isStale()) showBar(STALE_TXT, null);
+  if (isStale()) showBar(t("Options changed — re-comparing automatically…"), null);
   else hideBar();
 }
 function epInfoAt(idx) {
@@ -37,7 +71,7 @@ function epOptionText(idx) {
   const errored = !!info && info.status === "error";
   let text = (ready || errored ? "● " : "○ ") + short;
   if (errored) text += " — ERROR";
-  if (!isFree() && info && info.replace) text += " [SUSTITUIR]";
+  if (!isFree() && info && info.replace) text += " " + t("[REPLACE]");
   return text;
 }
 function applyEpOptionClass(opt, info) {
@@ -149,8 +183,11 @@ function applyModeUI() {
   document.body.classList.toggle("free-mode", free);
   const titleA = document.getElementById("v-title-a");
   const titleB = document.getElementById("v-title-b");
-  if (titleA) titleA.textContent = free ? "Pista A" : "Pista interna del MKV";
-  if (titleB) titleB.textContent = free ? "Pista B" : "Pista externa del MKV";
+  if (titleA) titleA.textContent = free ? t("Track A") : t("Internal MKV track");
+  if (titleB) titleB.textContent = free ? t("Track B") : t("External MKV track");
+  document.title = free
+    ? t("Free subtitle comparison")
+    : t("Batch subtitle comparator");
   const freeBar = document.getElementById("free-bar");
   if (freeBar) freeBar.hidden = !free;
   const compareAll = document.getElementById("v-compare-all");
@@ -158,8 +195,8 @@ function applyModeUI() {
   const compareTab = document.getElementById("v-compare-tab");
   if (compareTab) {
     compareTab.title = free
-      ? "Compara todos los capítulos de las fuentes A y B"
-      : "Comparar los capítulos del batch activo";
+      ? t("Compare every episode between sources A and B")
+      : t("Compare the episodes in the active batch");
   }
 }
 function paintFreeControls() {
@@ -174,11 +211,11 @@ function paintFreeControls() {
     if (!sources.length) {
       const o = document.createElement("option");
       o.value = "";
-      o.textContent = "Sin fuentes";
+      o.textContent = t("No sources");
       sel.appendChild(o);
       return;
     }
-    const groups = [["internal", "Embebidas"], ["external", "Externas"]];
+    const groups = [["internal", t("Embedded")], ["external", t("External")]];
     for (const [kind, groupLabel] of groups) {
       const items = sources.filter(src => src.kind === kind);
       if (!items.length) continue;
@@ -202,7 +239,7 @@ function paintFreeControls() {
 async function applyFreeSelection(sourceA, sourceB) {
   if (!isFree()) return;
   if (!sourceA || !sourceB || sourceA === sourceB) {
-    alert("Elige dos fuentes distintas (usa ⇄ para invertirlas).");
+    alert(t("Choose two different sources (use ⇄ to swap them)."));
     paintFreeControls();
     return;
   }
@@ -265,6 +302,7 @@ function swapFreeSources() {
 /* ---------- batches ---------- */
 async function boot() {
   const vs0 = state.vseq;
+  await initI18n();
   try {
     const s = await api().ui_state();
     state.mode = s.mode || "replace";
@@ -280,10 +318,12 @@ async function boot() {
     if (state.activeBatch) state.begun[state.activeBatch] = !!s.begun;
     paintBatches();
     const w = document.getElementById("tools-warn");
-    if (s.toolsWarn) { w.textContent = "AVISO: " + s.toolsWarn; w.hidden = false; }
-    else w.hidden = true;
+    if (s.toolsWarn) {
+      w.textContent = t("WARNING: ") + s.toolsWarn;
+      w.hidden = false;
+    } else w.hidden = true;
   } catch (e) {
-    showBar("Error contactando con el motor: "
+    showBar(t("Error contacting the engine: ")
       + (e && e.message ? e.message : e), null);
   }
   try {
@@ -341,8 +381,8 @@ function setSources(a, b) {
   const eb = document.getElementById("v-src-b");
   ea.textContent = a || "";
   eb.textContent = b || "";
-  ea.title = a || (isFree() ? "Pista A" : "Pista interna del MKV");
-  eb.title = b || (isFree() ? "Pista B" : "Pista externa del MKV");
+  ea.title = a || (isFree() ? t("Track A") : t("Internal MKV track"));
+  eb.title = b || (isFree() ? t("Track B") : t("External MKV track"));
 }
 function showIdleHint() {
   document.getElementById("v-info").textContent = "";
@@ -365,9 +405,8 @@ async function ensureFreshOpts() {
   if (!state.begun[state.activeBatch]) return true; // begin covers it
   if (state.optKey[state.activeBatch] === optsKey(readOpts())) return true;
   const msg = isFree()
-    ? "Las opciones cambiaron: ¿re-comparar este capítulo?"
-    : "Las opciones cambiaron: ¿re-comparar este capítulo? "
-      + "(se conservan las marcas)";
+    ? t("Options changed: re-compare this episode?")
+    : t("Options changed: re-compare this episode? (marks are kept)");
   if (!confirm(msg)) return false;
   state.cache = {}; state.renderedEp = null; state.selKey = null;
   return beginActive(true);
@@ -437,8 +476,8 @@ function fillEpSelect(shorts) {
   const ph = document.createElement("option");
   ph.value = "-1";
   ph.textContent = shorts.length
-    ? "Elige capítulo o pulsa Comparar…"
-    : "Sin capítulos en este lote";
+    ? t("Choose an episode or click Compare…")
+    : t("No episodes in this batch");
   s.appendChild(ph);
   shorts.forEach((short, i) => {
     const o = document.createElement("option");
@@ -483,7 +522,7 @@ async function ensure(i) {
 }
 function renderIdle() {
   if (state.ep < 0 || !state.pairs.length) { showIdleHint(); return; }
-  showBar(`${state.pairs[state.ep]} · pulsa ↻ Recargar para intentarlo`, null);
+  showBar(`${state.pairs[state.ep]} · ${t("click ↻ Reload to retry")}`, null);
   document.getElementById("v-info").textContent = "";
   document.getElementById("v-pos").textContent = "";
 }
@@ -523,11 +562,11 @@ function showProgress(p) {
   if (state.ep < 0 || !state.pairs.length) return;
   const base = state.pairs[state.ep] ?? "";
   const prefix = base ? `${base} · ` : "";
-  if (p.stage === "extract" && Number.isFinite(p.pct) && p.pct >= 0) showBar(`${prefix}extrayendo pista… ${p.pct}%`, p.pct);
-  else if (p.stage === "align") showBar(`${prefix}alineando…`, null);
-  else if (p.stage === "cache") showBar(`${prefix}comparando…`, null);
-  else if (p.stage === "parse") showBar(`${prefix}leyendo subtítulos…`, null);
-  else showBar(`${prefix}cargando…`, null);
+  if (p.stage === "extract" && Number.isFinite(p.pct) && p.pct >= 0) showBar(`${prefix}${t("extracting track… {pct}%", { pct: p.pct })}`, p.pct);
+  else if (p.stage === "align") showBar(`${prefix}${t("aligning…")}`, null);
+  else if (p.stage === "cache") showBar(`${prefix}${t("comparing…")}`, null);
+  else if (p.stage === "parse") showBar(`${prefix}${t("reading subtitles…")}`, null);
+  else showBar(`${prefix}${t("loading…")}`, null);
 }
 async function reloadEp() {
   const i = state.ep;
@@ -588,8 +627,8 @@ async function pollBulk() {
     const epLoading = state.ep >= 0 && !state.cache[state.ep];
     if (!epLoading) {
       const pct = b.total > 0 ? (b.done / b.total) * 100 : null;
-      showBar(`Comparando batch… ${b.done}/${b.total}` +
-        (b.loading ? ` · ${b.loading} en curso` : ""), pct);
+      showBar(t("Comparing batch… {done}/{total}", { done: b.done, total: b.total }) +
+        (b.loading ? t(" · {loading} in progress", { loading: b.loading }) : ""), pct);
     }
     if (vs === state.vseq) state.bulkTimer = setTimeout(pollBulk, 500);
   } else if (state.ep >= 0 && state.cache[state.ep]) render();
@@ -624,8 +663,8 @@ async function pollBulkAll() {
     const epLoading = state.ep >= 0 && !state.cache[state.ep];
     if (!epLoading) {
       const pct = b.total > 0 ? (b.done / b.total) * 100 : null;
-      showBar(`Comparando todos… ${b.done}/${b.total}` +
-        (b.loading ? ` · ${b.loading} en curso` : ""), pct);
+      showBar(t("Comparing all… {done}/{total}", { done: b.done, total: b.total }) +
+        (b.loading ? t(" · {loading} in progress", { loading: b.loading }) : ""), pct);
     }
     if (vs === state.vseq) state.bulkTimer = setTimeout(pollBulkAll, 500);
   } else if (state.ep >= 0 && state.cache[state.ep]) render();
@@ -644,7 +683,7 @@ function visibleKind(k) {
 }
 function renderLoading() {
   const label = state.pairs[state.ep] ?? "";
-  showBar(label ? `${label} · cargando…` : "cargando…", null);
+  showBar(label ? `${label} · ${t("loading…")}` : t("loading…"), null);
   document.getElementById("v-info").textContent = "";
   document.getElementById("v-rows").innerHTML = "";
   state.diffEls = []; state.diffPos = -1;
@@ -662,7 +701,7 @@ function cueDiv(side, data, kind, tdiff, delta) {
   const d = document.createElement("div");
   if (!data) {
     d.className = "cue gap";
-    d.textContent = "— — — (sin equivalente en este lado) — — —";
+    d.textContent = t("— — — (no match on this side) — — —");
     return d;
   }
   d.className = "cue" + (kind !== "equal" ? " k-" + kind : "");
@@ -671,13 +710,13 @@ function cueDiv(side, data, kind, tdiff, delta) {
   const ns = document.createElement("span");
   ns.className = "hdrnum" + (data.moved ? " moved" : "");
   ns.textContent = "#" + data.num;
-  if (data.moved) ns.title = "Fuera de orden en el fichero";
+  if (data.moved) ns.title = t("Out of order in the file");
   h.appendChild(ns);
   h.appendChild(document.createTextNode("  " + data.hdr + (tdiff && side === 0 ? "  " + delta : "")));
   d.appendChild(h);
-  const t = document.createElement("div");
-  for (const [txt, ch] of data.tokens) tokenSpan(t, txt, ch);
-  d.appendChild(t);
+  const textDiv = document.createElement("div");
+  for (const [txt, ch] of data.tokens) tokenSpan(textDiv, txt, ch);
+  d.appendChild(textDiv);
   return d;
 }
 function rowDiv(l, r, key) {
@@ -700,11 +739,11 @@ function render() {
   if (state.ep < 0) { showIdleHint(); return; }
   const ep = state.cache[state.ep];
   const box = document.getElementById("v-table");
-  const t = document.getElementById("v-rows");
+  const rowsEl = document.getElementById("v-rows");
   const sameEp = state.renderedEp === state.ep;
   const prevTop = sameEp ? box.scrollTop : 0;
   state.renderedEp = state.ep;
-  t.innerHTML = "";
+  rowsEl.innerHTML = "";
   state.diffEls = []; state.diffPos = -1;
   if (!ep) { renderLoading(); return; }
   const info = document.getElementById("v-info");
@@ -720,14 +759,14 @@ function render() {
     d.className = "cue gap"; d.textContent = "ERROR\n" + ep.error;
     cell.appendChild(d);
     row.appendChild(cell);
-    t.appendChild(row);
+    rowsEl.appendChild(row);
     syncReplaceUI(ep);
     if (sameEp) box.scrollTop = prevTop;
     document.getElementById("v-pos").textContent = "";
     return;
   }
-  info.textContent = `${ep.summary} · ${ep.equalCount} iguales de ${ep.total}` +
-    (ep.warn ? ` · Aviso: ${ep.warn}` : "");
+  info.textContent = `${ep.summary} · ${t("{count} equal of {total}", { count: ep.equalCount, total: ep.total })}` +
+    (ep.warn ? ` · ${t("Warning: {warn}", { warn: ep.warn })}` : "");
   syncReplaceUI(ep);
   for (const p of ep.pairs) {
     if (!visibleKind(p.kind)) continue;
@@ -735,30 +774,30 @@ function render() {
     const r = cueDiv(1, p.b, p.kind, p.tdiff, p.delta);
     const row = rowDiv(l, r, pairKey(p));
     if (state.selKey && row.dataset.key === state.selKey) row.classList.add("sel");
-    t.appendChild(row);
+    rowsEl.appendChild(row);
     if (p.kind !== "equal") state.diffEls.push(row);
   }
-  if (!t.children.length) {
+  if (!rowsEl.children.length) {
     const row = document.createElement("div");
     row.className = "vrow";
     const cell = document.createElement("div");
     cell.className = "vrow-full";
     const d = document.createElement("div");
     d.className = "cue cue-empty";
-    d.textContent = "Sin diferencias en este filtro";
+    d.textContent = t("No differences in this filter");
     cell.appendChild(d);
     row.appendChild(cell);
-    t.appendChild(row);
+    rowsEl.appendChild(row);
   }
   if (sameEp) box.scrollTop = prevTop;
   updatePos();
 }
 function updatePos() {
   const n = state.diffEls.length;
-  if (n === 0) { document.getElementById("v-pos").textContent = "Sin diferencias en este filtro"; return; }
+  if (n === 0) { document.getElementById("v-pos").textContent = t("No differences in this filter"); return; }
   document.getElementById("v-pos").textContent = state.diffPos >= 0
-    ? `Diferencia ${state.diffPos + 1}/${n}`
-    : `Diferencia 0/${n}`;
+    ? t("Difference {pos}/{n}", { pos: state.diffPos + 1, n: n })
+    : t("Difference 0/{n}", { n: n });
 }
 function gotoDiff(i) {
   const n = state.diffEls.length;
@@ -797,7 +836,7 @@ function updateReplaceCount() {
   const el = document.getElementById("v-replace-count");
   if (!el) return;
   const n = isFree() ? 0 : (state.markedCount || 0);
-  el.textContent = n ? `${n} marcados en este batch` : "";
+  el.textContent = n ? t("{n} marked in this batch", { n: n }) : "";
 }
 async function toggleReplace(on) {
   if (isFree()) return;
@@ -854,7 +893,7 @@ async function openReplacePicker() {
   try { data = await api().ui_replace_candidates(); }
   catch (e) { alert("Error: " + (e && e.message ? e.message : e)); return; }
   if (!data || !data.batches || !data.batches.length) {
-    alert("Sin batches para elegir.");
+    alert(t("No batches to choose from."));
     return;
   }
   state.pickData = data.batches;
@@ -905,21 +944,21 @@ function paintPickerList() {
     head.appendChild(name);
     const all = document.createElement("button");
     all.type = "button";
-    all.textContent = "Todos del lote";
-    all.title = "Marcar los comparados con cambios de este lote";
+    all.textContent = t("All in batch");
+    all.title = t("Mark the compared episodes with changes in this batch");
     all.addEventListener("click", () => setPickerAll(true, b.key));
     head.appendChild(all);
     const none = document.createElement("button");
     none.type = "button";
-    none.textContent = "Ninguno del lote";
-    none.title = "Desmarcar este lote";
+    none.textContent = t("None in batch");
+    none.title = t("Unmark this batch");
     none.addEventListener("click", () => setPickerAll(false, b.key));
     head.appendChild(none);
     sec.appendChild(head);
     if (!b.items || !b.items.length) {
       const p = document.createElement("div");
       p.className = "pick-item pick-pending";
-      p.textContent = "Sin capítulos en este lote";
+      p.textContent = t("No episodes in this batch");
       sec.appendChild(p);
       list.appendChild(sec);
       continue;
@@ -940,7 +979,7 @@ function paintPickerList() {
       body.className = "pick-item-body";
       const txt = document.createElement("span");
       txt.className = "pick-item-name";
-      txt.textContent = it.short || ("Capítulo " + (it.idx + 1));
+      txt.textContent = it.short || t("Episode {n}", { n: it.idx + 1 });
       body.appendChild(txt);
       if (markable && it.summary) {
         const sum = document.createElement("span");
@@ -955,12 +994,12 @@ function paintPickerList() {
       } else if (it.pending) {
         const sum = document.createElement("span");
         sum.className = "pick-sum";
-        sum.textContent = "sin comparar";
+        sum.textContent = t("not compared");
         body.appendChild(sum);
       } else if (!it.error) {
         const sum = document.createElement("span");
         sum.className = "pick-sum";
-        sum.textContent = "sin cambios";
+        sum.textContent = t("no changes");
         body.appendChild(sum);
       }
       lab.appendChild(body);
@@ -990,25 +1029,34 @@ async function acceptReplacePicker() {
   syncReplaceUI(state.cache[state.ep] || { error: true });
   updateReplaceCount();
   setPickerVisible(false);
-  alert(`Selección aplicada: ${r ? r.marked : 0} capítulos marcados en total.`
-    + (r && r.warn ? ` Aviso: ${r.warn}.` : ""));
+  alert(t("Selection applied: {count} episodes marked in total.",
+    { count: r ? r.marked : 0 })
+    + (r && r.warn ? " " + t("Warning: {warn}.", { warn: r.warn }) : ""));
 }
 async function applyReplace() {
   if (isFree()) return;
   try {
     const info = await api().ui_apply_replace(true);
-    if (!info || info.error) { alert((info && info.error) || "No se pudo aplicar"); return; }
+    if (!info || info.error) {
+      alert((info && info.error) || t("Could not apply"));
+      return;
+    }
     if (!info.count) {
       if (!info.scope) {
-        alert("No hay capítulos marcados para sustituir.");
+        alert(t("No episodes marked for replacement."));
         return;
       }
-      if (!confirm("No hay capítulos marcados. ¿Limpiar las sustituciones preparadas y cerrar?")) return;
-    } else if (!confirm("¿Escribir result.json con lo marcado en TODOS los batches y cerrar?")) {
+      if (!confirm(t("No episodes marked. Clear prepared substitutions and close?"))) {
+        return;
+      }
+    } else if (!confirm(t("Write result.json with the marks from ALL batches and close?"))) {
       return;
     }
     const r = await api().ui_apply_replace(false, info.count, info.scope);
-    if (!r || r.error) { alert((r && r.error) || "No se pudo aplicar"); return; }
+    if (!r || r.error) {
+      alert((r && r.error) || t("Could not apply"));
+      return;
+    }
     try { await api().ui_close(); } catch (e) {}
   } catch (e) {
     alert("Error: " + (e && e.message ? e.message : e));

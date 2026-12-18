@@ -8,6 +8,7 @@ from packages.Startup.FileTitle import (
     FILE_TITLE_REMOVE,
     normalize_file_title_source,
 )
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Startup.Options import Options, save_options
 from packages.Startup.SetupThems import get_dark_palette, get_light_palette
@@ -19,10 +20,10 @@ class FileTitleSourceComboBox(QComboBox):
 
     def __init__(self):
         super().__init__()
-        self.addItem("Keep existing", FILE_TITLE_KEEP)
-        self.addItem("Custom text", FILE_TITLE_CUSTOM)
-        self.addItem("Filename", FILE_TITLE_FILENAME)
-        self.addItem("Remove title", FILE_TITLE_REMOVE)
+        self.addItem(tr("Keep existing"), FILE_TITLE_KEEP)
+        self.addItem(tr("Custom text"), FILE_TITLE_CUSTOM)
+        self.addItem(tr("Filename"), FILE_TITLE_FILENAME)
+        self.addItem(tr("Remove title"), FILE_TITLE_REMOVE)
         self.setMinimumWidth(screen_size.width() // 12)
         self.setMaxVisibleItems(8)
         self.setStyleSheet("QComboBox { combobox-popup: 0; }")
@@ -50,18 +51,18 @@ class FileTitleSourceComboBox(QComboBox):
     def get_current_hint(self) -> str:
         source = self.get_source()
         if source == FILE_TITLE_CUSTOM:
-            return (
+            return tr(
                 "<nobr>Set every output file's title to the custom text below "
                 "(empty = keep existing)"
             )
         if source == FILE_TITLE_FILENAME:
-            return (
+            return tr(
                 "<nobr>Set every output file's title to its filename "
                 "(without extension)"
             )
         if source == FILE_TITLE_REMOVE:
-            return "<nobr>Remove the Title tag from every output file"
-        return "<nobr>Keep the existing File Title of each source file"
+            return tr("<nobr>Remove the Title tag from every output file")
+        return tr("<nobr>Keep the existing File Title of each source file")
 
     def refresh_tooltip(self):
         hint = self.get_current_hint()

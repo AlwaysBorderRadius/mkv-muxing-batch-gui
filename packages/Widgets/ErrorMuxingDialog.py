@@ -1,11 +1,13 @@
-import subprocess
-import webbrowser
 import logging
+import subprocess
 import sys
-from PySide6 import QtGui, QtCore
-from PySide6.QtWidgets import QGridLayout, QLabel, QPushButton, QHBoxLayout
-from packages.Startup import GlobalFiles
-from packages.Startup import GlobalIcons
+import webbrowser
+
+from PySide6 import QtCore, QtGui
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton
+
+from packages.Startup import GlobalFiles, GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Widgets.MyDialog import MyDialog
 
 
@@ -28,8 +30,8 @@ class ErrorMuxingDialog(MyDialog):
         self.message = QLabel()
         self.message.setWordWrap(True)
         self.messageIcon = QLabel()
-        self.yes_button = QPushButton("OK")
-        self.show_log_file_button = QPushButton("Open log file")
+        self.yes_button = QPushButton(tr("OK"))
+        self.show_log_file_button = QPushButton(tr("Open log file"))
 
         self.buttons_layout = QHBoxLayout()
         self.buttons_layout.addWidget(self.yes_button)

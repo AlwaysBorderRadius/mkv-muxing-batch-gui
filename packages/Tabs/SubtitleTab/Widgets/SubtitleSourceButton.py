@@ -1,9 +1,10 @@
 from pathlib import Path
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QPushButton, QFileDialog
+from PySide6.QtWidgets import QFileDialog, QPushButton
 
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.SubtitleTab.Widgets.ReloadSubtitleFilesDialog import (
     ReloadSubtitleFilesDialog,
@@ -31,14 +32,14 @@ class SubtitleSourceButton(QPushButton):
             if reload_dialog.result == "Yes":
                 temp_folder_path = QFileDialog.getExistingDirectory(
                     self,
-                    caption="Choose Subtitle Folder",
+                    caption=tr("Choose Subtitle Folder"),
                     dir=GlobalSetting.LAST_DIRECTORY_PATH,
                 )
                 new_folder_path = temp_folder_path
         else:
             temp_folder_path = QFileDialog.getExistingDirectory(
                 self,
-                caption="Choose Subtitle Folder",
+                caption=tr("Choose Subtitle Folder"),
                 dir=GlobalSetting.LAST_DIRECTORY_PATH,
             )
             new_folder_path = temp_folder_path

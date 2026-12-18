@@ -1,7 +1,8 @@
 from PySide6.QtCore import Signal
 from PySide6.QtGui import Qt
-from PySide6.QtWidgets import QHeaderView, QTableWidgetItem, QAbstractItemView
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidgetItem
 
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Widgets.TableFixedHeader import TableFixedHeaderWidget
@@ -12,7 +13,7 @@ class ChapterMatchingTable(TableFixedHeaderWidget):
     drop_folder_and_files_signal = Signal(list)
 
     def __init__(self):
-        super().__init__(primarytable=TableWidget(), headername="Chapter Name")
+        super().__init__(primarytable=TableWidget(), headername=tr("Chapter Name"))
         self.current_files_list = []
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)

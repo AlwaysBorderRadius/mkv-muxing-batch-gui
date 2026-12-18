@@ -1,5 +1,6 @@
 from PySide6.QtWidgets import QLabel
 
+from packages.Startup.I18n import tr
 from packages.Tabs.SettingTab.Widgets.AudioLanguageOrderButton import (
     AudioLanguageOrderButton,
 )
@@ -14,14 +15,14 @@ class DefaultLanguageLayout:
         super().__init__()
         self.all_labels_first_column_list = []
         self.all_labels_second_column_list = []
-        self.label = QLabel(label_name)
+        self.label = QLabel(tr(label_name))
         self.current_default_language = default_language
         self.current_languages_list = languages_list
         self.languages_comboBox = LanguagesComboBox(
             items_list=languages_list, default_item=default_language
         )
         self.setup_all_labels_list()
-        if self.label.text().find("Subtitle") != -1:
+        if label_name.find("Subtitle") != -1:
             self.setting_button = SubtitleLanguageOrderButton(
                 current_language_list=languages_list
             )
@@ -35,8 +36,8 @@ class DefaultLanguageLayout:
         self.setting_button.new_language_list_signal.connect(self.update_language_list)
 
     def setup_all_labels_list(self):
-        self.all_labels_first_column_list.append("Audios Extensions: ")
-        self.all_labels_second_column_list.append("Subtitles Extensions: ")
+        self.all_labels_first_column_list.append(tr("Audios Extensions: "))
+        self.all_labels_second_column_list.append(tr("Subtitles Extensions: "))
 
     def setup_layout(self):
         return

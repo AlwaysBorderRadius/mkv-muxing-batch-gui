@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from packages.Startup.I18n import tr
 from packages.Startup.SubtitleStartTimeSync import (
     get_subtitle_cues,
     get_subtitle_dialogue_start_cue,
@@ -40,7 +41,7 @@ def _clean_warning_line(text: str) -> str:
 class SubtitleStartReviewDialog(MyDialog):
     def __init__(self, tab_index, parent=None):
         super().__init__(parent)
-        self.window_title = "Start-Time Review"
+        self.window_title = tr("Start-Time Review")
         self.state = "no"
         self.tab_index = tab_index
         self.files_list = GlobalSetting.SUBTITLE_FILES_LIST[tab_index]
@@ -62,19 +63,21 @@ class SubtitleStartReviewDialog(MyDialog):
 
         self.line_combo = QComboBox()
         self.line_combo.setToolTip(
-            "<nobr>Pick the subtitle line to use as start-time for this file.<br>"
-            "The detected line is selected by default; picking it again reverts "
-            "to the detected start-time.<br>"
-            "Selecting another line overrides the start-time with that line."
+            tr(
+                "<nobr>Pick the subtitle line to use as start-time for this file.<br>"
+                "The detected line is selected by default; picking it again reverts "
+                "to the detected start-time.<br>"
+                "Selecting another line overrides the start-time with that line."
+            )
         )
         self.line_combo.currentIndexChanged.connect(self.save_current_override)
 
-        self.this_group_box = QGroupBox("This Subtitle")
+        self.this_group_box = QGroupBox(tr("This Subtitle"))
         this_layout = QVBoxLayout()
         this_layout.addWidget(self.line_combo)
         self.this_group_box.setLayout(this_layout)
 
-        self.reference_group_box = QGroupBox("Reference Subtitle")
+        self.reference_group_box = QGroupBox(tr("Reference Subtitle"))
         self.reference_group_box.setMinimumWidth(280)
         self.reference_file_label = QLabel("")
         self.reference_file_label.setWordWrap(True)
@@ -82,8 +85,10 @@ class SubtitleStartReviewDialog(MyDialog):
         self.reference_time_label.setWordWrap(True)
         self.reference_line_combo = QComboBox()
         self.reference_line_combo.setToolTip(
-            "<nobr>Line used as start-time reference for the matching file.<br>"
-            "Picking another line overrides the reference start-time for that file."
+            tr(
+                "<nobr>Line used as start-time reference for the matching file.<br>"
+                "Picking another line overrides the reference start-time for that file."
+            )
         )
         self.reference_line_combo.currentIndexChanged.connect(
             self.save_reference_override
@@ -95,15 +100,15 @@ class SubtitleStartReviewDialog(MyDialog):
         reference_layout.addWidget(self.reference_line_combo)
         self.reference_group_box.setLayout(reference_layout)
 
-        self.ok_button = QPushButton("OK")
-        self.cancel_button = QPushButton("Cancel")
+        self.ok_button = QPushButton(tr("OK"))
+        self.cancel_button = QPushButton(tr("Cancel"))
 
         self.columns_layout = QHBoxLayout()
         self.columns_layout.addWidget(self.this_group_box, 1)
         self.columns_layout.addWidget(self.reference_group_box, 1)
 
         self.form_layout = QGridLayout()
-        self.form_layout.addWidget(QLabel("Subtitle File:"), 0, 0)
+        self.form_layout.addWidget(QLabel(tr("Subtitle File:")), 0, 0)
         self.form_layout.addWidget(self.subtitle_file_combo, 0, 1, 1, 2)
         self.form_layout.addWidget(self.detected_time_label, 1, 0, 1, 3)
         self.form_layout.addLayout(self.columns_layout, 2, 0, 1, 3)
@@ -176,15 +181,15 @@ class SubtitleStartReviewDialog(MyDialog):
         )
         if cue is None:
             self.current_detected_ms = None
-            self.detected_time_label.setText("Not supported or unreadable")
+            self.detected_time_label.setText(tr("Not supported or unreadable"))
             self._disable_line_combo()
             self.update_reference_column(index)
             return
         detected_seconds = cue.start_ms / 1000.0
-        detected_text = "Detected Start-Time: " + _seconds_to_hms(detected_seconds)
-        detected_text += " (" + str(round(detected_seconds, 3)) + " s)"
+        detected_text = tr("Detected Start-Time: ") + _seconds_to_hms(detected_seconds)
+        detected_text += " (" + str(round(detected_seconds, 3)) + tr(" s)")
         if is_fallback:
-            detected_text += "  [looks like karaoke/sign lines]"
+            detected_text += tr("  [looks like karaoke/sign lines]")
         self.detected_time_label.setText(detected_text)
         self.current_detected_ms = cue.start_ms
         self._populate_start_line_combo(
@@ -230,7 +235,7 @@ class SubtitleStartReviewDialog(MyDialog):
             if i == target_slot:
                 selected_index = combo.count() - 1
         if target_slot == -1 and override_ms is not None:
-            custom_label = _seconds_to_hms(override_ms / 1000.0) + " (custom)"
+            custom_label = _seconds_to_hms(override_ms / 1000.0) + tr(" (custom)")
             combo.addItem(custom_label)
             combo.setItemData(combo.count() - 1, override_ms)
             selected_index = combo.count() - 1
@@ -242,10 +247,10 @@ class SubtitleStartReviewDialog(MyDialog):
             combo.setItemData(combo.count() - 1, candidate.start_ms)
             selected_index = combo.count() - 1
         elif target_slot == -1 and combo.count() == 0:
-            fallback_label = "Auto (detected: " + _seconds_to_hms(
-                detected_cue.start_ms / 1000.0
+            fallback_label = tr(
+                "Auto (detected: {time})",
+                time=_seconds_to_hms(detected_cue.start_ms / 1000.0),
             )
-            fallback_label += ")"
             combo.addItem(fallback_label)
             combo.setItemData(0, None)
         combo.setEnabled(True)
@@ -261,12 +266,14 @@ class SubtitleStartReviewDialog(MyDialog):
         self.reference_absolute_path = ""
         self.reference_detected_ms = None
         if reference_tab_index is None:
-            self.reference_file_label.setText("No reference group selected")
+            self.reference_file_label.setText(tr("No reference group selected"))
             self.reference_time_label.setText("")
             self._disable_reference_combo()
             return
         if reference_tab_index == self.tab_index:
-            self.reference_file_label.setText("This group is the Start-Time Reference")
+            self.reference_file_label.setText(
+                tr("This group is the Start-Time Reference")
+            )
             self.reference_time_label.setText("")
             self._disable_reference_combo()
             return
@@ -274,7 +281,7 @@ class SubtitleStartReviewDialog(MyDialog):
             reference_tab_index, []
         )
         if index < 0 or index >= len(reference_absolute_list):
-            self.reference_file_label.setText("No matching file in reference group")
+            self.reference_file_label.setText(tr("No matching file in reference group"))
             self.reference_time_label.setText("")
             self._disable_reference_combo()
             return
@@ -296,7 +303,7 @@ class SubtitleStartReviewDialog(MyDialog):
         )
         if reference_cue is None:
             self.reference_detected_ms = None
-            self.reference_time_label.setText("Not supported or unreadable")
+            self.reference_time_label.setText(tr("Not supported or unreadable"))
             self._disable_reference_combo()
             return
         self.reference_detected_ms = reference_cue.start_ms
@@ -306,16 +313,16 @@ class SubtitleStartReviewDialog(MyDialog):
             else reference_cue.start_ms
         )
         reference_time_text = (
-            "Start-Time: "
+            tr("Start-Time: ")
             + _seconds_to_hms(reference_start_ms / 1000.0)
             + " ("
             + str(round(reference_start_ms / 1000.0, 3))
-            + " s)"
+            + tr(" s)")
         )
         if reference_is_fallback:
-            reference_time_text += "  [looks like karaoke/sign lines]"
+            reference_time_text += tr("  [looks like karaoke/sign lines]")
         if reference_override_ms is not None:
-            reference_time_text += "  [custom override]"
+            reference_time_text += tr("  [custom override]")
         self.reference_time_label.setText(reference_time_text)
         self._populate_start_line_combo(
             self.reference_line_combo,

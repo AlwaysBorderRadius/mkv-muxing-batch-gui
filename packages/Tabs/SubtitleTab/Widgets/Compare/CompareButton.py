@@ -1,5 +1,6 @@
 from PySide6.QtWidgets import QPushButton
 
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.SubtitleTab.Widgets.Compare.launcher import CompareLauncher
 from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
@@ -12,11 +13,13 @@ class CompareButton(QPushButton):
     """Open the compare window with every configured batch."""
 
     def __init__(self, tab_index: int, parent=None):
-        super().__init__("Sustitución…", parent)
+        super().__init__(tr("Substitution…"), parent)
         self.tab_index = tab_index
         self.setToolTip(
-            "Open the substitution comparator with every batch that has\n"
-            "an internal track + files. Prepare/mark replacements there."
+            tr(
+                "Open the substitution comparator with every batch that has\n"
+                "an internal track + files. Prepare/mark replacements there."
+            )
         )
         self._launcher = CompareLauncher(self)
         self._launcher.finished_ok_signal.connect(self._on_decisions)
@@ -27,8 +30,8 @@ class CompareButton(QPushButton):
     def _on_clicked(self) -> None:
         if not GlobalSetting.JOB_QUEUE_EMPTY:
             dialog = WarningDialog(
-                window_title="Compare",
-                info_message="Job queue is not empty. Finish or clear it first.",
+                window_title=tr("Compare"),
+                info_message=tr("Job queue is not empty. Finish or clear it first."),
                 parent=self.window(),
             )
             dialog.execute()
@@ -52,9 +55,7 @@ class CompareButton(QPushButton):
             parent.update_structure_lock()
 
     def _on_decisions(self, decisions: list, tabs: list) -> None:
-        stored_keys, skipped = save_compare_decisions(
-            decisions or [], scope_tabs=tabs
-        )
+        stored_keys, skipped = save_compare_decisions(decisions or [], scope_tabs=tabs)
         self._refresh_tabs()
         per_batch: dict[str, int] = {}
         for key in stored_keys:
@@ -62,30 +63,34 @@ class CompareButton(QPushButton):
             per_batch[tab] = per_batch.get(tab, 0) + 1
         try:
             summary = ", ".join(
-                f"batch {int(tab) + 1}: {count}"
+                tr("batch {number}: {count}", number=int(tab) + 1, count=count)
                 for tab, count in sorted(per_batch.items())
             )
         except ValueError:
             summary = ", ".join(
-                f"batch {tab}: {count}" for tab, count in sorted(per_batch.items())
+                tr("batch {number}: {count}", number=tab, count=count)
+                for tab, count in sorted(per_batch.items())
             )
-        message = (
-            f"Stored {len(stored_keys)} replacements"
-            + (f" ({summary})" if summary else "")
-            + ".\nRebuild the queue in Mux Setting to include them."
+        message = tr(
+            "Stored {count} replacements{summary}.\n"
+            "Rebuild the queue in Mux Setting to include them.",
+            count=len(stored_keys),
+            summary=f" ({summary})" if summary else "",
         )
         if not stored_keys and not skipped:
-            message = (
+            message = tr(
                 "Substitutions cleared.\n"
                 "Rebuild the queue in Mux Setting to include them."
             )
         if skipped:
-            skipped_lines = "\n".join(f"- {reason}" for reason in skipped[:8])
-            message += "\n\nSkipped:\n" + skipped_lines
+            skipped_lines = "\n".join(
+                tr("- {reason}", reason=reason) for reason in skipped[:8]
+            )
+            message += "\n\n" + tr("Skipped:") + "\n" + skipped_lines
             if len(skipped) > 8:
-                message += f"\n... and {len(skipped) - 8} more."
+                message += "\n" + tr("... and {count} more.", count=len(skipped) - 8)
         dialog = WarningDialog(
-            window_title="Compare",
+            window_title=tr("Compare"),
             info_message=message,
             parent=self.window(),
         )
@@ -97,7 +102,7 @@ class CompareButton(QPushButton):
 
     def _on_failed(self, message: str) -> None:
         dialog = WarningDialog(
-            window_title="Compare",
+            window_title=tr("Compare"),
             info_message=message,
             parent=self.window(),
         )

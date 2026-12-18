@@ -4,6 +4,7 @@ from pathlib import Path
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QLineEdit
 
+from packages.Startup.I18n import tr
 from packages.Tabs.ChapterTab.Widgets.ReloadChapterFilesDialog import (
     ReloadChapterFilesDialog,
 )
@@ -17,7 +18,7 @@ class ChapterSourceLineEdit(QLineEdit):
 
     def __init__(self):
         super().__init__()
-        self.setPlaceholderText("Enter Chapter Folder Path")
+        self.setPlaceholderText(tr("Enter Chapter Folder Path"))
         self.setClearButtonEnabled(True)
         self.setText("")
         self.stop_check_path = False

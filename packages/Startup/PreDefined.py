@@ -3,6 +3,7 @@ import json
 from typing import Any
 
 from packages.Startup.GlobalFiles import LanguagesFilePath
+from packages.Startup.I18n import tr
 
 
 def generate_track_ids(max):
@@ -167,11 +168,9 @@ def effective_track_language(properties: dict[str, Any]) -> str:
     Prefers the IETF BCP 47 `language_ietf` element when present, falling
     back to the legacy `language` element.
     """
-    return (
-        properties.get("language_ietf")
-        or properties.get("language")
-        or "und"
-    )
+    return properties.get("language_ietf") or properties.get("language") or "und"
+
+
 AllVideosExtensions = [
     "MKV",
     "AVI",
@@ -232,9 +231,13 @@ AllVideoDefaultDurationFPSLanguages = [
     "60000/1001p",
 ]
 GitHubRepoUrlTag = (
-    '<a href="https://github.com/AlwaysBorderRadius/mkv-muxing-batch-gui">Our Home Page</a> '
+    '<a href="https://github.com/AlwaysBorderRadius/mkv-muxing-batch-gui">'
+    + tr("Our Home Page")
+    + "</a> "
 )
 GPLV2UrlTag = '<a href="http://www.gnu.org/licenses/old-licenses/gpl-2.0.html">GPLv2</a>'
 GitHubIssuesUrlTag = (
-    '<a href="https://github.com/AlwaysBorderRadius/mkv-muxing-batch-gui/issues">issues page</a>'
+    '<a href="https://github.com/AlwaysBorderRadius/mkv-muxing-batch-gui/issues">'
+    + tr("issues page")
+    + "</a>"
 )

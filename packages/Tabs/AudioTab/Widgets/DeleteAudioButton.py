@@ -2,6 +2,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QPushButton
 
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
 from packages.Tabs.GlobalSetting import GlobalSetting
 
@@ -15,7 +16,7 @@ class DeleteAudioButton(QPushButton):
         self.current_index = -1
         self.max_index = -1
         self.hint_when_enabled = ""
-        self.setText("Remove")
+        self.setText(tr("Remove"))
         self.setIcon(GlobalIcons.TrashLightIcon)
         self.setup_tool_tip_hint()
         self.clicked.connect(self.clicked_button)
@@ -28,7 +29,7 @@ class DeleteAudioButton(QPushButton):
             self.selected_row_after_delete.emit(current_index)
 
     def setup_tool_tip_hint(self):
-        self.setToolTip("Remove Audio (Delete)")
+        self.setToolTip(tr("Remove Audio (Delete)"))
         self.setToolTipDuration(3000)
 
     def setEnabled(self, new_state: bool):

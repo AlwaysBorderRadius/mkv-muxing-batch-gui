@@ -2,6 +2,7 @@ from PySide6 import QtCore
 from PySide6.QtGui import Qt
 from PySide6.QtWidgets import QCheckBox, QSizePolicy
 
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.MuxSetting.Widgets.ConfirmCheckMakeThisTrackDefault import (
     ConfirmCheckMakeThisTrackDefault,
@@ -16,7 +17,7 @@ class MakeThisAudioDefaultCheckBox(QCheckBox):
 
     def __init__(self):
         super().__init__()
-        self.setText("Make This Audio Default  : ")
+        self.setText(tr("Make This Audio Default  : "))
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
         self.setTristate(True)
         self.set_tool_tip_hint_no_check()
@@ -26,22 +27,28 @@ class MakeThisAudioDefaultCheckBox(QCheckBox):
 
     def set_tool_tip_hint_no_check(self):
         self.setToolTip(
-            "<nobr>Partially checked means the audio track will only be set default<br>Full checked means the audio "
-            "track will be set default and forced"
+            tr(
+                "<nobr>Partially checked means the audio track will only be set default<br>Full checked means the audio "
+                "track will be set default and forced"
+            )
         )
         self.setToolTipDuration(12000)
 
     def set_tool_tip_hint_partially_check(self):
         self.setToolTip(
-            "<nobr>Partially checked means the audio track will only be set default <b>(Activated)</b><br>Full "
-            "checked means the audio track will be set default and forced"
+            tr(
+                "<nobr>Partially checked means the audio track will only be set default <b>(Activated)</b><br>Full "
+                "checked means the audio track will be set default and forced"
+            )
         )
         self.setToolTipDuration(12000)
 
     def set_tool_tip_hint_full_check(self):
         self.setToolTip(
-            "<nobr>Partially checked means the audio track will only be set default<br>Full checked means the audio "
-            "track will be set default and forced <b>(Activated)</b>"
+            tr(
+                "<nobr>Partially checked means the audio track will only be set default<br>Full checked means the audio "
+                "track will be set default and forced <b>(Activated)</b>"
+            )
         )
         self.setToolTipDuration(12000)
 

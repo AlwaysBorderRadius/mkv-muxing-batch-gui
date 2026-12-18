@@ -2,6 +2,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QPushButton
 
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 
 
 class ClearSourceButton(QPushButton):
@@ -10,7 +11,7 @@ class ClearSourceButton(QPushButton):
     def __init__(self):
         super().__init__()
         self.setIcon(GlobalIcons.NoMarkIcon)
-        self.hint_when_enabled = "Clear"
+        self.hint_when_enabled = tr("Clear")
         self.setToolTip(self.hint_when_enabled)
         self.clicked.connect(self.emit_clear_signal)
 

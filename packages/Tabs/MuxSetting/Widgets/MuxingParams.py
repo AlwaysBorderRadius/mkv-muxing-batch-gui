@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from packages.Startup.I18n import tr
+
 
 @dataclass(frozen=True)
 class MuxingParams:
@@ -12,4 +14,4 @@ class MuxingParams:
     index: int = 0
     progress: int = 0
     error: bool = False
-    message: str = "Muxing Done Successfully"
+    message: str = tr("Muxing Done Successfully")

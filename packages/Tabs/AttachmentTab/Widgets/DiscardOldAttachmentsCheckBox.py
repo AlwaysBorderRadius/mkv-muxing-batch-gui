@@ -1,5 +1,6 @@
 from PySide6.QtWidgets import QCheckBox
 
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 
 
@@ -7,7 +8,7 @@ class DiscardOldAttachmentsCheckBox(QCheckBox):
     def __init__(self):
         super().__init__()
         self.hint_when_enabled = ""
-        self.setText("Discard Old Attachments ")
+        self.setText(tr("Discard Old Attachments "))
         self.toggled.connect(self.change_global_discard_old_attachments)
 
     # noinspection PyMethodMayBeStatic

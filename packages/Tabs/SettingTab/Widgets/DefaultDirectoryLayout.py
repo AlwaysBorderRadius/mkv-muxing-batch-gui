@@ -1,5 +1,6 @@
 from PySide6.QtWidgets import QHBoxLayout, QLabel
 
+from packages.Startup.I18n import tr
 from packages.Tabs.SettingTab.Widgets.ClearSourceButton import ClearSourceButton
 from packages.Tabs.SettingTab.Widgets.DefaultDirectoryLineEdit import (
     DefaultDirectoryLineEdit,
@@ -13,7 +14,7 @@ class DefaultDirectoryLayout(QHBoxLayout):
     def __init__(self, label_name, default_directory):
         super().__init__()
         self.all_labels_list = []
-        self.label = QLabel(label_name)
+        self.label = QLabel(tr(label_name))
         self.lineEdit = DefaultDirectoryLineEdit(default_directory)
         self.source_button = DefaultDirectorySourceButton()
         self.clear_source_button = ClearSourceButton()
@@ -23,12 +24,12 @@ class DefaultDirectoryLayout(QHBoxLayout):
         self.connect_signals()
 
     def setup_all_labels_list(self):
-        self.all_labels_list.append("Videos Directory: ")
-        self.all_labels_list.append("Subtitles Directory: ")
-        self.all_labels_list.append("Audios Directory: ")
-        self.all_labels_list.append("Attachments Directory: ")
-        self.all_labels_list.append("Chapters Directory: ")
-        self.all_labels_list.append("Destination Directory: ")
+        self.all_labels_list.append(tr("Videos Directory: "))
+        self.all_labels_list.append(tr("Subtitles Directory: "))
+        self.all_labels_list.append(tr("Audios Directory: "))
+        self.all_labels_list.append(tr("Attachments Directory: "))
+        self.all_labels_list.append(tr("Chapters Directory: "))
+        self.all_labels_list.append(tr("Destination Directory: "))
 
     def setup_label_width(self):
         width_to_be_fixed = 0

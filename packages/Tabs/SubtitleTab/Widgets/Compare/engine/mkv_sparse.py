@@ -10,8 +10,17 @@ bloques simples y BlockGroup (con BlockDuration), compresion zlib y
 header-stripping. Cualquier otra cosa -> FastReadError y el llamante usa
 mkvextract como fallback.
 """
+
 import os
 import zlib
+
+try:
+    from packages.Startup.I18n import tr
+except ImportError:  # pragma: no cover - direct engine path fallback
+
+    def tr(text: str, **params: object) -> str:
+        return text.format(**params) if params else text
+
 
 # IDs EBML que nos interesan (con bit marcador incluido, como los lee el parser)
 _EBML = 0x1A45DFA3
@@ -58,7 +67,7 @@ class _R:
     def _bytes(self, n):
         b = self.f.read(n)
         if len(b) != n:
-            raise FastReadError("fichero truncado o ilegible")
+            raise FastReadError(tr("truncated or unreadable file"))
         return b
 
     def vint(self, keep_marker):
@@ -69,7 +78,7 @@ class _R:
         first = b0[0]
         ln = _vlen(first)
         if ln == 0:
-            raise FastReadError("VINT invalido")
+            raise FastReadError(tr("invalid VINT"))
         val = first
         if ln > 1:
             for b in self._bytes(ln - 1):
@@ -121,7 +130,7 @@ def _split_ass_header(header):
             ev = i
             break
     if ev is None:
-        raise FastReadError("cabecera ASS sin seccion [Events]")
+        raise FastReadError(tr("ASS header without [Events] section"))
     fmt = None
     for j in range(ev + 1, len(lines)):
         s = lines[j].strip()
@@ -131,11 +140,11 @@ def _split_ass_header(header):
             fmt = j
         break
     if fmt is None:
-        raise FastReadError("cabecera ASS sin linea Format en [Events]")
-    head = "".join(lines[:fmt + 1])
+        raise FastReadError(tr("ASS header without Format line in [Events]"))
+    head = "".join(lines[: fmt + 1])
     if not head.endswith("\n"):
         head += "\n"
-    tail = "".join(lines[fmt + 1:])
+    tail = "".join(lines[fmt + 1 :])
     return head, tail
 
 
@@ -187,8 +196,15 @@ def _read_header(r, seg_end):
                     r.skip(s2)
                     continue
                 eend = f.tell() + s2
-                t = {"number": 0, "type": 0, "lang": "", "name": "",
-                     "codec": "", "priv": b"", "enc": []}
+                t = {
+                    "number": 0,
+                    "type": 0,
+                    "lang": "",
+                    "name": "",
+                    "codec": "",
+                    "priv": b"",
+                    "enc": [],
+                }
                 while f.tell() < eend:
                     i3 = r.eid()
                     s3 = r.size()
@@ -243,9 +259,11 @@ def _read_header(r, seg_end):
             return scale, tracks
         else:
             if sz < 0:
-                raise FastReadError("segmento sin tamano y sin Tracks al inicio")
+                raise FastReadError(
+                    tr("segment without size and without Tracks at start")
+                )
             r.skip(sz)
-    raise FastReadError("no se encontraron las pistas")
+    raise FastReadError(tr("tracks not found"))
 
 
 def _decode_payload(data, enc_list):
@@ -258,11 +276,11 @@ def _decode_payload(data, enc_list):
             try:
                 data = zlib.decompress(data)
             except Exception:
-                raise FastReadError("compresion zlib ilegible")
+                raise FastReadError(tr("unreadable zlib compression"))
         elif algo == -1:
             continue
         else:
-            raise FastReadError(f"compresion no soportada (algo {algo})")
+            raise FastReadError(tr("unsupported compression (mode {mode})", mode=algo))
     return data
 
 
@@ -275,7 +293,7 @@ def _read_block_payload(r, end, want, tc_ms, scale):
     first = r._bytes(1)[0]
     ln = _vlen(first)
     if ln == 0:
-        raise FastReadError("bloque corrupto")
+        raise FastReadError(tr("corrupt block"))
     track = first & (0xFF >> ln)
     for _ in range(ln - 1):
         track = (track << 8) | r._bytes(1)[0]
@@ -285,7 +303,7 @@ def _read_block_payload(r, end, want, tc_ms, scale):
     tcode = r.s16()
     flags = r._bytes(1)[0]
     if flags & 6:
-        raise FastReadError("bloque con lacing en la pista pedida")
+        raise FastReadError(tr("laced block on requested track"))
     start = tc_ms + tcode * scale // 1000000
     data = f.read(end - f.tell())
     return track, start, data
@@ -314,10 +332,10 @@ def fast_extract(mkv_path, track_number, on_pct=None):
     with open(mkv_path, "rb", buffering=4096) as fo:
         r = _R(fo)
         if r.eid() != _EBML:
-            raise FastReadError("no es un EBML valido")
+            raise FastReadError(tr("not a valid EBML"))
         r.skip(r.size())
         if r.eid() != _SEGMENT:
-            raise FastReadError("segmento Matroska no encontrado")
+            raise FastReadError(tr("Matroska segment not found"))
         seg_size = r.size()
         seg_start = fo.tell()
         seg_end = seg_start + seg_size if seg_size >= 0 else total
@@ -325,21 +343,28 @@ def fast_extract(mkv_path, track_number, on_pct=None):
         scale, tracks = _read_header(r, seg_end)
         t = tracks.get(track_number)
         if t is None:
-            raise FastReadError(f"pista numero {track_number} inexistente")
+            raise FastReadError(
+                tr("track number {number} does not exist", number=track_number)
+            )
         codec = t["codec"]
         if codec in ("S_TEXT/ASS", "S_TEXT/SSA"):
             ext = ".ass"
         elif codec in ("S_TEXT/UTF8", "S_TEXT/SRT", "S_TEXT/ASCII"):
             ext = ".srt"
         else:
-            raise FastReadError(f"codec {codec} no soportado por el lector rapido")
+            raise FastReadError(
+                tr(
+                    "codec {codec} not supported by fast reader",
+                    codec=codec,
+                )
+            )
 
         cues = []  # (inicio, fin|None, texto)
         fo.seek(seg_start, os.SEEK_SET)
         last_pos = -1
         while fo.tell() < seg_end:
             if fo.tell() <= last_pos:
-                raise FastReadError("sin avance en el recorrido")
+                raise FastReadError(tr("no progress while scanning"))
             last_pos = fo.tell()
             eid = r.eid()
             if eid is None:
@@ -363,10 +388,10 @@ def fast_extract(mkv_path, track_number, on_pct=None):
                     tc = r.u(s2)
                 elif i2 == _SIMPLE:
                     _tr, start, data = _read_block_payload(
-                        r, bend, track_number, tc * scale // 1000000, scale)
+                        r, bend, track_number, tc * scale // 1000000, scale
+                    )
                     if data is not None:
-                        cues.append([start, None,
-                                     _decode_payload(data, t["enc"])])
+                        cues.append([start, None, _decode_payload(data, t["enc"])])
                     fo.seek(bend, os.SEEK_SET)
                 elif i2 == _GROUP:
                     dur = None
@@ -378,8 +403,8 @@ def fast_extract(mkv_path, track_number, on_pct=None):
                         cend2 = fo.tell() + cs
                         if c2 == _BLOCK:
                             _tr, start, data = _read_block_payload(
-                                r, cend2, track_number,
-                                tc * scale // 1000000, scale)
+                                r, cend2, track_number, tc * scale // 1000000, scale
+                            )
                             if data is not None:
                                 subs.append([start, data])
                             fo.seek(cend2, os.SEEK_SET)
@@ -394,8 +419,7 @@ def fast_extract(mkv_path, track_number, on_pct=None):
                             # Igual que mkvextract: fin = inicio + duracion,
                             # aunque sea 0 (fin == inicio, no se inventa nada)
                             end = start + dur
-                        cues.append([start, end,
-                                     _decode_payload(data, t["enc"])])
+                        cues.append([start, end, _decode_payload(data, t["enc"])])
                     fo.seek(bend, os.SEEK_SET)
                 else:
                     r.skip(s2)
@@ -407,7 +431,7 @@ def fast_extract(mkv_path, track_number, on_pct=None):
                 pass
 
     if not cues:
-        raise FastReadError("no se encontraron bloques de esa pista")
+        raise FastReadError(tr("no blocks found for that track"))
 
     # Orden de fichero (el del muxado), determinista. Nota: puede diferir
     # del orden de mkvextract en archivos patologicos (karaokes con clusters
@@ -440,10 +464,12 @@ def fast_extract(mkv_path, track_number, on_pct=None):
                 text = data.decode("utf-8", errors="replace")
             parts = text.split(",", 8)
             if len(parts) < 9:
-                raise FastReadError("evento ASS con formato inesperado")
+                raise FastReadError(tr("ASS event with unexpected format"))
             # payload: ReadOrder,Layer,Style,Name,ML,MR,MV,Effect,Texto
-            out.append(f"Dialogue: {parts[1]},{_ass_ts(start)},"
-                       f"{_ass_ts(end)},{','.join(parts[2:])}\n")
+            out.append(
+                f"Dialogue: {parts[1]},{_ass_ts(start)},"
+                f"{_ass_ts(end)},{','.join(parts[2:])}\n"
+            )
         out.append(tail)
         return ext, "".join(out)
 

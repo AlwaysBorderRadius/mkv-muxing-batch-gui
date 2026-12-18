@@ -1,5 +1,6 @@
 from PySide6.QtWidgets import QPushButton
 
+from packages.Startup.I18n import tr
 from packages.Tabs.SubtitleTab.Widgets.Compare.launcher import CompareLauncher
 from packages.Widgets.WarningDialog import WarningDialog
 
@@ -8,11 +9,13 @@ class FreeCompareButton(QPushButton):
     """Open the read-only free comparison window (loaded sources only)."""
 
     def __init__(self, tab_index: int, parent=None):
-        super().__init__("Comparación libre…", parent)
+        super().__init__(tr("Free comparison…"), parent)
         self.tab_index = tab_index
         self.setToolTip(
-            "Compara libremente pistas embebidas y lotes externos ya cargados.\n"
-            "Solo lectura: no prepara sustituciones ni bloquea la pestaña."
+            tr(
+                "Compare embedded tracks and loaded external batches freely.\n"
+                "Read-only: does not prepare substitutions or lock the tab."
+            )
         )
         self._launcher = CompareLauncher(self)
         self._launcher.failed_signal.connect(self._on_failed)
@@ -23,7 +26,7 @@ class FreeCompareButton(QPushButton):
 
     def _on_failed(self, message: str) -> None:
         dialog = WarningDialog(
-            window_title="Comparación libre",
+            window_title=tr("Free comparison"),
             info_message=message,
             parent=self.window(),
         )

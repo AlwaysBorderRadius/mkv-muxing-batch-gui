@@ -1,9 +1,10 @@
 from pathlib import Path
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QPushButton, QFileDialog
+from PySide6.QtWidgets import QFileDialog, QPushButton
 
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Tabs.ChapterTab.Widgets.ReloadChapterFilesDialog import (
     ReloadChapterFilesDialog,
 )
@@ -31,14 +32,14 @@ class ChapterSourceButton(QPushButton):
             if reload_dialog.result == "Yes":
                 temp_folder_path = QFileDialog.getExistingDirectory(
                     self,
-                    caption="Choose Chapter Folder",
+                    caption=tr("Choose Chapter Folder"),
                     dir=GlobalSetting.LAST_DIRECTORY_PATH,
                 )
                 new_folder_path = temp_folder_path
         else:
             temp_folder_path = QFileDialog.getExistingDirectory(
                 self,
-                caption="Choose Chapter Folder",
+                caption=tr("Choose Chapter Folder"),
                 dir=GlobalSetting.LAST_DIRECTORY_PATH,
             )
             new_folder_path = temp_folder_path

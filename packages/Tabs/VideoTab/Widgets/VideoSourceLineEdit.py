@@ -3,6 +3,7 @@ from pathlib import Path
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QLineEdit
 
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.VideoTab.Widgets.ReloadVideoFilesDialog import ReloadVideoFilesDialog
 from packages.Widgets.InvalidPathDialog import InvalidPathDialog
@@ -14,7 +15,7 @@ class VideoSourceLineEdit(QLineEdit):
 
     def __init__(self):
         super().__init__()
-        self.setPlaceholderText("Enter Video Folder Path")
+        self.setPlaceholderText(tr("Enter Video Folder Path"))
         self.setText("")
         self.setClearButtonEnabled(True)
         self.stop_check_path = False

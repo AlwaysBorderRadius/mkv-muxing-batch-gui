@@ -1,7 +1,9 @@
-import cx_Freeze
-from packages.Startup.Version import VERSION, RELEASE_SUFFIX
 import sys
 from pathlib import Path
+
+import cx_Freeze
+
+from packages.Startup.Version import RELEASE_SUFFIX, VERSION
 
 FINAL_VERSION = f"{VERSION}{RELEASE_SUFFIX}"
 
@@ -21,6 +23,7 @@ include_files = [
         "Resources/Languages/iso639_language_list.json",
         "Resources/Languages/iso639_language_list.json",
     ],
+    ["Resources/Languages/ui/", "Resources/Languages/ui/"],
     ["Resources/Icons/", "Resources/Icons/"],
     ["Resources/Fonts/OpenSans.ttf", "Resources/Fonts/OpenSans.ttf"],
     [

@@ -1,14 +1,15 @@
 from PySide6 import QtGui
-from PySide6.QtCore import Qt, QSize
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
-    QVBoxLayout,
-    QPushButton,
+    QAbstractItemView,
     QHBoxLayout,
     QLabel,
-    QAbstractItemView,
+    QPushButton,
+    QVBoxLayout,
 )
 
 from packages.Startup.GlobalIcons import LeftArrowIcon, RightArrowIcon
+from packages.Startup.I18n import tr
 from packages.Startup.PreDefined import AllSubtitlesLanguages
 from packages.Widgets.ListWidget import ListWidget
 from packages.Widgets.MyDialog import MyDialog
@@ -24,12 +25,12 @@ class LanguagePreferenceDialog(MyDialog):
         self.available_language_layout = QVBoxLayout()
         self.selected_language_list = ListWidget()
         self.available_language_list = ListWidget()
-        self.selected_language_label = QLabel("Favorite Languages:")
-        self.available_language_label = QLabel("Available Languages:")
+        self.selected_language_label = QLabel(tr("Favorite Languages:"))
+        self.available_language_label = QLabel(tr("Available Languages:"))
         self.selected_language_list.addItems(self.old_favorite)
         self.available_language_list.addItems(AllSubtitlesLanguages)
-        self.ok_button = QPushButton("OK")
-        self.cancel_button = QPushButton("Cancel")
+        self.ok_button = QPushButton(tr("OK"))
+        self.cancel_button = QPushButton(tr("Cancel"))
         self.selected_items_from_selected_language = []
         self.selected_items_from_available_language = []
         self.tools_layout = QVBoxLayout()

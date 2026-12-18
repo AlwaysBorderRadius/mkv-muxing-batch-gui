@@ -1,9 +1,9 @@
-from PySide6 import QtGui, QtCore
+from PySide6 import QtCore, QtGui
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGridLayout, QLabel, QPushButton, QHBoxLayout, QCheckBox
+from PySide6.QtWidgets import QCheckBox, QGridLayout, QHBoxLayout, QLabel, QPushButton
 
-from packages.Startup import GlobalFiles
-from packages.Startup import GlobalIcons
+from packages.Startup import GlobalFiles, GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Widgets.MyDialog import MyDialog
 
 
@@ -17,17 +17,17 @@ class SwitchingToExpertModeDialog(MyDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.info_message = (
+        self.info_message = tr(
             "In this mode you can attach file/folder for each video separately"
         )
-        self.window_title = "Switching To Expert Mode"
+        self.window_title = tr("Switching To Expert Mode")
         self.result = "Cancel"
         self.show_message_result = "Yes"
         self.message = QLabel()
         self.messageIcon = QLabel()
-        self.yes_button = QPushButton("OK")
-        self.no_button = QPushButton("Cancel")
-        self.show_message_again = QCheckBox("Don't show message again")
+        self.yes_button = QPushButton(tr("OK"))
+        self.no_button = QPushButton(tr("Cancel"))
+        self.show_message_again = QCheckBox(tr("Don't show message again"))
         self.buttons_layout = QHBoxLayout()
         self.buttons_layout.addWidget(self.yes_button)
         self.buttons_layout.addWidget(self.no_button)

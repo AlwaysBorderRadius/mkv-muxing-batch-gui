@@ -1,15 +1,16 @@
 import sys
+from pathlib import Path
 
 import PySide6
 from PySide6.QtCore import Signal
-from PySide6.QtGui import Qt, QColor, QKeySequence, QShortcut
+from PySide6.QtGui import QColor, QKeySequence, QShortcut, Qt
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidgetItem
 
-from packages.Startup.Options import Options
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
-from packages.Tabs.GlobalSetting import sort_names_like_windows, GlobalSetting
+from packages.Startup.Options import Options
+from packages.Tabs.GlobalSetting import GlobalSetting, sort_names_like_windows
 from packages.Widgets.TableWidget import TableWidget
-from pathlib import Path
 
 
 class VideoTable(TableWidget):
@@ -102,8 +103,8 @@ class VideoTable(TableWidget):
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
 
     def setup_columns(self):
-        self.set_column_name(column_index=0, name="Name")
-        self.set_column_name(column_index=1, name="Size")
+        self.set_column_name(column_index=0, name=tr("Name"))
+        self.set_column_name(column_index=1, name=tr("Size"))
 
     def set_column_name(self, column_index, name):
         column = QTableWidgetItem(name)

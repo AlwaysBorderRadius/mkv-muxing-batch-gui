@@ -1,16 +1,17 @@
-from PySide6.QtCore import Signal, Qt
+import os
+
+from PySide6 import QtGui
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QGroupBox,
-    QVBoxLayout,
-    QLabel,
-    QHBoxLayout,
     QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QVBoxLayout,
     QWidget,
 )
 
-from PySide6 import QtGui
-import os
-
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
 from packages.Tabs.ChapterTab.Widgets.ChapterClearButton import ChapterClearButton
 from packages.Tabs.ChapterTab.Widgets.ChapterDelayDoubleSpinBox import (
@@ -25,13 +26,13 @@ from packages.Tabs.ChapterTab.Widgets.DiscardOldChaptersCheckBox import (
     DiscardOldChaptersCheckBox,
 )
 from packages.Tabs.ChapterTab.Widgets.MatchChapterLayout import MatchChapterLayout
-from packages.Widgets.RefreshFilesButton import RefreshFilesButton
 from packages.Tabs.GlobalSetting import (
     GlobalSetting,
     get_files_names_absolute_list,
     sort_names_like_windows,
 )
 from packages.Widgets.InvalidPathDialog import InvalidPathDialog
+from packages.Widgets.RefreshFilesButton import RefreshFilesButton
 from packages.Widgets.WarningDialog import WarningDialog
 
 
@@ -48,13 +49,13 @@ class ChapterSelectionSetting(GlobalSetting):
         self.connect_signals()
 
     def create_widgets(self):
-        self.chapter_source_label = QLabel("Chapter Source Folder:")
-        self.chapter_extension_label = QLabel("Chapter Extension:")
+        self.chapter_source_label = QLabel(tr("Chapter Source Folder:"))
+        self.chapter_extension_label = QLabel(tr("Chapter Extension:"))
         self.chapter_source_lineEdit = ChapterSourceLineEdit()
         self.chapter_source_button = ChapterSourceButton()
         self.chapter_clear_button = ChapterClearButton()
         self.chapter_refresh_files_button = RefreshFilesButton()
-        self.chapter_delay_label = QLabel("Delay:")
+        self.chapter_delay_label = QLabel(tr("Delay:"))
         self.chapter_delay_spin = ChapterDelayDoubleSpinBox()
         self.discard_old_chapters_checkBox = DiscardOldChaptersCheckBox()
         self.chapter_extensions_comboBox = ChapterExtensionsCheckableComboBox()
@@ -63,7 +64,7 @@ class ChapterSelectionSetting(GlobalSetting):
         self.MainLayout = QVBoxLayout()
         self.main_layout = QGridLayout()
         self.chapter_main_groupBox = QGroupBox()
-        self.chapter_match_groupBox = QGroupBox("Chapter Matching")
+        self.chapter_match_groupBox = QGroupBox(tr("Chapter Matching"))
         self.chapter_match_groupBox.setLayout(self.chapter_match_layout)
 
     def setup_widgets(self):
@@ -91,7 +92,7 @@ class ChapterSelectionSetting(GlobalSetting):
 
     def create_properties(self):
         self.folder_path = ""
-        self.drag_and_dropped_text = "[Drag & Drop Files]"
+        self.drag_and_dropped_text = tr("[Drag & Drop Files]")
         self.files_names_list = []
         self.files_names_absolute_list = []
         self.files_names_absolute_list_with_dropped_files = []
@@ -130,7 +131,7 @@ class ChapterSelectionSetting(GlobalSetting):
     def setup_chapter_main_groupBox(self):
         self.chapter_main_groupBox.setParent(self)
         self.chapter_main_groupBox.setLayout(self.main_layout)
-        self.chapter_main_groupBox.setTitle("Chapters")
+        self.chapter_main_groupBox.setTitle(tr("Chapters"))
         self.chapter_main_groupBox.setCheckable(True)
         self.chapter_main_groupBox.setChecked(True)
 
@@ -413,14 +414,14 @@ class ChapterSelectionSetting(GlobalSetting):
         self.show_chapter_files_list()
         self.chapter_source_lineEdit.stop_check_path = False
         if duplicate_flag:
-            info_message = (
+            info_message = tr(
                 "One or more files have the same name with the old files will be "
                 "skipped:"
             )
             for file_name in duplicate_files_list:
                 info_message += "\n" + file_name
             warning_dialog = WarningDialog(
-                window_title="Duplicate files names",
+                window_title=tr("Duplicate files names"),
                 info_message=info_message,
                 parent=self.window(),
             )
@@ -429,7 +430,7 @@ class ChapterSelectionSetting(GlobalSetting):
 
     def disable_chapter_refresh_button_cause_drag_and_drop(self):
         self.chapter_refresh_files_button.setEnabled(False)
-        self.chapter_refresh_files_button.setToolTip("Disabled due to Drag/Drop mode")
+        self.chapter_refresh_files_button.setToolTip(tr("Disabled due to Drag/Drop mode"))
 
     def update_is_drag_and_drop(self, new_state):
         self.is_drag_and_drop = new_state

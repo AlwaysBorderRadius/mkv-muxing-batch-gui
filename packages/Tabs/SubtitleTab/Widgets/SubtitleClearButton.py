@@ -2,6 +2,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QPushButton
 
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.SubtitleTab.Widgets.ClearSubtitleFilesDialog import (
     ClearSubtitleFilesDialog,
@@ -14,7 +15,7 @@ class SubtitleClearButton(QPushButton):
     def __init__(self):
         super().__init__()
         self.setIcon(GlobalIcons.NoMarkIcon)
-        self.hint_when_enabled = "Clear Files"
+        self.hint_when_enabled = tr("Clear Files")
         self.setToolTip(self.hint_when_enabled)
         self.is_there_old_files = False
         self.clicked.connect(self.open_clear_files_dialog)

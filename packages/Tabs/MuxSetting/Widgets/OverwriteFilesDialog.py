@@ -1,8 +1,9 @@
-from PySide6 import QtGui, QtCore
+from PySide6 import QtCore, QtGui
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QPushButton, QGridLayout, QHBoxLayout
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton
 
 from packages.Startup import GlobalFiles, GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Widgets.MyDialog import MyDialog
 
 
@@ -15,12 +16,14 @@ class OverwriteFilesDialog(MyDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.info_message = "<nobr>You are going to overwrite your source files this <b>can't be undone</b><br>There is no back, you will lost your source files"
-        self.window_title = "Empty Destination Path"
+        self.info_message = tr(
+            "<nobr>You are going to overwrite your source files this <b>can't be undone</b><br>There is no back, you will lost your source files"
+        )
+        self.window_title = tr("Empty Destination Path")
         self.message = QLabel()
         self.messageIcon = QLabel()
-        self.yes_button = QPushButton("Overwrite Files")
-        self.no_button = QPushButton("Cancel")
+        self.yes_button = QPushButton(tr("Overwrite Files"))
+        self.no_button = QPushButton(tr("Cancel"))
         self.result = "Cancel"
         self.buttons_layout = QHBoxLayout()
         self.buttons_layout.addStretch(stretch=1)

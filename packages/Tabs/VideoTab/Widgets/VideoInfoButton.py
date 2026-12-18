@@ -1,6 +1,7 @@
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QPushButton
 
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.VideoTab.Widgets.VideoInfoDialog import VideoInfoDialog
@@ -11,7 +12,7 @@ class VideoInfoButton(QPushButton):
 
     def __init__(self):
         super().__init__()
-        self.setText("Media Info")
+        self.setText(tr("Media Info"))
         self.hint_when_enabled = ""
         self.video_info_dialog = None
         self.is_there_old_files = False

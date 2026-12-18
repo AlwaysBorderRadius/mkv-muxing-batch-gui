@@ -1,7 +1,8 @@
 from PySide6.QtCore import Signal
-from PySide6.QtGui import Qt, QColor
-from PySide6.QtWidgets import QHeaderView, QTableWidgetItem, QAbstractItemView
+from PySide6.QtGui import QColor, Qt
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidgetItem
 
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
@@ -15,7 +16,7 @@ class SubtitleMatchingTable(TableFixedHeaderWidget):
     drop_folder_and_files_signal = Signal(list)
 
     def __init__(self, tab_index):
-        super().__init__(primarytable=TableWidget(), headername="Subtitle Name")
+        super().__init__(primarytable=TableWidget(), headername=tr("Subtitle Name"))
         self.tab_index = tab_index
         self.current_files_list = []
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -42,8 +43,7 @@ class SubtitleMatchingTable(TableFixedHeaderWidget):
         if row_will_skip_external(video_abs, self.tab_index):
             item.setForeground(QColor(Qt.GlobalColor.gray))
             item.setToolTip(
-                files_list[i]
-                + " — se omitirá al muxar (sin marcar en Comparar)"
+                files_list[i] + tr(" - omitted when muxing (not marked in Compare)")
             )
         self.table.setItem(i, 0, item)
         item = QTableWidgetItem(str(i + 1))

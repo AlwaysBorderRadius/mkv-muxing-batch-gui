@@ -1,7 +1,8 @@
 from PySide6.QtCore import Signal
 from PySide6.QtGui import Qt
-from PySide6.QtWidgets import QPushButton, QApplication
+from PySide6.QtWidgets import QApplication, QPushButton
 
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.VideoTab.Widgets.ModifyOldTracksDialog import ModifyOldTracksDialog
 
@@ -11,8 +12,8 @@ class ModifyOldTracksButton(QPushButton):
 
     def __init__(self):
         super().__init__()
-        self.setText("Modify Old Tracks")
-        self.hint_when_enabled = "[Expert Mode]"
+        self.setText(tr("Modify Old Tracks"))
+        self.hint_when_enabled = tr("[Expert Mode]")
         self.clicked.connect(self.open_modify_old_tracks_dialog)
 
     def setEnabled(self, new_state: bool):

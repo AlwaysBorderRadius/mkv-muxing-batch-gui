@@ -2,6 +2,7 @@ from PySide6.QtCore import QSize, Signal
 from PySide6.QtWidgets import QPushButton
 
 from packages.Startup.GlobalIcons import SettingIcon
+from packages.Startup.I18n import tr
 from packages.Tabs.SettingTab.Widgets.LanguagePreferenceDialog import (
     LanguagePreferenceDialog,
 )
@@ -21,7 +22,7 @@ class SubtitleLanguageOrderButton(QPushButton):
     def open_setting_dialog(self):
         language_preference_dialog = LanguagePreferenceDialog(
             old_favorite=self.current_language_list,
-            window_title="Subtitle Language Preference",
+            window_title=tr("Subtitle Language Preference"),
             parent=self,
         )
         language_preference_dialog.execute()

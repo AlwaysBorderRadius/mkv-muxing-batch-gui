@@ -1,13 +1,16 @@
 # -*- coding: utf-8 -*-
+# ruff: noqa: I001  # import order matters: MainApplication creates QApplication first
 # import faulthandler
 import logging
 import signal
 import sys
 from traceback import format_exception
+
 import psutil
 from packages.Startup.MainApplication import MainApplication
 from packages.Startup import GlobalFiles
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication
 from packages.Widgets.WarningDialog import WarningDialog
@@ -35,9 +38,12 @@ def setup_application_font():
         app.setFont(font)
     except Exception:
         warning_dialog = WarningDialog(
-            window_title="Missing Fonts",
-            info_message="Can't find 'OpenSans' font at "
-            "../Resources/Fonts/OpenSans.ttf\n" + "application will use default font",
+            window_title=tr("Missing Fonts"),
+            info_message=tr(
+                "Can't find 'OpenSans' font at "
+                "../Resources/Fonts/OpenSans.ttf\n"
+                "application will use default font"
+            ),
         )
         warning_dialog.execute()
 

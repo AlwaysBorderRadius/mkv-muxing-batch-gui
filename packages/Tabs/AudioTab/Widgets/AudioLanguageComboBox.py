@@ -1,8 +1,9 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox
 
-from packages.Startup.Options import Options
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
+from packages.Startup.Options import Options
 from packages.Tabs.GlobalSetting import GlobalSetting
 
 
@@ -15,10 +16,9 @@ class AudioLanguageComboBox(QComboBox):
         self.initialize()
         self.set_current_index()
         self.setToolTip(
-            "Audio Language: "
+            tr("Audio Language: ")
             + Options.CurrentPreset.Default_Audio_Language
-            + "\nYou can add/remove "
-            "languages in options"
+            + tr("\nYou can add/remove " "languages in options")
         )
         self.setMaxVisibleItems(8)
         self.setStyleSheet("QComboBox { combobox-popup: 0; }")
@@ -37,9 +37,9 @@ class AudioLanguageComboBox(QComboBox):
 
     def change_global_audio_language(self):
         self.setToolTip(
-            "Audio Language: "
+            tr("Audio Language: ")
             + self.currentText()
-            + "\nYou can add/remove languages in options"
+            + tr("\nYou can add/remove languages in options")
         )
         GlobalSetting.AUDIO_LANGUAGE[self.tab_index] = self.currentText()
 

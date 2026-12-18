@@ -1,9 +1,10 @@
 from pathlib import Path
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QPushButton, QFileDialog
+from PySide6.QtWidgets import QFileDialog, QPushButton
 
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Tabs.AudioTab.Widgets.ReloadAudioFilesDialog import ReloadAudioFilesDialog
 from packages.Tabs.GlobalSetting import GlobalSetting
 
@@ -29,13 +30,15 @@ class AudioSourceButton(QPushButton):
             if reload_dialog.result == "Yes":
                 temp_folder_path = QFileDialog.getExistingDirectory(
                     self,
-                    caption="Choose Audio Folder",
+                    caption=tr("Choose Audio Folder"),
                     dir=GlobalSetting.LAST_DIRECTORY_PATH,
                 )
                 new_folder_path = temp_folder_path
         else:
             temp_folder_path = QFileDialog.getExistingDirectory(
-                self, caption="Choose Audio Folder", dir=GlobalSetting.LAST_DIRECTORY_PATH
+                self,
+                caption=tr("Choose Audio Folder"),
+                dir=GlobalSetting.LAST_DIRECTORY_PATH,
             )
             new_folder_path = temp_folder_path
 

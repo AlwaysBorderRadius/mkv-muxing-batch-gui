@@ -1,9 +1,9 @@
 from PySide6 import QtGui
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGridLayout, QLabel, QPushButton, QHBoxLayout
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton
 
-from packages.Startup import GlobalFiles
-from packages.Startup import GlobalIcons
+from packages.Startup import GlobalFiles, GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Widgets.MyDialog import MyDialog
 
 
@@ -15,7 +15,7 @@ class FileNotFoundDialog(MyDialog):
         self.message = QLabel()
         self.message.setWordWrap(True)
         self.messageIcon = QLabel()
-        self.yesButton = QPushButton("OK")
+        self.yesButton = QPushButton(tr("OK"))
 
         self.buttons_layout = QHBoxLayout()
         self.buttons_layout.addWidget(self.yesButton)

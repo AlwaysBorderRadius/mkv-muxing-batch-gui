@@ -1,19 +1,20 @@
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFontMetrics, QColor, QKeySequence, QShortcut
+from PySide6.QtGui import QColor, QFontMetrics, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QComboBox,
     QDoubleSpinBox,
     QHeaderView,
     QTableWidgetItem,
-    QComboBox,
 )
 
+from packages.Startup.I18n import tr
+from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Startup.Options import Options
 from packages.Startup.PreDefined import language_display_to_code
-from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Tabs.GlobalSetting import (
-    convert_string_integer_to_two_digit_string,
     GlobalSetting,
+    convert_string_integer_to_two_digit_string,
 )
 from packages.Tabs.VideoTab.Widgets.ModifyOldTracksWidgtes.CenteredCheckBoxCell import (
     CenteredCheckBoxCell,
@@ -87,9 +88,7 @@ class OldTracksTable(TableWidget):
             self.move_row_up_shortcut.activated.connect(self.move_row_up)
             self.move_row_down_shortcut.activated.connect(self.move_row_down)
 
-    def mark_user_resized(
-        self, logical_index: int, old_size: int, new_size: int
-    ) -> None:
+    def mark_user_resized(self, logical_index: int, old_size: int, new_size: int) -> None:
         # Manual header drags are remembered for the session so later
         # automatic sizing never overrides them. Programmatic resizes run
         # with _auto_sizing set and are ignored here.
@@ -97,14 +96,15 @@ class OldTracksTable(TableWidget):
             self._user_resized.add(logical_index)
 
     def header_text_width(self, column_id: int) -> int:
-        header_text = self.column_ids.columns_name[column_id]
+        header_text = tr(self.column_ids.columns_name[column_id])
         header_metrics = QFontMetrics(self.horizontal_header.font())
         return int(header_metrics.horizontalAdvance(header_text) + 16)
 
     def setup_columns(self):
         for column_id in range(len(self.column_ids.columns_name)):
             self.set_column_name(
-                column_index=column_id, name=self.column_ids.columns_name[column_id]
+                column_index=column_id,
+                name=tr(self.column_ids.columns_name[column_id]),
             )
 
     def set_column_name(self, column_index, name):
@@ -208,7 +208,7 @@ class OldTracksTable(TableWidget):
 
     def set_row_value_id(self, track_id, new_row_id):
         item = QTableWidgetItem(
-            "Track " + convert_string_integer_to_two_digit_string(track_id)
+            tr("Track ") + convert_string_integer_to_two_digit_string(track_id)
         )
         item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
@@ -281,7 +281,7 @@ class OldTracksTable(TableWidget):
         spin_box.setMaximum(9999.0)
         spin_box.setSingleStep(0.1)
         spin_box.setValue(float(delay or 0.0))
-        spin_box.setToolTip("Delay this old track (seconds)")
+        spin_box.setToolTip(tr("Delay this old track (seconds)"))
         if not self.allow_delay:
             spin_box.setEnabled(False)
         self.setCellWidget(new_row_id, self.column_ids.Delay, spin_box)
@@ -368,12 +368,8 @@ class OldTracksTable(TableWidget):
             or new_state == Qt.CheckState.Checked
             or new_state
         )
-        self.cellWidget(row_id, self.column_ids.Set_Default).check_box.setEnabled(
-            enabled
-        )
-        self.cellWidget(row_id, self.column_ids.Set_Forced).check_box.setEnabled(
-            enabled
-        )
+        self.cellWidget(row_id, self.column_ids.Set_Default).check_box.setEnabled(enabled)
+        self.cellWidget(row_id, self.column_ids.Set_Forced).check_box.setEnabled(enabled)
         self.item(row_id, self.column_ids.ID).setForeground(
             self.get_text_color(new_state)
         )
@@ -451,14 +447,12 @@ class OldTracksTable(TableWidget):
                 self.current_setting[track_id].language_code = "[Old]"
             else:
                 self.current_setting[track_id].language = temp_language
-                self.current_setting[track_id].language_code = (
-                    language_display_to_code(temp_language, fallback_raw=temp_language)
+                self.current_setting[track_id].language_code = language_display_to_code(
+                    temp_language, fallback_raw=temp_language
                 )
             delay_spin = self.cellWidget(row_id, self.column_ids.Delay)
             if delay_spin is not None and self.allow_delay:
-                self.current_setting[track_id].delay = round(
-                    float(delay_spin.value()), 5
-                )
+                self.current_setting[track_id].delay = round(float(delay_spin.value()), 5)
             self.current_setting[track_id].order = row_id
             if (
                 not is_there_different_track_setting
@@ -577,9 +571,7 @@ class OldTracksTable(TableWidget):
         )
 
     def replace_rows_value_track_name(self, new_row_id, row_id):
-        old_track_name = self.cellWidget(
-            row_id, self.column_ids.Track_Name
-        ).currentText()
+        old_track_name = self.cellWidget(row_id, self.column_ids.Track_Name).currentText()
         new_track_name = self.cellWidget(
             new_row_id, self.column_ids.Track_Name
         ).currentText()

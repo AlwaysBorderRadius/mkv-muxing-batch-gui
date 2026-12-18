@@ -1,4 +1,6 @@
 from PySide6.QtCore import Qt
+
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Startup.PreDefined import AllAudiosTracks
 from packages.Tabs.GlobalSetting import GlobalSetting
@@ -15,7 +17,7 @@ class AudioTracksCheckableComboBox(TracksCheckableComboBox):
         self.setMinimumWidth(screen_size.width() // 12)
         self.setMaximumWidth(screen_size.width() // 4)
         self.setDisabled(True)
-        self.empty_selection_hint_string = (
+        self.empty_selection_hint_string = tr(
             "Discard All audio tracks from the source file<br>this option will lead to "
             "output video with NO audios<br>[the new audio file(s) will exists]"
         )

@@ -1,8 +1,9 @@
-from PySide6.QtCore import Signal, Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QTabWidget, QHBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QTabWidget, QWidget
 
 from packages.Startup import ColorThems
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
 from packages.Startup.SetupThems import get_dark_palette, get_light_palette
 from packages.Tabs.AttachmentTab.AttachmentSelection import AttachmentSelectionSetting
@@ -64,12 +65,12 @@ class TabsManager(QTabWidget):
         self.setup_tabs_theme()
 
     def add_tabs(self):
-        self.addTab(self.video_tab, "Videos")
-        self.addTab(self.subtitle_tab, "Subtitles")
-        self.addTab(self.audio_tab, "Audios")
-        self.addTab(self.chapter_tab, "Chapters")
-        self.addTab(self.attachment_tab, "Attachments")
-        self.addTab(self.mux_setting_tab, "Mux Setting")
+        self.addTab(self.video_tab, tr("Videos"))
+        self.addTab(self.subtitle_tab, tr("Subtitles"))
+        self.addTab(self.audio_tab, tr("Audios"))
+        self.addTab(self.chapter_tab, tr("Chapters"))
+        self.addTab(self.attachment_tab, tr("Attachments"))
+        self.addTab(self.mux_setting_tab, tr("Mux Setting"))
 
     def set_tab_color(self, tab_index, color_string):
         self.tabBar().setTabTextColor(tab_index, QColor(*color_string))

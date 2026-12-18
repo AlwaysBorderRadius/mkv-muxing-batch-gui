@@ -2,6 +2,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QPushButton
 
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
 from packages.Tabs.SettingTab.Widgets.RenamePresetDialog import RenamePresetDialog
 
@@ -12,7 +13,7 @@ class PresetTabRenameButton(QPushButton):
     def __init__(self):
         super().__init__()
         self.setIcon(GlobalIcons.RenameIcon)
-        self.hint_when_enabled = "Rename Preset"
+        self.hint_when_enabled = tr("Rename Preset")
         self.current_preset_name = ""
         self.setToolTip(self.hint_when_enabled)
         self.clicked.connect(self.clicked_button)

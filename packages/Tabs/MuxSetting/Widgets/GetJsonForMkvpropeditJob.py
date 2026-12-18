@@ -6,6 +6,7 @@ from pathlib import Path
 
 from packages.Startup import GlobalFiles
 from packages.Startup.FileTitle import build_mkvpropedit_file_title_command
+from packages.Startup.I18n import tr
 from packages.Startup.PreDefined import (
     effective_track_language,
     language_codes_match,
@@ -49,11 +50,11 @@ def check_type_of_track_chosen(track):
     left_bracket_index = track.find("[")
     right_bracket_index = track.rfind("]")
     value = track[left_bracket_index + 1 : right_bracket_index]
-    if track.find("Track Id: [") == 0:
+    if track.find(tr("Track Id: [")) == 0:
         return "id", value
-    elif track.find("Language: [") == 0:
+    elif track.find(tr("Language: [")) == 0:
         return "lang", value
-    elif track.find("Track Name: [") == 0:
+    elif track.find(tr("Track Name: [")) == 0:
         return "name", value
 
 
@@ -70,9 +71,7 @@ def resolve_old_track_language_code(bulk_track: SingleTrackData) -> str:
     code = getattr(bulk_track, "language_code", "") or ""
     if code and code != "[Old]":
         return code
-    return language_display_to_code(
-        bulk_track.language, fallback_raw=bulk_track.language
-    )
+    return language_display_to_code(bulk_track.language, fallback_raw=bulk_track.language)
 
 
 def track_language_matches(track: SingleTrackData, chosen_code: str) -> bool:
@@ -92,9 +91,10 @@ def is_old_track_language_changed(
         return True
     if bulk_track.language != original_track.language:
         return True
-    return str(getattr(bulk_track, "language_code", "") or "").lower() != str(
-        getattr(original_track, "language_code", "") or ""
-    ).lower()
+    return (
+        str(getattr(bulk_track, "language_code", "") or "").lower()
+        != str(getattr(original_track, "language_code", "") or "").lower()
+    )
 
 
 def is_old_track_name_changed(

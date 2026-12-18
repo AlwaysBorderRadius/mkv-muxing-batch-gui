@@ -1,6 +1,7 @@
 from PySide6.QtGui import Qt
 from PySide6.QtWidgets import QCheckBox
 
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 
 
@@ -9,7 +10,7 @@ class AudioSetForcedCheckBox(QCheckBox):
         super().__init__()
         self.tab_index = tab_index
         self.hint_when_enabled = ""
-        self.setText("Set Forced")
+        self.setText(tr("Set Forced"))
         self.stateChanged.connect(self.change_global_audio_set_forced)
 
     def change_global_audio_set_forced(self):
@@ -23,14 +24,16 @@ class AudioSetForcedCheckBox(QCheckBox):
 
         if self.isEnabled():
             self.setToolTip(
-                "<nobr>set the new audio to be the forced audio track when " "play"
+                tr("<nobr>set the new audio to be the forced audio track when " "play")
             )
             self.setToolTipDuration(12000)
         else:
             self.setToolTip(
-                "<nobr>set the new audio to be the forced audio track when play<br><b>Disabled</b> because "
-                "option "
-                "<b>make this audio default and forced</b> is enabled on mux setting tab "
+                tr(
+                    "<nobr>set the new audio to be the forced audio track when play<br><b>Disabled</b> because "
+                    "option "
+                    "<b>make this audio default and forced</b> is enabled on mux setting tab "
+                )
             )
             self.setToolTipDuration(12000)
 

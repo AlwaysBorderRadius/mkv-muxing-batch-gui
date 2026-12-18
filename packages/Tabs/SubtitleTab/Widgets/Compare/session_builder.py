@@ -8,6 +8,7 @@ import uuid
 from pathlib import Path
 
 from packages.Startup import GlobalFiles
+from packages.Startup.I18n import get_language, tr
 from packages.Startup.PreDefined import language_display_to_code
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
@@ -114,21 +115,17 @@ def collect_embedded_tracks(videos: list[str] | None = None) -> list[dict]:
             by_id.setdefault(tid, set()).add((language, name))
             if tid not in meta:
                 meta[tid] = {
-                    "language_code": str(
-                        getattr(track, "language_code", "") or ""
-                    ),
+                    "language_code": str(getattr(track, "language_code", "") or ""),
                     "track_name": name,
                 }
     out: list[dict] = []
-    for tid in sorted(
-        by_id, key=lambda v: (0, int(v)) if v.isdigit() else (1, v)
-    ):
+    for tid in sorted(by_id, key=lambda v: (0, int(v)) if v.isdigit() else (1, v)):
         variants = by_id[tid]
         if len(variants) == 1:
             language, name = next(iter(variants))
             label = embedded_track_label(tid, language, name)
         else:
-            label = f"TID {tid} [varies by episode]"
+            label = tr("TID {tid} [varies by episode]", tid=tid)
         out.append(
             {
                 "id": f"int:{tid}",
@@ -150,9 +147,7 @@ def _tab_sort_key(tab) -> tuple:
 def collect_external_compare_sources() -> list[dict]:
     """External subtitle batches (one per tab with loaded files)."""
     out: list[dict] = []
-    for tab_index in sorted(
-        GlobalSetting.SUBTITLE_FILES_LIST.keys(), key=_tab_sort_key
-    ):
+    for tab_index in sorted(GlobalSetting.SUBTITLE_FILES_LIST.keys(), key=_tab_sort_key):
         files = _str_list(
             GlobalSetting.SUBTITLE_FILES_ABSOLUTE_PATH_LIST.get(tab_index, [])
         )
@@ -213,23 +208,24 @@ def build_free_compare_session(
     """Build the free-comparison payload (loaded sources only)."""
     videos = _str_list(GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST)
     if not videos:
-        return None, "No hay vídeos cargados."
+        return None, tr("No videos loaded.")
     embedded = collect_embedded_tracks(videos)
     externals = collect_external_compare_sources()
     if len(embedded) + len(externals) < 2:
         return (
             None,
-            (
-                "Comparación libre necesita al menos dos fuentes cargadas "
-                "(pistas embebidas o lotes externos)."
+            tr(
+                "Free comparison needs at least two loaded sources "
+                "(embedded tracks or external batches)."
             ),
         )
     source_a, source_b = default_free_sources(tab_index, embedded, externals)
     if not source_a or not source_b or source_a == source_b:
-        return None, "No hay dos fuentes distintas para comparar."
+        return None, tr("There are no two different sources to compare.")
     return (
         {
             "mode": "free",
+            "lang": get_language(),
             "videos": videos,
             "embedded": embedded,
             "externals": externals,
@@ -249,7 +245,7 @@ def collect_compare_batches(
     warnings: list[str] = []
     videos = _str_list(GlobalSetting.VIDEO_FILES_ABSOLUTE_PATH_LIST)
     if not videos:
-        return [], ["No videos loaded in the Videos tab."]
+        return [], [tr("No videos loaded in the Videos tab.")]
     if only_tab is not None:
         tab_ids = [only_tab]
     else:
@@ -266,7 +262,9 @@ def collect_compare_batches(
         try:
             tid_int = int(tid)
         except (TypeError, ValueError) as e:
-            raise ValueError(f"Batch {tab_index}: invalid internal TID ({e}).")
+            raise ValueError(
+                tr("Batch {tab}: invalid internal TID ({error}).", tab=tab_index, error=e)
+            )
         lang = GlobalSetting.SUBTITLE_LANGUAGE.get(tab_index, "")
         label = f"Batch {tab_index + 1} [{lang}]" if lang else f"Batch {tab_index + 1}"
         marks = []
@@ -309,7 +307,7 @@ def collect_compare_batches(
             }
         )
     if not batches:
-        warnings.append("No batch has internal track + files to compare.")
+        warnings.append(tr("No batch has internal track + files to compare."))
     return batches, warnings
 
 
@@ -384,15 +382,14 @@ def write_compare_session(
     batches: list[dict], dest_dir: Path | None = None
 ) -> tuple[Path, Path]:
     """Write session.json and reserve result.json. Return (session, result)."""
-    base = dest_dir or (
-        _sessions_root() / f"{int(time.time())}_{uuid.uuid4().hex[:8]}"
-    )
+    base = dest_dir or (_sessions_root() / f"{int(time.time())}_{uuid.uuid4().hex[:8]}")
     base.mkdir(exist_ok=True, parents=True)
     session_path = base / "session.json"
     result_path = base / "result.json"
     payload = {
         "batches": batches,
         "options": _compare_options_from_settings(),
+        "lang": get_language(),
     }
     with open(session_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
@@ -400,18 +397,15 @@ def write_compare_session(
     return session_path, result_path
 
 
-def write_free_compare_session(
-    payload: dict, dest_dir: Path | None = None
-) -> Path:
+def write_free_compare_session(payload: dict, dest_dir: Path | None = None) -> Path:
     """Write a free-comparison session.json (no result.json reserved)."""
     data = dict(payload)
     if "mode" not in data:
         data["mode"] = "free"
     if "options" not in data:
         data["options"] = _compare_options_from_settings()
-    base = dest_dir or (
-        _sessions_root() / f"{int(time.time())}_{uuid.uuid4().hex[:8]}"
-    )
+    data.setdefault("lang", get_language())
+    base = dest_dir or (_sessions_root() / f"{int(time.time())}_{uuid.uuid4().hex[:8]}")
     base.mkdir(exist_ok=True, parents=True)
     session_path = base / "session.json"
     with open(session_path, "w", encoding="utf-8") as f:
@@ -441,14 +435,14 @@ def read_compare_result(
     """
     try:
         if not result_path.exists():
-            return [], [], "Comparator closed without applying (no result.json)."
+            return [], [], tr("Comparator closed without applying (no result.json).")
         with open(result_path, "r", encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError) as e:
-        return [], [], f"Could not read result file: {e}"
+        return [], [], tr("Could not read result file: {error}", error=e)
     decisions = data.get("decisions", [])
     if not isinstance(decisions, list):
-        return [], [], "result.json has unexpected format."
+        return [], [], tr("result.json has unexpected format.")
     tabs = data.get("tabs", [])
     if not isinstance(tabs, list):
         tabs = []

@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from packages.Startup.I18n import tr
 from packages.Widgets.ListWidget import ListWidget
 from packages.Widgets.MyDialog import MyDialog
 
@@ -24,23 +25,23 @@ class TrackNamePreferenceDialog(MyDialog):
         super().__init__(parent)
         self.old_favorite = old_favorite
         self.current_favorite = self.old_favorite.copy()
-        self.setWindowTitle(title)
-        self.track_names_label = QLabel(label)
+        self.setWindowTitle(tr(title))
+        self.track_names_label = QLabel(tr(label))
         self.track_names_list = ListWidget()
         self.track_names_list.addItems(self.old_favorite)
         self.track_names_list.setSelectionMode(
             QAbstractItemView.SelectionMode.ExtendedSelection
         )
-        self.new_track_name_label = QLabel("New name:")
+        self.new_track_name_label = QLabel(tr("New name:"))
         self.new_track_name_lineEdit = QLineEdit()
         self.new_track_name_lineEdit.setClearButtonEnabled(True)
-        self.add_name_button = QPushButton("Add")
-        self.remove_names_button = QPushButton("Remove Selected")
-        self.move_up_button = QPushButton("Move Up")
-        self.move_down_button = QPushButton("Move Down")
-        self.edit_name_button = QPushButton("Edit Selected")
-        self.ok_button = QPushButton("OK")
-        self.cancel_button = QPushButton("Cancel")
+        self.add_name_button = QPushButton(tr("Add"))
+        self.remove_names_button = QPushButton(tr("Remove Selected"))
+        self.move_up_button = QPushButton(tr("Move Up"))
+        self.move_down_button = QPushButton(tr("Move Down"))
+        self.edit_name_button = QPushButton(tr("Edit Selected"))
+        self.ok_button = QPushButton(tr("OK"))
+        self.cancel_button = QPushButton(tr("Cancel"))
         self.selected_items_from_track_names = []
         self.editing_row: int | None = None
         self.add_name_layout = QHBoxLayout()
@@ -164,8 +165,8 @@ class TrackNamePreferenceDialog(MyDialog):
         self.new_track_name_lineEdit.setText(item.text())
         self.new_track_name_lineEdit.setFocus()
         self.new_track_name_lineEdit.selectAll()
-        self.add_name_button.setText("Save")
-        self.new_track_name_label.setText("Edit name:")
+        self.add_name_button.setText(tr("Save"))
+        self.new_track_name_label.setText(tr("Edit name:"))
 
     def save_edited_name(self):
         if self.editing_row is None:
@@ -188,8 +189,8 @@ class TrackNamePreferenceDialog(MyDialog):
     def cancel_edit_mode(self):
         self.editing_row = None
         self.new_track_name_lineEdit.clear()
-        self.add_name_button.setText("Add")
-        self.new_track_name_label.setText("New name:")
+        self.add_name_button.setText(tr("Add"))
+        self.new_track_name_label.setText(tr("New name:"))
 
     def keyPressEvent(self, a0: QtGui.QKeyEvent) -> None:
         if self.editing_row is not None and a0.key() == Qt.Key.Key_Escape:

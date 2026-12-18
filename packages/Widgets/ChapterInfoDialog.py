@@ -1,4 +1,4 @@
-from PySide6 import QtGui, QtCore
+from PySide6 import QtCore, QtGui
 from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
@@ -8,8 +8,8 @@ from PySide6.QtWidgets import (
     QPushButton,
 )
 
-from packages.Startup import GlobalFiles
-from packages.Startup import GlobalIcons
+from packages.Startup import GlobalFiles, GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Widgets.MyDialog import MyDialog
 
 
@@ -23,23 +23,23 @@ class ChapterInfoDialog(MyDialog):
         parent=None,
     ):
         super().__init__(parent)
-        self.window_title = "Chapter Info"
+        self.window_title = tr("Chapter Info")
         self.state = "no"
         self.messageIcon = QLabel()
-        self.chapter_name_label = QLabel("Chapter Name:")
+        self.chapter_name_label = QLabel(tr("Chapter Name:"))
         self.chapter_name_value = QLabel(str(chapter_name))
 
         self.current_chapter_delay = chapter_delay
 
-        self.chapter_delay_label = QLabel("Chapter Delay:")
+        self.chapter_delay_label = QLabel(tr("Chapter Delay:"))
         self.chapter_delay_spin = QDoubleSpinBox()
         self.chapter_default_delay = chapter_default_value_delay
         self.setup_chapter_delay_spin()
         self.chapter_delay_spin.setEnabled(not disable_edit)
 
-        self.yes_button = QPushButton("OK")
-        self.no_button = QPushButton("Cancel")
-        self.reset_button = QPushButton("Reset To Default")
+        self.yes_button = QPushButton(tr("OK"))
+        self.no_button = QPushButton(tr("Cancel"))
+        self.reset_button = QPushButton(tr("Reset To Default"))
         self.reset_button.setEnabled(not disable_edit)
 
         self.buttons_layout = QHBoxLayout()

@@ -1,22 +1,24 @@
-from PySide6.QtCore import Signal, Qt, QSize, QEvent
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QComboBox
 
 from packages.Startup import GlobalIcons
-from packages.Startup.Options import Options
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
+from packages.Startup.Options import Options
 from packages.Startup.SetupThems import get_dark_palette, get_light_palette
 
 
 class PresetTabComboBox(QComboBox):
     create_new_tab_signal = Signal()
     current_tab_changed_signal = Signal(int)
+    NEW_PRESET_MARKER = "__new__"
 
     def __init__(self, items, activated_preset_id):
         super().__init__()
-        self.hint_when_enabled = "Preset Groups"
+        self.hint_when_enabled = tr("Preset Groups")
         self.name = "Preset"
-        self.hint_when_enabled = "Preset Name"
+        self.hint_when_enabled = tr("Preset Name")
         self.closeOnLineEditClick = False
         self.activated_preset_id = activated_preset_id
         self.setup_items(items=items)
@@ -43,7 +45,7 @@ class PresetTabComboBox(QComboBox):
                 self.addItem(GlobalIcons.SelectedItemIcon, items[item_index])
             else:
                 self.addItem(GlobalIcons.UnSelectedItemIcon, items[item_index])
-        self.addItem(GlobalIcons.PlusIcon, "New Preset")
+        self.addItem(GlobalIcons.PlusIcon, tr("New Preset"), self.NEW_PRESET_MARKER)
 
     def check_selected(self, new_selected):
         new_text = self.itemText(new_selected)
@@ -52,7 +54,7 @@ class PresetTabComboBox(QComboBox):
             self.removeItem(self.count() - 1)
             self.addItem(self.name + " #" + str(self.count() + 1))
             new_text = self.name + " #" + str(self.count() + 1)
-            self.addItem(GlobalIcons.PlusIcon, "New Preset")
+            self.addItem(GlobalIcons.PlusIcon, tr("New Preset"), self.NEW_PRESET_MARKER)
             self.setCurrentIndex(self.count() - 2)
         self.current_tab_changed_signal.emit(new_selected)
 
@@ -106,12 +108,12 @@ class PresetTabComboBox(QComboBox):
             self.activated_preset_id -= 1
 
     def hide_new_tab_option(self):
-        if self.itemText(self.count() - 1).find("New") != -1:
+        if self.count() and self.itemData(self.count() - 1) == self.NEW_PRESET_MARKER:
             self.removeItem(self.count() - 1)
 
     def show_new_tab_option(self):
-        if self.itemText(self.count() - 1).find("New") == -1:
-            self.addItem(GlobalIcons.PlusIcon, "New Preset")
+        if not self.count() or self.itemData(self.count() - 1) != self.NEW_PRESET_MARKER:
+            self.addItem(GlobalIcons.PlusIcon, tr("New Preset"), self.NEW_PRESET_MARKER)
 
     def update_theme_mode_state(self):
         if Options.Dark_Mode:

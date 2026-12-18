@@ -4,6 +4,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from packages.Startup.GlobalFiles import InfoIconPath
 from packages.Startup.GlobalIcons import SettingIcon
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Startup.Options import (
     DEFAULT_SUBTITLE_KARAOKE_EFFECT_KEYWORDS,
@@ -49,21 +51,23 @@ class SettingDialog(MyDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowIcon(SettingIcon)
-        self.setWindowTitle("Options")
+        self.setWindowTitle(tr("Options"))
         self.setMinimumWidth(screen_size.width() // 1.9)
         self.message = QLabel()
         self.extra_message = QLabel()
-        self.yes_button = QPushButton("OK")
-        self.no_button = QPushButton("Cancel")
+        self.yes_button = QPushButton(tr("OK"))
+        self.no_button = QPushButton(tr("Cancel"))
         self.setting_info_text_icon_label = QLabel()
         self.setting_info_text_icon_pixmap = QPixmap(InfoIconPath)
         self.setting_info_text_icon_label.setPixmap(self.setting_info_text_icon_pixmap)
-        self.setting_info_text_label = QLabel("Changes will take effect on next launch")
+        self.setting_info_text_label = QLabel(
+            tr("Changes will take effect on next launch")
+        )
         self.setting_about_button = AboutButton()
 
         self.preset_tabs = []
         self.preset_counter = 0
-        self.preset_tab_label = QLabel("Presets: ")
+        self.preset_tab_label = QLabel(tr("Presets: "))
         self.preset_tab_comboBox = PresetTabComboBox(
             items=get_names_list_of_presets(),
             activated_preset_id=Options.FavoritePresetId,
@@ -71,34 +75,44 @@ class SettingDialog(MyDialog):
         self.preset_tab_delete_button = PresetTabDeleteButton()
         self.preset_tab_rename_button = PresetTabRenameButton()
         self.preset_tab_set_default_button = PresetTabSetDefaultButton()
-        self.preset_tab_ask_on_start_check_box = QCheckBox("Ask for preset on startup")
-        self.karaoke_settings_groupBox = QGroupBox("Subtitle Start-Time Detection")
-        self.karaoke_tag_filter_check_box = QCheckBox(
-            "Detect karaoke lines by {\\k...} override tags"
+        self.preset_tab_ask_on_start_check_box = QCheckBox(
+            tr("Ask for preset on startup")
         )
-        self.karaoke_style_keywords_label = QLabel("Style keywords (comma separated):")
+        self.karaoke_settings_groupBox = QGroupBox(tr("Subtitle Start-Time Detection"))
+        self.karaoke_tag_filter_check_box = QCheckBox(
+            tr("Detect karaoke lines by {\\k...} override tags")
+        )
+        self.karaoke_style_keywords_label = QLabel(
+            tr("Style keywords (comma separated):")
+        )
         self.karaoke_style_keywords_lineEdit = QLineEdit()
         self.karaoke_style_keywords_lineEdit.setToolTip(
-            "Lines whose style contains one of these keywords are treated as karaoke.\n"
-            "Defaults: "
+            tr(
+                "Lines whose style contains one of these keywords are treated as karaoke.\n"
+                "Defaults: "
+            )
             + ", ".join(DEFAULT_SUBTITLE_KARAOKE_STYLE_KEYWORDS)
-            + "\n\nEmpty list = style filter disabled"
+            + tr("\n\nEmpty list = style filter disabled")
         )
-        self.karaoke_style_keywords_reset_button = QPushButton("Reset")
+        self.karaoke_style_keywords_reset_button = QPushButton(tr("Reset"))
         self.karaoke_style_keywords_reset_button.setToolTip(
-            "Restore default style keywords"
+            tr("Restore default style keywords")
         )
-        self.karaoke_effect_keywords_label = QLabel("Effect keywords (comma separated):")
+        self.karaoke_effect_keywords_label = QLabel(
+            tr("Effect keywords (comma separated):")
+        )
         self.karaoke_effect_keywords_lineEdit = QLineEdit()
         self.karaoke_effect_keywords_lineEdit.setToolTip(
-            "Lines whose effect contains one of these keywords are treated as karaoke.\n"
-            "Defaults: "
+            tr(
+                "Lines whose effect contains one of these keywords are treated as karaoke.\n"
+                "Defaults: "
+            )
             + ", ".join(DEFAULT_SUBTITLE_KARAOKE_EFFECT_KEYWORDS)
-            + "\n\nEmpty list = effect filter disabled"
+            + tr("\n\nEmpty list = effect filter disabled")
         )
-        self.karaoke_effect_keywords_reset_button = QPushButton("Reset")
+        self.karaoke_effect_keywords_reset_button = QPushButton(tr("Reset"))
         self.karaoke_effect_keywords_reset_button.setToolTip(
-            "Restore default effect keywords"
+            tr("Restore default effect keywords")
         )
 
         self.karaoke_style_keywords_lineEdit.setText(
@@ -108,47 +122,62 @@ class SettingDialog(MyDialog):
             ", ".join(Options.Subtitle_Karaoke_Effect_Keywords)
         )
         self.karaoke_tag_filter_check_box.setChecked(Options.Subtitle_Karaoke_Tag_Filter)
-        self.window_groupBox = QGroupBox("Main Window")
+        self.window_groupBox = QGroupBox(tr("Main Window"))
         self.remember_window_placement_check_box = QCheckBox(
-            "Remember window size and position"
+            tr("Remember window size and position")
         )
         self.remember_window_placement_check_box.setToolTip(
-            "Save the main window size, position and maximized state on exit "
-            "and restore them on next launch."
+            tr(
+                "Save the main window size, position and maximized state on exit "
+                "and restore them on next launch."
+            )
         )
         self.remember_window_placement_check_box.setChecked(
             Options.Remember_Window_Placement
         )
-        self.track_names_groupBox = QGroupBox("Favorite Subtitle Track Names")
-        self.track_names_label = QLabel("Favorite Subtitle Track Names:")
+        self.language_label = QLabel(tr("Language:"))
+        self.language_comboBox = QComboBox()
+        self.language_comboBox.addItem("English", "en")
+        self.language_comboBox.addItem("Español", "es")
+        language_index = self.language_comboBox.findData(Options.Interface_Language)
+        self.language_comboBox.setCurrentIndex(max(language_index, 0))
+        self.language_comboBox.setToolTip(
+            tr("Interface language. The change takes effect on next launch.")
+        )
+        self.track_names_groupBox = QGroupBox(tr("Favorite Subtitle Track Names"))
+        self.track_names_label = QLabel(tr("Favorite Subtitle Track Names:"))
         self.track_names_preview_lineEdit = QLineEdit()
         self.track_names_preview_lineEdit.setReadOnly(True)
         self.track_names_manage_button = QPushButton()
         self.track_names_manage_button.setIcon(SettingIcon)
-        self.track_names_manage_button.setText("Manage...")
+        self.track_names_manage_button.setText(tr("Manage..."))
         self.track_names_manage_button.setToolTip(
-            "Manage the subtitle track names shown in the Subtitle tab Track Name dropdown"
+            tr(
+                "Manage the subtitle track names shown in the Subtitle tab Track Name dropdown"
+            )
         )
-        self.audio_track_names_groupBox = QGroupBox("Favorite Audio Track Names")
-        self.audio_track_names_label = QLabel("Favorite Audio Track Names:")
+        self.audio_track_names_groupBox = QGroupBox(tr("Favorite Audio Track Names"))
+        self.audio_track_names_label = QLabel(tr("Favorite Audio Track Names:"))
         self.audio_track_names_preview_lineEdit = QLineEdit()
         self.audio_track_names_preview_lineEdit.setReadOnly(True)
         self.audio_track_names_manage_button = QPushButton()
         self.audio_track_names_manage_button.setIcon(SettingIcon)
-        self.audio_track_names_manage_button.setText("Manage...")
+        self.audio_track_names_manage_button.setText(tr("Manage..."))
         self.audio_track_names_manage_button.setToolTip(
-            "Manage the audio track names shown in the Audio tab Track Name dropdown"
+            tr("Manage the audio track names shown in the Audio tab Track Name dropdown")
         )
-        self.video_track_names_groupBox = QGroupBox("Favorite Video Track Names")
-        self.video_track_names_label = QLabel("Favorite Video Track Names:")
+        self.video_track_names_groupBox = QGroupBox(tr("Favorite Video Track Names"))
+        self.video_track_names_label = QLabel(tr("Favorite Video Track Names:"))
         self.video_track_names_preview_lineEdit = QLineEdit()
         self.video_track_names_preview_lineEdit.setReadOnly(True)
         self.video_track_names_manage_button = QPushButton()
         self.video_track_names_manage_button.setIcon(SettingIcon)
-        self.video_track_names_manage_button.setText("Manage...")
+        self.video_track_names_manage_button.setText(tr("Manage..."))
         self.video_track_names_manage_button.setToolTip(
-            "Manage the video track names shown in the Modify Old Tracks "
-            "Track Name dropdown"
+            tr(
+                "Manage the video track names shown in the Modify Old Tracks "
+                "Track Name dropdown"
+            )
         )
         self.update_track_names_preview()
         self.preset_tab_setting_layout = QHBoxLayout()
@@ -206,9 +235,7 @@ class SettingDialog(MyDialog):
         self.track_names_groupBox.setLayout(self.track_names_layout)
 
         self.audio_track_names_layout = QHBoxLayout()
-        self.audio_track_names_layout.addWidget(
-            self.audio_track_names_label, stretch=0
-        )
+        self.audio_track_names_layout.addWidget(self.audio_track_names_label, stretch=0)
         self.audio_track_names_layout.addWidget(
             self.audio_track_names_preview_lineEdit, stretch=1
         )
@@ -219,9 +246,7 @@ class SettingDialog(MyDialog):
         self.audio_track_names_groupBox.setLayout(self.audio_track_names_layout)
 
         self.video_track_names_layout = QHBoxLayout()
-        self.video_track_names_layout.addWidget(
-            self.video_track_names_label, stretch=0
-        )
+        self.video_track_names_layout.addWidget(self.video_track_names_label, stretch=0)
         self.video_track_names_layout.addWidget(
             self.video_track_names_preview_lineEdit, stretch=1
         )
@@ -234,46 +259,46 @@ class SettingDialog(MyDialog):
         self.window_layout = QHBoxLayout()
         self.window_layout.addWidget(self.remember_window_placement_check_box)
         self.window_layout.addStretch(1)
+        self.window_layout.addWidget(self.language_label)
+        self.window_layout.addWidget(self.language_comboBox)
         self.window_layout.setContentsMargins(5, 5, 5, 5)
         self.window_groupBox.setLayout(self.window_layout)
 
-        self.update_groupBox = QGroupBox("Updates")
+        self.update_groupBox = QGroupBox(tr("Updates"))
         self.update_notify_check_box = QCheckBox(
-            "Notify me of new versions on startup"
+            tr("Notify me of new versions on startup")
         )
         self.update_notify_check_box.setToolTip(
-            "Check fork releases on startup via GitHub API"
+            tr("Check fork releases on startup via GitHub API")
         )
         self.update_auto_check_box = QCheckBox(
-            "Check automatically (otherwise only with the button)"
+            tr("Check automatically (otherwise only with the button)")
         )
         self.update_auto_check_box.setToolTip(
-            "When off, no background check runs. Manual check is in About"
+            tr("When off, no background check runs. Manual check is in About")
         )
-        self.update_tools_check_box = QCheckBox("Include MKVToolNix")
+        self.update_tools_check_box = QCheckBox(tr("Include MKVToolNix"))
         self.update_tools_check_box.setToolTip(
-            "Check the MKVToolNix version in use against mkvtoolnix.download"
+            tr("Check the MKVToolNix version in use against mkvtoolnix.download")
         )
         self.update_skipped_label = QLabel("")
-        self.update_clear_skipped_button = QPushButton("Clear")
+        self.update_clear_skipped_button = QPushButton(tr("Clear"))
         self.update_clear_skipped_button.setToolTip(
-            "Forget the skipped version and notify again"
+            tr("Forget the skipped version and notify again")
         )
         self.update_skipped_row = QHBoxLayout()
         self.update_skipped_row.addWidget(self.update_skipped_label, stretch=1)
         self.update_skipped_row.addWidget(self.update_clear_skipped_button)
         self.update_tools_skipped_label = QLabel("")
-        self.update_clear_tools_skipped_button = QPushButton("Clear")
+        self.update_clear_tools_skipped_button = QPushButton(tr("Clear"))
         self.update_clear_tools_skipped_button.setToolTip(
-            "Forget the skipped MKVToolNix version and notify again"
+            tr("Forget the skipped MKVToolNix version and notify again")
         )
         self.update_tools_skipped_row = QHBoxLayout()
         self.update_tools_skipped_row.addWidget(
             self.update_tools_skipped_label, stretch=1
         )
-        self.update_tools_skipped_row.addWidget(
-            self.update_clear_tools_skipped_button
-        )
+        self.update_tools_skipped_row.addWidget(self.update_clear_tools_skipped_button)
         self.update_layout = QVBoxLayout()
         self.update_layout.addWidget(self.update_notify_check_box)
         self.update_layout.addWidget(self.update_auto_check_box)
@@ -288,36 +313,42 @@ class SettingDialog(MyDialog):
         self.refresh_update_skipped_label()
         self.refresh_tools_skipped_label()
 
-        self.caches_groupBox = QGroupBox("Caches (cleaned on startup)")
-        self.compare_fast_check_box = QCheckBox("Fast subtitle extraction (comparator)")
+        self.caches_groupBox = QGroupBox(tr("Caches (cleaned on startup)"))
+        self.compare_fast_check_box = QCheckBox(
+            tr("Fast subtitle extraction (comparator)")
+        )
         self.compare_fast_check_box.setToolTip(
-            "Read only subtitle blocks instead of the whole file. "
-            "Falls back to mkvextract when it fails."
+            tr(
+                "Read only subtitle blocks instead of the whole file. "
+                "Falls back to mkvextract when it fails."
+            )
         )
         self.compare_fast_check_box.setChecked(Options.Compare_Fast_Extract)
         self.compare_cache_age_spin = QSpinBox()
         self.compare_cache_age_spin.setRange(1, 365)
         self.compare_cache_age_spin.setValue(Options.Compare_Cache_Max_Age_Days)
         self.compare_cache_age_spin.setToolTip(
-            "Delete comparator extractions older than this (days)"
+            tr("Delete comparator extractions older than this (days)")
         )
-        self.compare_cache_clear_button = QPushButton("Clear now")
+        self.compare_cache_clear_button = QPushButton(tr("Clear now"))
         self.compare_cache_info_label = QLabel("")
         self.font_cache_age_spin = QSpinBox()
         self.font_cache_age_spin.setRange(1, 90)
         self.font_cache_age_spin.setValue(Options.Font_Cache_Max_Age_Days)
         self.font_cache_age_spin.setToolTip(
-            "Delete font-analysis caches older than this (days)"
+            tr("Delete font-analysis caches older than this (days)")
         )
-        self.font_cache_clear_button = QPushButton("Clear now")
+        self.font_cache_clear_button = QPushButton(tr("Clear now"))
         self.font_cache_info_label = QLabel("")
         self.caches_layout = QGridLayout()
         self.caches_layout.addWidget(self.compare_fast_check_box, 0, 0, 1, 4)
-        self.caches_layout.addWidget(QLabel("Comparator cache: older than (days)"), 1, 0)
+        self.caches_layout.addWidget(
+            QLabel(tr("Comparator cache: older than (days)")), 1, 0
+        )
         self.caches_layout.addWidget(self.compare_cache_age_spin, 1, 1)
         self.caches_layout.addWidget(self.compare_cache_info_label, 1, 2)
         self.caches_layout.addWidget(self.compare_cache_clear_button, 1, 3)
-        self.caches_layout.addWidget(QLabel("Font cache: older than (days)"), 2, 0)
+        self.caches_layout.addWidget(QLabel(tr("Font cache: older than (days)")), 2, 0)
         self.caches_layout.addWidget(self.font_cache_age_spin, 2, 1)
         self.caches_layout.addWidget(self.font_cache_info_label, 2, 2)
         self.caches_layout.addWidget(self.font_cache_clear_button, 2, 3)
@@ -351,9 +382,9 @@ class SettingDialog(MyDialog):
         self.track_names_page_layout.addWidget(self.video_track_names_groupBox)
         self.track_names_page_layout.addStretch(stretch=1)
         self.track_names_page.setLayout(self.track_names_page_layout)
-        self.options_tabs.addTab(self.presets_page, "Presets")
-        self.options_tabs.addTab(self.general_page, "General")
-        self.options_tabs.addTab(self.track_names_page, "Track Names")
+        self.options_tabs.addTab(self.presets_page, tr("Presets"))
+        self.options_tabs.addTab(self.general_page, tr("General"))
+        self.options_tabs.addTab(self.track_names_page, tr("Track Names"))
         self.main_layout.addWidget(self.options_tabs, 0, 0, 1, 1)
         self.preset_editor_layout.addWidget(self.current_preset_tab)
         self.main_layout.addLayout(self.setting_info_layout, 1, 0, 1, 1)
@@ -414,15 +445,11 @@ class SettingDialog(MyDialog):
         self.video_track_names_manage_button.clicked.connect(
             self.manage_video_track_names_button_clicked
         )
-        self.update_clear_skipped_button.clicked.connect(
-            self.clear_skipped_version
-        )
+        self.update_clear_skipped_button.clicked.connect(self.clear_skipped_version)
         self.update_clear_tools_skipped_button.clicked.connect(
             self.clear_tools_skipped_version
         )
-        self.compare_cache_clear_button.clicked.connect(
-            self.clear_compare_cache_now
-        )
+        self.compare_cache_clear_button.clicked.connect(self.clear_compare_cache_now)
         self.font_cache_clear_button.clicked.connect(self.clear_font_cache_now)
 
     def update_track_names_preview(self):
@@ -476,16 +503,20 @@ class SettingDialog(MyDialog):
     def refresh_update_skipped_label(self) -> None:
         skipped = (Options.Update_Skipped_Version or "").strip()
         if skipped:
-            self.update_skipped_label.setText(f"Skipped version: {skipped}")
+            self.update_skipped_label.setText(
+                tr("Skipped version: {version}", version=skipped)
+            )
         else:
-            self.update_skipped_label.setText("Skipped version: none")
+            self.update_skipped_label.setText(tr("Skipped version: none"))
 
     def refresh_tools_skipped_label(self) -> None:
         skipped = (Options.Update_Tools_Skipped_Version or "").strip()
         if skipped:
-            self.update_tools_skipped_label.setText(f"Skipped tools: {skipped}")
+            self.update_tools_skipped_label.setText(
+                tr("Skipped tools: {version}", version=skipped)
+            )
         else:
-            self.update_tools_skipped_label.setText("Skipped tools: none")
+            self.update_tools_skipped_label.setText(tr("Skipped tools: none"))
 
     def clear_skipped_version(self) -> None:
         Options.Update_Skipped_Version = ""
@@ -503,10 +534,14 @@ class SettingDialog(MyDialog):
 
             n, size = self._folder_usage(compare_cache_dir())
             self.compare_cache_info_label.setText(
-                f"Comparator cache: {n} files ({size / 1048576:.1f} MB)"
+                tr(
+                    "Comparator cache: {count} files ({size:.1f} MB)",
+                    count=n,
+                    size=size / 1048576,
+                )
             )
         except Exception:
-            self.compare_cache_info_label.setText("Comparator cache: unknown")
+            self.compare_cache_info_label.setText(tr("Comparator cache: unknown"))
         try:
             n, size = (0, 0)
             for folder in self._font_cache_folders():
@@ -514,10 +549,14 @@ class SettingDialog(MyDialog):
                 n += count
                 size += total
             self.font_cache_info_label.setText(
-                f"Font cache: {n} files ({size / 1048576:.1f} MB)"
+                tr(
+                    "Font cache: {count} files ({size:.1f} MB)",
+                    count=n,
+                    size=size / 1048576,
+                )
             )
         except Exception:
-            self.font_cache_info_label.setText("Font cache: unknown")
+            self.font_cache_info_label.setText(tr("Font cache: unknown"))
 
     @staticmethod
     def _font_cache_folders():
@@ -555,10 +594,14 @@ class SettingDialog(MyDialog):
             n, mb = cleanup_compare_cache(int(self.compare_cache_age_spin.value()))
             self.refresh_cache_labels()
             self.compare_cache_info_label.setText(
-                f"Comparator cache: cleared {n} files ({mb:.1f} MB)"
+                tr(
+                    "Comparator cache: cleared {count} files ({size:.1f} MB)",
+                    count=n,
+                    size=mb,
+                )
             )
         except Exception as e:
-            self.compare_cache_info_label.setText(f"Clear failed: {e}")
+            self.compare_cache_info_label.setText(tr("Clear failed: {error}", error=e))
 
     def clear_font_cache_now(self) -> None:
         try:
@@ -566,19 +609,19 @@ class SettingDialog(MyDialog):
                 cleanup_old_font_caches,
             )
 
-            before_n, before_size = self._folder_usage(
-                self._font_cache_folders()
-            )
+            before_n, before_size = self._folder_usage(self._font_cache_folders())
             cleanup_old_font_caches(int(self.font_cache_age_spin.value()))
             after_n, after_size = self._folder_usage(self._font_cache_folders())
             self.refresh_cache_labels()
             self.font_cache_info_label.setText(
-                "Font cache: cleared "
-                f"{before_n - after_n} files "
-                f"({(before_size - after_size) / 1048576:.1f} MB)"
+                tr(
+                    "Font cache: cleared {count} files ({size:.1f} MB)",
+                    count=before_n - after_n,
+                    size=(before_size - after_size) / 1048576,
+                )
             )
         except Exception as e:
-            self.font_cache_info_label.setText(f"Clear failed: {e}")
+            self.font_cache_info_label.setText(tr("Clear failed: {error}", error=e))
 
     def reset_karaoke_style_keywords(self):
         self.karaoke_style_keywords_lineEdit.setText(
@@ -625,6 +668,8 @@ class SettingDialog(MyDialog):
         Options.Remember_Window_Placement = (
             self.remember_window_placement_check_box.isChecked()
         )
+        language = self.language_comboBox.currentData()
+        Options.Interface_Language = language if language in ("en", "es") else "en"
         Options.Update_Check_Enabled = self.update_notify_check_box.isChecked()
         Options.Update_Check_Auto = self.update_auto_check_box.isChecked()
         Options.Update_Check_Tools_Enabled = self.update_tools_check_box.isChecked()

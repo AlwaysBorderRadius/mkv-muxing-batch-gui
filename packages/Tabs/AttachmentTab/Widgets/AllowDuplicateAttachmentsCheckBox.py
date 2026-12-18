@@ -1,13 +1,14 @@
 from PySide6.QtWidgets import QCheckBox
 
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 
 
 class AllowDuplicateAttachmentsCheckBox(QCheckBox):
     def __init__(self):
         super().__init__()
-        self.hint_when_enabled = "Allow Attachments Duplicates"
-        self.setText("Allow Duplicates")
+        self.hint_when_enabled = tr("Allow Attachments Duplicates")
+        self.setText(tr("Allow Duplicates"))
         self.toggled.connect(self.change_global_allow_duplicate_attachments)
 
     # noinspection PyMethodMayBeStatic

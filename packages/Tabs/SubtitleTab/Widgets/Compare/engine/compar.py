@@ -1,4 +1,5 @@
 """Comparison engine, SubtitleEdit style: time-anchored align + word diff."""
+
 import difflib
 import re
 from collections import Counter
@@ -8,6 +9,14 @@ try:
     from .subs import normalize_text
 except ImportError:
     from subs import normalize_text
+
+try:
+    from packages.Startup.I18n import tr
+except ImportError:  # pragma: no cover - direct engine path fallback
+
+    def tr(text: str, **params: object) -> str:
+        return text.format(**params) if params else text
+
 
 KIND_LABEL = {
     "equal": "Igual",
@@ -27,9 +36,15 @@ MIN_OFFSET_ANCHORS = 5
 
 
 class Options:
-    def __init__(self, ignore_formatting=True, ignore_whitespace=False,
-                 ignore_numbering=True, tolerance_ms=500, show_codes=False,
-                 pair_identical_slots=False):
+    def __init__(
+        self,
+        ignore_formatting=True,
+        ignore_whitespace=False,
+        ignore_numbering=True,
+        tolerance_ms=500,
+        show_codes=False,
+        pair_identical_slots=False,
+    ):
         self.ignore_formatting = ignore_formatting
         self.ignore_whitespace = ignore_whitespace
         self.ignore_numbering = ignore_numbering
@@ -43,9 +58,20 @@ class Options:
 
 
 class Pair:
-    __slots__ = ("a_idx", "b_idx", "a", "b", "kind",
-                 "d_start", "d_end", "time_diff",
-                 "a_num", "b_num", "a_moved", "b_moved")
+    __slots__ = (
+        "a_idx",
+        "b_idx",
+        "a",
+        "b",
+        "kind",
+        "d_start",
+        "d_end",
+        "time_diff",
+        "a_num",
+        "b_num",
+        "a_moved",
+        "b_moved",
+    )
 
     def __init__(self, a_idx, b_idx, a, b, kind="equal"):
         self.a_idx = a_idx
@@ -547,8 +573,7 @@ def _order_cues(cues):
     n = len(cues)
     starts = [c.start for c in cues]
     file_moved = [
-        (k > 0 and starts[k] < starts[k - 1])
-        or (k + 1 < n and starts[k + 1] < starts[k])
+        (k > 0 and starts[k] < starts[k - 1]) or (k + 1 < n and starts[k + 1] < starts[k])
         for k in range(n)
     ]
     order = sorted(range(n), key=lambda k: (cues[k].start, cues[k].end, k))
@@ -611,8 +636,13 @@ def stats(pairs):
 
 
 def summary_line(s):
-    return (f'{s["modified"]} modificados, {s["added"]} añadidos, '
-            f'{s["removed"]} eliminados, {s["resync"]} resync')
+    return tr(
+        "{modified} modified, {added} added, {removed} removed, {resync} resync",
+        modified=s["modified"],
+        added=s["added"],
+        removed=s["removed"],
+        resync=s["resync"],
+    )
 
 
 def delta_str(ms):

@@ -1,20 +1,21 @@
 # import faulthandler
 from PySide6.QtWidgets import (
-    QWidget,
-    QGroupBox,
-    QVBoxLayout,
-    QStyleFactory,
     QGridLayout,
+    QGroupBox,
     QLabel,
+    QStyleFactory,
+    QVBoxLayout,
+    QWidget,
 )
 
-from packages.Startup.Options import Options
+from packages.Startup.I18n import tr
 from packages.Startup.MainApplication import get_dark_palette, get_light_palette
+from packages.Startup.Options import Options
 from packages.Startup.PreDefined import (
-    AllVideosExtensions,
-    AllSubtitlesExtensions,
     AllAudiosExtensions,
     AllChapterExtensions,
+    AllSubtitlesExtensions,
+    AllVideosExtensions,
 )
 from packages.Tabs.SettingTab.Widgets.DefaultDirectoryLayout import DefaultDirectoryLayout
 from packages.Tabs.SettingTab.Widgets.DefaultExtensionsLayout import (
@@ -119,7 +120,7 @@ class PresetTabWidget(QWidget):
 
     def setup_default_directories_groupBox(self):
         self.default_directories_groupBox.setStyle(try_to_create_windows_vista_style())
-        self.default_directories_groupBox.setTitle("Default Directories")
+        self.default_directories_groupBox.setTitle(tr("Default Directories"))
         self.default_directories_groupBox.setLayout(self.default_directories_layout)
         if Options.Dark_Mode:
             self.default_directories_groupBox.setPalette(get_dark_palette())
@@ -128,7 +129,7 @@ class PresetTabWidget(QWidget):
 
     def setup_default_extensions_groupBox(self):
         self.default_extensions_groupBox.setStyle(try_to_create_windows_vista_style())
-        self.default_extensions_groupBox.setTitle("Default Extensions")
+        self.default_extensions_groupBox.setTitle(tr("Default Extensions"))
         self.default_extensions_groupBox.setLayout(self.default_extensions_layout)
         if Options.Dark_Mode:
             self.default_extensions_groupBox.setPalette(get_dark_palette())
@@ -137,7 +138,7 @@ class PresetTabWidget(QWidget):
 
     def setup_default_languages_groupBox(self):
         self.default_languages_groupBox.setStyle(try_to_create_windows_vista_style())
-        self.default_languages_groupBox.setTitle("Favorite Languages List")
+        self.default_languages_groupBox.setTitle(tr("Favorite Languages List"))
         self.default_languages_groupBox.setLayout(self.default_languages_layout)
         if Options.Dark_Mode:
             self.default_languages_groupBox.setPalette(get_dark_palette())

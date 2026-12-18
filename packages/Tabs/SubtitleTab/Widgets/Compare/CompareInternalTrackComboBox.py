@@ -1,5 +1,6 @@
 from PySide6.QtWidgets import QComboBox
 
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.SubtitleTab.Widgets.Compare.session_builder import (
@@ -22,8 +23,10 @@ class CompareInternalTrackComboBox(QComboBox):
         self.setMaxVisibleItems(12)
         self.setStyleSheet("QComboBox { combobox-popup: 0; }")
         self.setToolTip(
-            "Internal subtitle track used as reference (A).\n"
-            "None = this batch is skipped by the compare window."
+            tr(
+                "Internal subtitle track used as reference (A).\n"
+                "None = this batch is skipped by the compare window."
+            )
         )
         self.refresh_tracks()
         self.currentIndexChanged.connect(self._on_index_changed)
@@ -33,7 +36,7 @@ class CompareInternalTrackComboBox(QComboBox):
         self.blockSignals(True)
         try:
             self.clear()
-            self.addItem("Sin comparar", userData=None)
+            self.addItem(tr("Do not compare"), userData=None)
             for tid, label in self._collect_tracks():
                 self.addItem(label, userData=tid)
             if current is None:
@@ -48,10 +51,7 @@ class CompareInternalTrackComboBox(QComboBox):
     @staticmethod
     def _collect_tracks() -> list[tuple[str, str]]:
         """Union of internal subtitle tracks across loaded videos."""
-        return [
-            (entry["tid"], entry["label"])
-            for entry in collect_embedded_tracks()
-        ]
+        return [(entry["tid"], entry["label"]) for entry in collect_embedded_tracks()]
 
     def set_tid(self, tid: str | None) -> None:
         idx = 0 if tid is None else self.findData(str(tid))
@@ -70,6 +70,8 @@ class CompareInternalTrackComboBox(QComboBox):
     def _update_tooltip(self) -> None:
         tid = GlobalSetting.SUBTITLE_COMPARE_INTERNAL_TID.get(self.tab_index)
         if tid is None:
-            self.setToolTip("Sin comparar: this batch is skipped by the compare window.")
+            self.setToolTip(
+                tr("Do not compare: this batch is skipped by the compare window.")
+            )
         else:
-            self.setToolTip(f"Compare against internal TID {tid} (A).")
+            self.setToolTip(tr("Compare against internal TID {tid} (A).", tid=tid))

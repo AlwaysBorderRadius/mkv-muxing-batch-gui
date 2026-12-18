@@ -1,5 +1,6 @@
 from PySide6.QtWidgets import QCheckBox
 
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 
 
@@ -8,11 +9,13 @@ class AudioSetOriginalLanguageCheckBox(QCheckBox):
         super().__init__()
         self.tab_index = tab_index
         self.hint_when_enabled = ""
-        self.setText("Original Language")
+        self.setText(tr("Original Language"))
         self.stateChanged.connect(self.change_global_audio_set_original_language)
         self.setToolTip(
-            "<nobr>Mark this audio track as being in the content's original "
-            "language<br>(not a translation/dub)"
+            tr(
+                "<nobr>Mark this audio track as being in the content's original "
+                "language<br>(not a translation/dub)"
+            )
         )
 
     def change_global_audio_set_original_language(self):

@@ -1,6 +1,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox
 
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Startup.Options import Options
 from packages.Tabs.GlobalSetting import GlobalSetting
@@ -15,9 +16,9 @@ class AudioTrackNameComboBox(QComboBox):
         self.setMinimumWidth(screen_size.width() // 10)
         self.setMaximumWidth(screen_size.width() // 8)
         self.lineEdit().setClearButtonEnabled(True)
-        self.lineEdit().setPlaceholderText("Audio Track Name")
+        self.lineEdit().setPlaceholderText(tr("Audio Track Name"))
         self.setMaxVisibleItems(8)
-        self.setToolTip("Audio Track Name")
+        self.setToolTip(tr("Audio Track Name"))
         self.refresh_favorites()
         self.currentTextChanged.connect(self.change_global_audio_track_name)
 

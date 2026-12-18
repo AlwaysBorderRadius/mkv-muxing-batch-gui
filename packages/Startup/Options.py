@@ -78,6 +78,7 @@ class Options(QWidget):
     CurrentPreset = SingleDefaultPresetsData()
     FavoritePresetId = 0
     Dark_Mode = False
+    Interface_Language = "en"
     Remember_Window_Placement = False
     Main_Window_Geometry = {}
     Main_Window_Maximized = False
@@ -164,6 +165,7 @@ def save_options():
         "Presets": default_presets_data,
         "FavoritePresetId": Options.FavoritePresetId,
         "Dark_Mode": Options.Dark_Mode,
+        "Interface_Language": Options.Interface_Language,
         "Remember_Window_Placement": Options.Remember_Window_Placement,
         "Main_Window_Geometry": Options.Main_Window_Geometry,
         "Main_Window_Maximized": Options.Main_Window_Maximized,
@@ -300,6 +302,11 @@ def read_option_file(option_file):
             Options.Dark_Mode = get_data_from_json(
                 json_data=data, attribute="Dark_Mode", default_value=False
             )
+            Options.Interface_Language = get_data_from_json(
+                json_data=data, attribute="Interface_Language", default_value="en"
+            )
+            if Options.Interface_Language not in ("en", "es"):
+                Options.Interface_Language = "en"
             Options.Remember_Window_Placement = get_data_from_json(
                 json_data=data,
                 attribute="Remember_Window_Placement",

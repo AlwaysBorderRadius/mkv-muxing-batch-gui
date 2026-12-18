@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QWidget
 
 from packages.Startup import GlobalFiles
 from packages.Startup.FileTitle import FILE_TITLE_KEEP
+from packages.Startup.I18n import tr
 from packages.Startup.PreDefined import (
     display_or_raw,
     effective_track_language,
@@ -183,21 +184,12 @@ def refresh_old_tracks_info_as_bulk(tracks_info: list[list[SingleOldTrackData]])
             ):
                 temp_old_track_data.language = "[Old]"
                 temp_old_track_data.language_code = "[Old]"
-            if (
-                temp_old_track_data.is_enabled
-                != other_track.is_enabled
-            ):
+            if temp_old_track_data.is_enabled != other_track.is_enabled:
                 temp_old_track_data.is_enabled = False
-            if (
-                temp_old_track_data.is_default
-                != other_track.is_default
-            ):
+            if temp_old_track_data.is_default != other_track.is_default:
                 # None -> partially checked: mixed across videos, keep visible
                 temp_old_track_data.is_default = None
-            if (
-                temp_old_track_data.is_forced
-                != other_track.is_forced
-            ):
+            if temp_old_track_data.is_forced != other_track.is_forced:
                 # None -> partially checked: mixed across videos, keep visible
                 temp_old_track_data.is_forced = None
         tracks_bulk_data[track_id] = temp_old_track_data
@@ -237,9 +229,7 @@ def refresh_old_tracks_info(track_type):
                     display, fallback_raw=raw_code
                 )
                 new_track.codec = str(track.get("codec") or "")
-                new_track.channels = str(
-                    track["properties"].get("audio_channels") or ""
-                )
+                new_track.channels = str(track["properties"].get("audio_channels") or "")
                 name = str(
                     get_attribute(
                         data=track["properties"],
@@ -418,7 +408,7 @@ class GlobalSetting(QWidget):
     JOB_QUEUE_FINISHED = False
     MUXING_ON = False
     LogFilePath = ""
-    DISABLE_TOOLTIP = "<b>[Disabled]</b> because job queue has unfinished job(s)"
+    DISABLE_TOOLTIP = tr("<b>[Disabled]</b> because job queue has unfinished job(s)")
 
     def __init__(self):
         super().__init__()

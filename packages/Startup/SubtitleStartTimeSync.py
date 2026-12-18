@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
 
 SUBTITLE_CUE_CACHE_MAXSIZE = 256
@@ -151,9 +152,7 @@ def _first_ass_start_ms(text: str) -> list[CueCandidate]:
     cues = []
     for line in text.splitlines():
         stripped = line.strip()
-        if not (
-            stripped.startswith("Dialogue:") or stripped.startswith("Comment:")
-        ):
+        if not (stripped.startswith("Dialogue:") or stripped.startswith("Comment:")):
             continue
         is_dialogue = stripped.startswith("Dialogue:")
         parsed = _parse_ass_dialogue_fields(stripped)
@@ -323,16 +322,21 @@ def compute_start_time_sync_delays(
     if reference_start_ms is None:
         reference_name = Path(file_absolute_paths[reference_position]).name
         warnings.append(
-            'Reference subtitle "' + reference_name + '" is not supported or unreadable'
+            tr(
+                'Reference subtitle "{name}" is not supported or unreadable',
+                name=reference_name,
+            )
         )
         return new_delays, warnings
     if reference_is_fallback:
         reference_name = Path(file_absolute_paths[reference_position]).name
         warnings.append(
-            'Subtitle "'
-            + reference_name
-            + '" looks like karaoke/sign lines, the earliest line was used as '
-            "start-time, review it with the Review Start Lines button"
+            tr(
+                'Subtitle "{name}" looks like karaoke/sign lines, the earliest '
+                "line was used as start-time, review it with the Review Start "
+                "Lines button",
+                name=reference_name,
+            )
         )
     reference_delay_ms = round(float(current_delays_seconds[reference_position]) * 1000)
     target_start_ms = reference_start_ms + reference_delay_ms
@@ -347,18 +351,22 @@ def compute_start_time_sync_delays(
         if this_start_ms is None:
             this_name = Path(file_absolute_paths[position]).name
             warnings.append(
-                'Subtitle "'
-                + this_name
-                + '" is not supported or unreadable, it was not synchronized'
+                tr(
+                    'Subtitle "{name}" is not supported or unreadable, '
+                    "it was not synchronized",
+                    name=this_name,
+                )
             )
             continue
         if this_is_fallback:
             this_name = Path(file_absolute_paths[position]).name
             warnings.append(
-                'Subtitle "'
-                + this_name
-                + '" looks like karaoke/sign lines, the earliest line was used as '
-                "start-time, review it with the Review Start Lines button"
+                tr(
+                    'Subtitle "{name}" looks like karaoke/sign lines, the '
+                    "earliest line was used as start-time, review it with "
+                    "the Review Start Lines button",
+                    name=this_name,
+                )
             )
         new_delays[position] = round((target_start_ms - this_start_ms) / 1000.0, 5)
     return new_delays, warnings

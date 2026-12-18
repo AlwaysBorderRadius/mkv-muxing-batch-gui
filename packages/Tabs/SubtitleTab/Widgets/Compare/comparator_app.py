@@ -5,6 +5,7 @@ reads result.json. The web UI is viewer-only (no file management);
 it starts empty and the user picks episodes or bulk-compares.
 The process exits(2) without --session.
 """
+
 import argparse
 import hashlib
 import json
@@ -15,12 +16,29 @@ import threading
 import time
 
 if "__file__" in globals():
-    _HERE = os.path.dirname(os.path.abspath(__file__))
+    _FILE_DIR = os.path.dirname(os.path.abspath(__file__))
 else:
-    _HERE = os.getcwd()
+    _FILE_DIR = os.getcwd()
 if getattr(sys, "frozen", False):
-    # Frozen second executable: resources live next to the exe.
-    _HERE = os.path.dirname(os.path.abspath(sys.executable))
+    # Frozen second executable: bundled assets may live next to the exe or
+    # under the packages tree copied by setup.py.
+    _EXE_DIR = os.path.dirname(os.path.abspath(sys.executable))
+    _FROZEN_PKG_DIR = os.path.join(
+        _EXE_DIR, "packages", "Tabs", "SubtitleTab", "Widgets", "Compare"
+    )
+    _HERE = _EXE_DIR
+    for _candidate in (
+        _EXE_DIR,
+        _FROZEN_PKG_DIR,
+        os.path.join(
+            _EXE_DIR, "lib", "packages", "Tabs", "SubtitleTab", "Widgets", "Compare"
+        ),
+    ):
+        if os.path.isdir(os.path.join(_candidate, "web")):
+            _HERE = _candidate
+            break
+else:
+    _HERE = _FILE_DIR
 _ENGINE = os.path.join(_HERE, "engine")
 if _ENGINE not in sys.path:
     sys.path.insert(0, _ENGINE)
@@ -31,6 +49,26 @@ try:
     import webview
 except ImportError:
     webview = None
+
+try:
+    from packages.Startup.I18n import catalog_snapshot, set_language, tr
+except ImportError:
+    _SOURCE_ROOT = os.path.abspath(os.path.join(_HERE, "..", "..", "..", "..", ".."))
+    if _SOURCE_ROOT not in sys.path:
+        sys.path.insert(0, _SOURCE_ROOT)
+    try:
+        from packages.Startup.I18n import catalog_snapshot, set_language, tr
+    except ImportError:  # pragma: no cover - last-resort standalone fallback
+
+        def tr(text, **params):
+            return text.format(**params) if params else text
+
+        def set_language(_language):
+            return None
+
+        def catalog_snapshot():
+            return "en", {}
+
 
 import compar
 from compar import Options
@@ -101,9 +139,7 @@ def cleanup_cache(max_age_days=None):
             pass
     try:
         remaining = sorted(
-            (m, p)
-            for m, p in entries
-            if os.path.isfile(p) and not p.endswith(".part")
+            (m, p) for m, p in entries if os.path.isfile(p) and not p.endswith(".part")
         )
         for _, fp in remaining[:-CACHE_MAX_FILES]:
             try:
@@ -203,6 +239,7 @@ def _load_free_session_file(data):
             "b": str(selection.get("b") or ""),
         },
         "tool_dir": str(data.get("tool_dir") or ""),
+        "lang": str(data.get("lang") or "en"),
         "options": options,
     }
 
@@ -279,7 +316,11 @@ def load_session_file(path):
     options = data.get("options", {})
     if not isinstance(options, dict):
         options = {}
-    return {"batches": out, "options": options}
+    return {
+        "batches": out,
+        "options": options,
+        "lang": str(data.get("lang") or "en"),
+    }
 
 
 class EpisodeResult:
@@ -321,8 +362,7 @@ def pair_to_dict(p, show_codes=False):
     delta = None
     if p.time_diff:
         delta = (
-            f"[\u0394 {compar.delta_str(p.d_start)} / "
-            f"{compar.delta_str(p.d_end)}]"
+            f"[\u0394 {compar.delta_str(p.d_start)} / " f"{compar.delta_str(p.d_end)}]"
         )
     return {
         "kind": p.kind,
@@ -396,15 +436,11 @@ class Api:
     def _set_default_options(self, options) -> None:
         self._default_opts = dict(options or {})
         try:
-            self._cache_ttl_days = max(
-                1, int(self._default_opts.get("cacheTtl", 7))
-            )
+            self._cache_ttl_days = max(1, int(self._default_opts.get("cacheTtl", 7)))
         except (TypeError, ValueError):
             self._cache_ttl_days = CACHE_TTL_DAYS
 
-    def load_free_session(
-        self, data, result_path=None, options=None, session_path=None
-    ):
+    def load_free_session(self, data, result_path=None, options=None, session_path=None):
         """Preload a free-comparison catalog (no session/compare yet)."""
         self._mode = "free"
         self._result_path = result_path
@@ -569,7 +605,7 @@ class Api:
         if count <= 0:
             return None
         return {
-            "label": "Comparación libre",
+            "label": tr("Free comparison"),
             "lang": "",
             "paths_a": paths_a[:count],
             "paths_b": paths_b[:count],
@@ -610,19 +646,17 @@ class Api:
 
     def ui_free_select(self, source_a, source_b, seq=None):
         if self._mode != "free":
-            return {"error": "Sólo disponible en comparación libre."}
+            return {"error": tr("Only available in free comparison.")}
         source_a = str(source_a or "")
         source_b = str(source_b or "")
         if not self._free_valid_selection(source_a, source_b):
-            return {"error": "Elige dos fuentes distintas."}
+            return {"error": tr("Choose two different sources.")}
         try:
             seq_val = int(seq) if seq is not None else None
         except (TypeError, ValueError):
             seq_val = None
         with self._lock:
-            stale = (
-                seq_val is not None and seq_val < self._free_select_seq
-            )
+            stale = seq_val is not None and seq_val < self._free_select_seq
             if not stale and seq_val is not None:
                 self._free_select_seq = seq_val
         if stale:
@@ -630,7 +664,7 @@ class Api:
         # Source descriptors are cheap; resolve side tracks later in workers.
         entry = self._prepare_free_batch(source_a, source_b)
         if entry is None:
-            return {"error": "Sin parejas para estas fuentes."}
+            return {"error": tr("No pairs for these sources.")}
         with self._lock:
             if seq_val is None or seq_val == self._free_select_seq:
                 self._free_selection = {"a": source_a, "b": source_b}
@@ -663,8 +697,7 @@ class Api:
                 b["chosen_track"] = t
                 return
 
-    def load_batches(self, batches, result_path=None, options=None,
-                     session_path=None):
+    def load_batches(self, batches, result_path=None, options=None, session_path=None):
         """Preload batches from session.json. No compare starts here."""
         self._mode = "replace"
         self._result_path = result_path
@@ -740,7 +773,7 @@ class Api:
     def ui_select_batch(self, key):
         key = str(key)
         if key not in self._batches:
-            return {"error": f"Batch desconocido: {key}"}
+            return {"error": tr("Unknown batch: {key}", key=key)}
         with self._lock:
             self._stash_active()
             self._active_key = key
@@ -754,9 +787,9 @@ class Api:
         mm = find_exe("mkvmerge.exe")
         me = find_exe("mkvextract.exe")
         if not mm:
-            return "mkvmerge not found — install MKVToolNix"
+            return tr("mkvmerge not found — install MKVToolNix")
         if not me:
-            return "mkvmerge ok, but mkvextract missing (install MKVToolNix)"
+            return tr("mkvmerge ok, but mkvextract missing (install MKVToolNix)")
         return ""
 
     def _active_batch(self):
@@ -768,9 +801,7 @@ class Api:
         b = self._active_batch()
         track = (b or {}).get("chosen_track")
         pairs = (
-            self._shorts(
-                self._batch_pairs(b), (b or {}).get("episode_paths")
-            )
+            self._shorts(self._batch_pairs(b), (b or {}).get("episode_paths"))
             if b
             else []
         )
@@ -798,9 +829,7 @@ class Api:
             if b is None:
                 return {"key": key, "marked": 0, "episodes": []}
             s = b.get("session")
-            pairs = (
-                list(s.get("pairs", [])) if s is not None else self._batch_pairs(b)
-            )
+            pairs = list(s.get("pairs", [])) if s is not None else self._batch_pairs(b)
             if s is not None:
                 marks = s.get("replace", {}) or {}
                 cache = s.get("cache", {}) or {}
@@ -832,6 +861,11 @@ class Api:
                     }
                 )
         return {"key": key, "marked": marked, "episodes": episodes}
+
+    def ui_i18n(self):
+        """Return active language and catalog for the web viewer."""
+        language, strings = catalog_snapshot()
+        return {"lang": language, "strings": strings}
 
     def ui_get_options(self):
         with self._lock:
@@ -913,7 +947,7 @@ class Api:
         try:
             tol = max(0, int(opts.get("tol", 500) or 0))
         except (TypeError, ValueError):
-            return None, {"error": "Tolerancia no válida (tiene que ser un número)"}
+            return None, {"error": tr("Invalid tolerance (must be a number)")}
         opt = Options(
             bool(opts.get("fmt", True)),
             bool(opts.get("ws", False)),
@@ -951,16 +985,16 @@ class Api:
             "replace_meta": {},
             "fast": bool((opts or {}).get("fast", True)),
             "owner": owner if owner is not None else self._active_key,
-            "track": track
-            if track is not None
-            else (self._active_batch() or {}).get("chosen_track"),
+            "track": (
+                track
+                if track is not None
+                else (self._active_batch() or {}).get("chosen_track")
+            ),
             "mode": mode,
             "chosen_a": chosen_a,
             "chosen_b": chosen_b,
             "episode_paths": (
-                [str(p) for p in episode_paths[: len(pairs)]]
-                if episode_paths
-                else None
+                [str(p) for p in episode_paths[: len(pairs)]] if episode_paths else None
             ),
             "free_side_a": free_side_a,
             "free_side_b": free_side_b,
@@ -971,9 +1005,7 @@ class Api:
         paths = list(episode_paths) if episode_paths else None
         out = []
         for i, (pa, _pb) in enumerate(pairs):
-            label_path = (
-                paths[i] if paths is not None and i < len(paths) else pa
-            )
+            label_path = paths[i] if paths is not None and i < len(paths) else pa
             out.append(ep_label(i, label_path))
         return out
 
@@ -1005,24 +1037,28 @@ class Api:
             b = self._active_batch()
             if b is None:
                 return {
-                    "error": "Sin parejas para estas fuentes."
-                    if self._mode == "free"
-                    else "Sin batch activo"
+                    "error": (
+                        tr("No pairs for these sources.")
+                        if self._mode == "free"
+                        else tr("No active batch")
+                    )
                 }
             if not b.get("paths_a") or not b.get("paths_b"):
                 return {
-                    "error": "Sin parejas para estas fuentes."
-                    if self._mode == "free"
-                    else "Este batch no tiene vídeos y externos."
+                    "error": (
+                        tr("No pairs for these sources.")
+                        if self._mode == "free"
+                        else tr("This batch has no videos and external files.")
+                    )
                 }
             pairs = self._batch_pairs(b)
             if not pairs:
-                return {"error": "Sin parejas en este batch."}
+                return {"error": tr("No pairs in this batch.")}
             if self._mode == "replace" and any(
                 is_mkv(pa) or is_mkv(pb) for pa, pb in pairs
             ):
                 if b.get("chosen_track") is None:
-                    return {"error": "Este batch no tiene pista interna elegida."}
+                    return {"error": tr("This batch has no internal track selected.")}
             opt, err = self._make_opt(opts or {})
             if err:
                 return err
@@ -1040,14 +1076,10 @@ class Api:
                 prev_session = b.get("session")
                 if prev_session is not None:
                     s["replace"] = dict(prev_session.get("replace", {}))
-                    s["replace_meta"] = dict(
-                        prev_session.get("replace_meta", {}) or {}
-                    )
+                    s["replace_meta"] = dict(prev_session.get("replace_meta", {}) or {})
                 else:
                     s["replace"] = dict(b.get("initial_replace", {}))
-                    s["replace_meta"] = dict(
-                        b.get("initial_replace_meta", {}) or {}
-                    )
+                    s["replace_meta"] = dict(b.get("initial_replace_meta", {}) or {})
             self._session = s
             b["session"] = s
             self._default_opts = self._canon_opts(opts, self._default_opts)
@@ -1059,9 +1091,7 @@ class Api:
             result = self.ui_begin(opts)
             if result.get("error"):
                 return result
-            return {
-                "batches": {self._free_batch_key: result.get("pairs", [])}
-            }
+            return {"batches": {self._free_batch_key: result.get("pairs", [])}}
         out = {}
         with self._lock:
             self._stash_active()
@@ -1079,21 +1109,21 @@ class Api:
                 if err:
                     return err
                 s = self._new_session(
-                    pairs, opt, opts or {}, owner=key, track=b.get("chosen_track"),
+                    pairs,
+                    opt,
+                    opts or {},
+                    owner=key,
+                    track=b.get("chosen_track"),
                 )
                 # Keep user marks across re-compare (same file pairs); on the
                 # first compare of this window seed from the saved marks.
                 prev_session = b.get("session")
                 if prev_session is not None:
                     s["replace"] = dict(prev_session.get("replace", {}))
-                    s["replace_meta"] = dict(
-                        prev_session.get("replace_meta", {}) or {}
-                    )
+                    s["replace_meta"] = dict(prev_session.get("replace_meta", {}) or {})
                 else:
                     s["replace"] = dict(b.get("initial_replace", {}))
-                    s["replace_meta"] = dict(
-                        b.get("initial_replace_meta", {}) or {}
-                    )
+                    s["replace_meta"] = dict(b.get("initial_replace_meta", {}) or {})
                 b["session"] = s
                 if key == self._active_key:
                     self._session = s
@@ -1101,7 +1131,7 @@ class Api:
             self._default_opts = self._canon_opts(opts, self._default_opts)
             self._persist_session_options(self._default_opts)
         if not out:
-            return {"error": "Ningún batch tiene pista + archivos."}
+            return {"error": tr("No batch has a track + files.")}
         return {"batches": out}
 
     # -- on-demand loading (worker thread + polling from JS) ---------
@@ -1133,7 +1163,7 @@ class Api:
         """Return (cues|None, error|None, warn|None, track|None)."""
         if is_mkv(path):
             if chosen is None:
-                return None, "Sin pista interna elegida para este batch.", None, None
+                return None, tr("No internal track selected for this batch."), None, None
             tid, warn0, err, track = resolve_tid(path, chosen)
             if err:
                 return None, err, None, None
@@ -1142,7 +1172,12 @@ class Api:
                 os.makedirs(CACHE_DIR, exist_ok=True)
                 dest = self._cache_dest(path, tid, track)
             except OSError as e:
-                return None, f"No se pudo preparar la caché: {e}", None, None
+                return (
+                    None,
+                    tr("Could not prepare the cache: {error}", error=e),
+                    None,
+                    None,
+                )
             if self._cache_valid(dest):
                 try:
                     os.utime(dest, None)
@@ -1158,7 +1193,7 @@ class Api:
                             on_stage("extract", 0)
                         num = int((track or {}).get("number") or 0)
                         if not num:
-                            raise FastReadError("pista sin número válido")
+                            raise FastReadError(tr("track without a valid number"))
                         _ext, fb_text = fast_extract(
                             path,
                             num,
@@ -1171,14 +1206,18 @@ class Api:
                             f"[rapido] {os.path.basename(path)}: {e}; usando mkvextract",
                             flush=True,
                         )
-                        fb_warn = f"Lector rápido no pudo ({e}); usando mkvextract"
+                        fb_warn = tr(
+                            "Fast reader failed ({error}); using mkvextract", error=e
+                        )
                     except Exception as e:
                         print(
                             f"[rapido] {os.path.basename(path)}: fallo inesperado ({e}); "
                             "usando mkvextract",
                             flush=True,
                         )
-                        fb_warn = f"Lector rápido falló ({e}); usando mkvextract"
+                        fb_warn = tr(
+                            "Fast reader failed ({error}); using mkvextract", error=e
+                        )
                     if fb_text is not None:
                         tmp = f"{dest}.{threading.get_ident()}.part"
                         try:
@@ -1187,7 +1226,12 @@ class Api:
                             os.replace(tmp, dest)
                         except OSError as e:
                             _drop_cache_file(tmp)
-                            return None, f"No se pudo guardar en caché: {e}", None, None
+                            return (
+                                None,
+                                tr("Could not save to cache: {error}", error=e),
+                                None,
+                                None,
+                            )
                 if not self._cache_valid(dest):
                     if on_stage:
                         on_stage("extract", 0)
@@ -1211,7 +1255,12 @@ class Api:
                     try:
                         os.replace(tmp, dest)
                     except OSError as e:
-                        return None, f"No se pudo guardar en caché: {e}", None, None
+                        return (
+                            None,
+                            tr("Could not save to cache: {error}", error=e),
+                            None,
+                            None,
+                        )
                     fb_warn = None
             warn = "; ".join(w for w in (warn0, fb_warn) if w) or None
             try:
@@ -1220,19 +1269,24 @@ class Api:
                 cues = parse_sub_file(dest)
             except Exception as e:
                 _drop_cache_file(dest)
-                return None, f"No se pudo leer la pista extraída: {e}", None, None
+                return (
+                    None,
+                    tr("Could not read the extracted track: {error}", error=e),
+                    None,
+                    None,
+                )
             if not cues:
                 _drop_cache_file(dest)
-                return None, "La pista extraída no tiene diálogos", None, None
+                return None, tr("The extracted track has no dialogue lines"), None, None
             return cues, None, warn, track
         try:
             if on_stage:
                 on_stage("parse", -1)
             cues = parse_sub_file(path)
         except Exception as e:
-            return None, f"No se pudo leer: {e}", None, None
+            return None, tr("Could not read: {error}", error=e), None, None
         if not cues:
-            return None, "Sin diálogos", None, None
+            return None, tr("No dialogue lines"), None, None
         return cues, None, None, None
 
     def _owns(self, s):
@@ -1255,9 +1309,7 @@ class Api:
     def _compute(self, s, idx):
         pa, pb = s["pairs"][idx]
         episode_paths = s.get("episode_paths") or []
-        short = ep_label(
-            idx, episode_paths[idx] if idx < len(episode_paths) else pa
-        )
+        short = ep_label(idx, episode_paths[idx] if idx < len(episode_paths) else pa)
 
         def stage_a(stage, pct):
             with self._lock:
@@ -1278,20 +1330,16 @@ class Api:
                 chosen_a = None
                 chosen_b = None
                 if side_a.get("kind") == "internal":
-                    chosen_a = self._free_find_track(
-                        str(side_a.get("tid") or ""), side_a
-                    )
+                    chosen_a = self._free_find_track(str(side_a.get("tid") or ""), side_a)
                 if side_b.get("kind") == "internal":
-                    chosen_b = self._free_find_track(
-                        str(side_b.get("tid") or ""), side_b
-                    )
+                    chosen_b = self._free_find_track(str(side_b.get("tid") or ""), side_b)
             else:
                 chosen_a = self._side_chosen(s, "a")
                 chosen_b = self._side_chosen(s, "b")
             if free_mode and chosen_a is not None and not is_mkv(pa):
                 res = EpisodeResult(
                     short,
-                    error="A: pista embebida sólo disponible en MKV.",
+                    error=tr("A: embedded track only available in MKV."),
                 )
                 res.src_a = os.path.basename(pa)
                 res.src_b = self._src_label(pb, chosen_b)
@@ -1299,7 +1347,7 @@ class Api:
             if free_mode and chosen_b is not None and not is_mkv(pb):
                 res = EpisodeResult(
                     short,
-                    error="B: pista embebida sólo disponible en MKV.",
+                    error=tr("B: embedded track only available in MKV."),
                 )
                 res.src_a = self._src_label(pa, chosen_a)
                 res.src_b = os.path.basename(pb)
@@ -1320,9 +1368,7 @@ class Api:
                 return res
             if eb:
                 res = EpisodeResult(short, error=f"B: {eb}")
-                res.src_a = self._src_label(
-                    pa, ta if ta is not None else chosen_a
-                )
+                res.src_a = self._src_label(pa, ta if ta is not None else chosen_a)
                 res.src_b = self._src_label(pb, chosen_b)
                 return res
             warn = "; ".join(w for w in (wa, wb) if w) or None
@@ -1338,15 +1384,11 @@ class Api:
             elif is_mkv(pb) and tb:
                 res.tid = tb.get("id")
                 res.track = tb
-            res.src_a = self._src_label(
-                pa, ta if ta is not None else chosen_a
-            )
-            res.src_b = self._src_label(
-                pb, tb if tb is not None else chosen_b
-            )
+            res.src_a = self._src_label(pa, ta if ta is not None else chosen_a)
+            res.src_b = self._src_label(pb, tb if tb is not None else chosen_b)
             return res
         except Exception as e:
-            res = EpisodeResult(short, error=f"Fallo interno: {e}")
+            res = EpisodeResult(short, error=tr("Internal error: {error}", error=e))
             try:
                 _pa, _pb = s["pairs"][idx]
                 res.src_a = self._src_label(_pa, self._side_chosen(s, "a"))
@@ -1369,24 +1411,18 @@ class Api:
                     episode_paths = s.get("episode_paths") or []
                     short = ep_label(
                         idx,
-                        episode_paths[idx]
-                        if idx < len(episode_paths)
-                        else pa,
+                        episode_paths[idx] if idx < len(episode_paths) else pa,
                     )
                     base_a, base_b = os.path.basename(pa), os.path.basename(pb)
                 except Exception:
                     pa, pb, base_a, base_b = None, None, "", ""
                     short = ep_label(idx, "")
-                res = EpisodeResult(short, error=f"Fallo interno: {e}")
+                res = EpisodeResult(short, error=tr("Internal error: {error}", error=e))
                 res.src_a = (
-                    self._src_label(pa, self._side_chosen(s, "a"))
-                    if pa
-                    else base_a
+                    self._src_label(pa, self._side_chosen(s, "a")) if pa else base_a
                 )
                 res.src_b = (
-                    self._src_label(pb, self._side_chosen(s, "b"))
-                    if pb
-                    else base_b
+                    self._src_label(pb, self._side_chosen(s, "b")) if pb else base_b
                 )
         with self._lock:
             if not self._owns(s):
@@ -1400,13 +1436,13 @@ class Api:
         try:
             idx = int(idx)
         except (TypeError, ValueError):
-            return {"error": "Índice de capítulo no válido"}
+            return {"error": tr("Invalid episode index")}
         s = self._session
         if not s:
-            return {"error": "Sin sesión"}
+            return {"error": tr("No session")}
         with self._lock:
             if idx < 0 or idx >= len(s.get("pairs", [])):
-                return {"error": "Índice de capítulo no válido"}
+                return {"error": tr("Invalid episode index")}
             if not force and idx in s["cache"]:
                 return {"status": "ready"}
             if idx in s["loading"]:
@@ -1426,9 +1462,9 @@ class Api:
         try:
             idx = int(idx)
         except (TypeError, ValueError):
-            return {"status": "none", "error": "Índice no válido"}
+            return {"status": "none", "error": tr("Invalid index")}
         if idx < 0 or idx >= len(s.get("pairs", [])):
-            return {"status": "none", "error": "Índice no válido"}
+            return {"status": "none", "error": tr("Invalid index")}
         if idx in s["cache"]:
             d = ep_to_dict(s["cache"][idx])
             d["replace"] = bool(s.get("replace", {}).get(idx, False))
@@ -1449,7 +1485,7 @@ class Api:
     def ui_all(self):
         s = self._session
         if not s:
-            return {"error": "Sin sesión: pulsa Comparar batch primero"}
+            return {"error": tr("No session: click Compare batch first")}
         with self._lock:
             if s["bulk_running"]:
                 return {"started": False}
@@ -1470,7 +1506,7 @@ class Api:
                 if b.get("session") is not None
             ]
             if not targets:
-                return {"error": "Sin sesión: pulsa Comparar todos primero"}
+                return {"error": tr("No session: click Compare all first")}
             for key, s in targets:
                 if s["bulk_running"]:
                     continue
@@ -1552,9 +1588,7 @@ class Api:
         old_tid = res.tid if res.tid is not None else track.get("id")
         if old_tid is None or str(old_tid) == "":
             return None
-        language_code = str(
-            track.get("language_ietf") or track.get("language") or ""
-        )
+        language_code = str(track.get("language_ietf") or track.get("language") or "")
         return {
             "video": pa if is_mkv(pa) else (pb if is_mkv(pb) else pa),
             "external": pb if is_sub(pb) else (pa if is_sub(pa) else pb),
@@ -1568,14 +1602,14 @@ class Api:
 
     def ui_set_replace(self, idx, replace):
         if self._mode != "replace":
-            return {"error": "No disponible en comparación libre."}
+            return {"error": tr("Not available in free comparison.")}
         s = self._session
         if not s:
-            return {"error": "Sin sesión"}
+            return {"error": tr("No session")}
         try:
             idx = int(idx)
         except (TypeError, ValueError):
-            return {"error": "Índice no válido"}
+            return {"error": tr("Invalid index")}
         with self._lock:
             if not replace:
                 s.setdefault("replace", {}).pop(idx, None)
@@ -1583,12 +1617,12 @@ class Api:
                 return {"ok": True, "replace": False}
             pairs = s.get("pairs", [])
             if idx < 0 or idx >= len(pairs):
-                return {"error": "Índice no válido"}
+                return {"error": tr("Invalid index")}
             res = s.get("cache", {}).get(idx)
             if res is None or res.error:
-                return {"error": "Capítulo sin comparar o con error"}
+                return {"error": tr("Episode not compared or failed")}
             if (res.stats.get("diff", 0) or 0) <= 0:
-                return {"error": "Sin cambios que sustituir"}
+                return {"error": tr("No changes to replace")}
             s.setdefault("replace", {})[idx] = True
             pa, pb = pairs[idx]
             meta = self._meta_from_result(pa, pb, res)
@@ -1598,10 +1632,10 @@ class Api:
 
     def ui_replace_all(self, replace):
         if self._mode != "replace":
-            return {"error": "No disponible en comparación libre."}
+            return {"error": tr("Not available in free comparison.")}
         s = self._session
         if not s:
-            return {"error": "Sin sesión"}
+            return {"error": tr("No session")}
         with self._lock:
             rep = s.setdefault("replace", {})
             meta_map = s.setdefault("replace_meta", {})
@@ -1629,7 +1663,7 @@ class Api:
             pending = len(pairs) - len(s.get("cache", {}))
         out = {"ok": True, "marked": count if replace else 0, "pending": max(pending, 0)}
         if replace and pending > 0:
-            out["warn"] = f"{pending} sin comparar (pulsa Comparar)."
+            out["warn"] = tr("{pending} not compared (click Compare).", pending=pending)
         return out
 
     def ui_replace_candidates(self):
@@ -1678,9 +1712,7 @@ class Api:
                             "short": short,
                             "diff": diff,
                             "summary": compar.summary_line(res.stats),
-                            "replace": bool(
-                                (s.get("replace", {}) or {}).get(idx, False)
-                            ),
+                            "replace": bool((s.get("replace", {}) or {}).get(idx, False)),
                         }
                     )
                 out.append(
@@ -1695,9 +1727,9 @@ class Api:
     def ui_replace_set(self, sel):
         """Exact replace selection across batches (from the pick dialog)."""
         if self._mode != "replace":
-            return {"error": "No disponible en comparación libre."}
+            return {"error": tr("Not available in free comparison.")}
         if not isinstance(sel, dict):
-            return {"error": "Selección no válida"}
+            return {"error": tr("Invalid selection")}
         marked = 0
         state_map = {}
         warnings = []
@@ -1815,12 +1847,12 @@ class Api:
         """
         if not self._result_path:
             if self._mode != "replace":
-                return {"error": "No disponible en comparación libre."}
-            return {"error": "Missing result path (--result absent)."}
+                return {"error": tr("Not available in free comparison.")}
+            return {"error": tr("Missing result path (--result absent).")}
         if self._mode != "replace":
-            return {"error": "No disponible en comparación libre."}
+            return {"error": tr("Not available in free comparison.")}
         if not _valid_result_path(self._result_path):
-            return {"error": "Refusing to write outside CompareSessions dir."}
+            return {"error": tr("Refusing to write outside CompareSessions dir.")}
         with self._lock:
             self._stash_active()
             # Snapshot under lock; workers only append new cache entries.
@@ -1890,24 +1922,24 @@ class Api:
                             "batch_key": key,
                             "batch_label": label,
                             "video": pa if is_mkv(pa) else (pb if is_mkv(pb) else pa),
-                            "external": pb
-                            if is_sub(pb)
-                            else (pa if is_sub(pa) else pb),
+                            "external": pb if is_sub(pb) else (pa if is_sub(pa) else pb),
                             "internal_tid": res.tid,
-                            "internal_props": {
-                                "id": track.get("id"),
-                                "language": track.get("language_ietf")
-                                or track.get("language")
-                                or "",
-                                "language_legacy": track.get("language") or "",
-                                "name": track.get("name") or "",
-                                "codec": track.get("codec") or "",
-                                "codec_id": track.get("codec_id") or "",
-                                "default": bool(track.get("default")),
-                                "forced": bool(track.get("forced")),
-                            }
-                            if track
-                            else None,
+                            "internal_props": (
+                                {
+                                    "id": track.get("id"),
+                                    "language": track.get("language_ietf")
+                                    or track.get("language")
+                                    or "",
+                                    "language_legacy": track.get("language") or "",
+                                    "name": track.get("name") or "",
+                                    "codec": track.get("codec") or "",
+                                    "codec_id": track.get("codec_id") or "",
+                                    "default": bool(track.get("default")),
+                                    "forced": bool(track.get("forced")),
+                                }
+                                if track
+                                else None
+                            ),
                             "stats": res.stats,
                             "index": idx,
                         }
@@ -1917,18 +1949,14 @@ class Api:
                 # decision metadata so a kept mark is not lost on apply.
                 meta_item = meta.get(idx)
                 if meta_item:
-                    decisions.append(
-                        self._meta_decision(key, label, idx, meta_item)
-                    )
+                    decisions.append(self._meta_decision(key, label, idx, meta_item))
         if len(decisions) > 100000:
-            return {"error": "Too many decisions, refusing to write."}
+            return {"error": tr("Too many decisions, refusing to write.")}
         if not dry_run and expected_count is not None:
             try:
                 want_count = int(expected_count)
                 want_scope = (
-                    int(expected_scope)
-                    if expected_scope is not None
-                    else len(all_tabs)
+                    int(expected_scope) if expected_scope is not None else len(all_tabs)
                 )
             except (TypeError, ValueError):
                 want_count = None
@@ -1937,7 +1965,9 @@ class Api:
                 len(decisions) != want_count or len(all_tabs) != want_scope
             ):
                 return {
-                    "error": "La comparación cambió mientras tanto; vuelve a intentarlo."
+                    "error": tr(
+                        "The comparison changed in the meantime; please try again."
+                    )
                 }
         if not all_tabs and not decisions:
             return {
@@ -1967,7 +1997,7 @@ class Api:
                 )
             os.replace(tmp, self._result_path)
         except OSError as e:
-            return {"error": f"Could not write result file: {e}"}
+            return {"error": tr("Could not write result file: {error}", error=e)}
         return {
             "ok": True,
             "written": self._result_path,
@@ -1993,24 +2023,28 @@ def _valid_result_path(path) -> bool:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Comparador de subtítulos en batch")
+    parser = argparse.ArgumentParser(description="Batch subtitle comparator")
     parser.add_argument("--session", dest="session", default=None)
     parser.add_argument("--result", dest="result", default=None)
     args = parser.parse_args()
 
     if webview is None:
-        print("Falta pywebview: pip install pywebview", file=sys.stderr)
+        print(tr("Missing pywebview: pip install pywebview"), file=sys.stderr)
         raise SystemExit(2)
     if not args.session:
-        print("Falta --session (este visor solo abre precargado).", file=sys.stderr)
+        print(
+            tr("Missing --session (this viewer only opens preloaded)."),
+            file=sys.stderr,
+        )
         raise SystemExit(2)
 
-    api = Api()
     try:
         data = load_session_file(args.session)
     except (OSError, ValueError, TypeError) as e:
-        print(f"No se pudo leer la sesión: {e}", file=sys.stderr)
+        print(tr("Could not read the session: {error}", error=e), file=sys.stderr)
         raise SystemExit(2)
+    set_language(data.get("lang"))
+    api = Api()
     mode = data.get("mode") or "replace"
     tool_dir = data.get("tool_dir") or None
     if not tool_dir or not os.path.isdir(tool_dir):
@@ -2048,9 +2082,11 @@ def main():
         print(f"[cache] limpieza omitida: {e}")
     index = os.path.join(WEB_DIR, "index.html")
     window = webview.create_window(
-        "Comparación libre de subtítulos"
-        if mode == "free"
-        else "Comparador de subtítulos en batch",
+        (
+            tr("Free subtitle comparison")
+            if mode == "free"
+            else tr("Batch subtitle comparator")
+        ),
         url=index,
         js_api=api,
         width=1380,
