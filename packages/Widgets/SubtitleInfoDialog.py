@@ -228,14 +228,20 @@ class SubtitleInfoDialog(MyDialog):
             self.current_subtitle_track_name[self.current_subtitle_index]
         )
 
+    def set_subtitle_language_combo_value(self, language) -> None:
+        text = str(language or "")
+        idx = self.subtitle_language_comboBox.findText(text)
+        if idx < 0 and text:
+            self.subtitle_language_comboBox.addItem(text)
+            idx = self.subtitle_language_comboBox.findText(text)
+        self.subtitle_language_comboBox.setCurrentIndex(idx if idx >= 0 else -1)
+
     def setup_subtitle_language_comboBox(self):
         self.subtitle_language_comboBox.addItems(
             Options.CurrentPreset.Default_Favorite_Subtitle_Languages
         )
-        self.subtitle_language_comboBox.setCurrentIndex(
-            Options.CurrentPreset.Default_Favorite_Subtitle_Languages.index(
-                self.current_subtitle_language[self.current_subtitle_index]
-            )
+        self.set_subtitle_language_combo_value(
+            self.current_subtitle_language[self.current_subtitle_index]
         )
         self.subtitle_language_comboBox.setMaxVisibleItems(8)
         self.subtitle_language_comboBox.setStyleSheet("QComboBox { combobox-popup: 0; }")
@@ -314,10 +320,8 @@ class SubtitleInfoDialog(MyDialog):
             self.default_subtitle_set_forced[self.current_subtitle_index]
         )
 
-        self.subtitle_language_comboBox.setCurrentIndex(
-            Options.CurrentPreset.Default_Favorite_Subtitle_Languages.index(
-                self.current_subtitle_language[self.current_subtitle_index]
-            )
+        self.set_subtitle_language_combo_value(
+            self.current_subtitle_language[self.current_subtitle_index]
         )
         self.subtitle_delay_spin.setValue(
             float(self.current_subtitle_delay[self.current_subtitle_index])
@@ -384,10 +388,8 @@ class SubtitleInfoDialog(MyDialog):
         self.subtitle_set_forced_checkBox.setChecked(
             bool(self.current_subtitle_set_forced[self.current_subtitle_index])
         )
-        self.subtitle_language_comboBox.setCurrentIndex(
-            Options.CurrentPreset.Default_Favorite_Subtitle_Languages.index(
-                self.current_subtitle_language[self.current_subtitle_index]
-            )
+        self.set_subtitle_language_combo_value(
+            self.current_subtitle_language[self.current_subtitle_index]
         )
         self.subtitle_track_name_lineEdit.setText(
             self.current_subtitle_track_name[self.current_subtitle_index]
