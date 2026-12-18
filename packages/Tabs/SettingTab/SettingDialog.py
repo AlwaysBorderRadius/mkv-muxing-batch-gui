@@ -314,16 +314,6 @@ class SettingDialog(MyDialog):
         self.refresh_tools_skipped_label()
 
         self.caches_groupBox = QGroupBox(tr("Caches (cleaned on startup)"))
-        self.compare_fast_check_box = QCheckBox(
-            tr("Fast subtitle extraction (comparator)")
-        )
-        self.compare_fast_check_box.setToolTip(
-            tr(
-                "Read only subtitle blocks instead of the whole file. "
-                "Falls back to mkvextract when it fails."
-            )
-        )
-        self.compare_fast_check_box.setChecked(Options.Compare_Fast_Extract)
         self.compare_cache_age_spin = QSpinBox()
         self.compare_cache_age_spin.setRange(1, 365)
         self.compare_cache_age_spin.setValue(Options.Compare_Cache_Max_Age_Days)
@@ -341,17 +331,16 @@ class SettingDialog(MyDialog):
         self.font_cache_clear_button = QPushButton(tr("Clear now"))
         self.font_cache_info_label = QLabel("")
         self.caches_layout = QGridLayout()
-        self.caches_layout.addWidget(self.compare_fast_check_box, 0, 0, 1, 4)
         self.caches_layout.addWidget(
-            QLabel(tr("Comparator cache: older than (days)")), 1, 0
+            QLabel(tr("Comparator cache: older than (days)")), 0, 0
         )
-        self.caches_layout.addWidget(self.compare_cache_age_spin, 1, 1)
-        self.caches_layout.addWidget(self.compare_cache_info_label, 1, 2)
-        self.caches_layout.addWidget(self.compare_cache_clear_button, 1, 3)
-        self.caches_layout.addWidget(QLabel(tr("Font cache: older than (days)")), 2, 0)
-        self.caches_layout.addWidget(self.font_cache_age_spin, 2, 1)
-        self.caches_layout.addWidget(self.font_cache_info_label, 2, 2)
-        self.caches_layout.addWidget(self.font_cache_clear_button, 2, 3)
+        self.caches_layout.addWidget(self.compare_cache_age_spin, 0, 1)
+        self.caches_layout.addWidget(self.compare_cache_info_label, 0, 2)
+        self.caches_layout.addWidget(self.compare_cache_clear_button, 0, 3)
+        self.caches_layout.addWidget(QLabel(tr("Font cache: older than (days)")), 1, 0)
+        self.caches_layout.addWidget(self.font_cache_age_spin, 1, 1)
+        self.caches_layout.addWidget(self.font_cache_info_label, 1, 2)
+        self.caches_layout.addWidget(self.font_cache_clear_button, 1, 3)
         self.caches_layout.setColumnStretch(2, 1)
         self.caches_layout.setContentsMargins(5, 5, 5, 5)
         self.caches_groupBox.setLayout(self.caches_layout)
@@ -678,7 +667,6 @@ class SettingDialog(MyDialog):
         Options.Update_Check_Enabled = self.update_notify_check_box.isChecked()
         Options.Update_Check_Auto = self.update_auto_check_box.isChecked()
         Options.Update_Check_Tools_Enabled = self.update_tools_check_box.isChecked()
-        Options.Compare_Fast_Extract = self.compare_fast_check_box.isChecked()
         Options.Compare_Cache_Max_Age_Days = int(self.compare_cache_age_spin.value())
         Options.Font_Cache_Max_Age_Days = int(self.font_cache_age_spin.value())
         Options.FavoritePresetId = self.preset_tab_comboBox.activated_preset_id

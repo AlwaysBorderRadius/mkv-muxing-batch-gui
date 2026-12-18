@@ -1,7 +1,7 @@
 import os
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QGridLayout, QGroupBox, QHBoxLayout, QLabel, QVBoxLayout
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QVBoxLayout
 
 from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
@@ -100,7 +100,7 @@ class AttachmentSelectionSetting(GlobalSetting):
         self.MainLayout = QVBoxLayout()
         self.attachments_options_layout = QHBoxLayout()
         self.attachment_main_groupBox = QGroupBox(self)
-        self.attachment_main_layout = QGridLayout()
+        self.attachment_main_layout = QVBoxLayout()
         self.folder_path = ""
         self.drag_and_dropped_text = tr("[Drag & Drop Files]")
         self.is_drag_and_drop = False
@@ -262,29 +262,21 @@ class AttachmentSelectionSetting(GlobalSetting):
         self.attachments_options_layout.addWidget(self.fonts_analysis_button)
 
     def setup_main_layout(self):
-        self.attachment_main_layout.addWidget(self.attachment_source_label, 0, 0)
-        self.attachment_main_layout.addWidget(
-            self.attachment_source_lineEdit, 0, 1, 1, 80
-        )
-        self.attachment_main_layout.addWidget(self.attachment_clear_button, 0, 81, 1, 1)
-        self.attachment_main_layout.addWidget(
-            self.attachment_refresh_files_button, 0, 82, 1, 1
-        )
-        self.attachment_main_layout.addWidget(self.attachment_source_button, 0, 83, 1, 1)
-        self.attachment_main_layout.addWidget(self.attachment_total_size_label, 1, 0)
-        self.attachment_main_layout.addWidget(
-            self.attachment_total_size_value_label, 1, 1
-        )
-        self.attachment_main_layout.addLayout(
-            self.attachments_options_layout,
-            1,
-            39,
-            1,
-            -1,
-            alignment=Qt.AlignmentFlag.AlignRight,
-        )
-        self.attachment_main_layout.addWidget(self.table, 2, 0, 1, -1)
-        self.attachment_main_layout.addWidget(self.expert_mode_widget, 2, 0, 1, -1)
+        source_row = QHBoxLayout()
+        source_row.addWidget(self.attachment_source_label)
+        source_row.addWidget(self.attachment_source_lineEdit, stretch=1)
+        source_row.addWidget(self.attachment_clear_button)
+        source_row.addWidget(self.attachment_refresh_files_button)
+        source_row.addWidget(self.attachment_source_button)
+        size_options_row = QHBoxLayout()
+        size_options_row.addWidget(self.attachment_total_size_label)
+        size_options_row.addWidget(self.attachment_total_size_value_label)
+        size_options_row.addStretch(1)
+        size_options_row.addLayout(self.attachments_options_layout)
+        self.attachment_main_layout.addLayout(source_row)
+        self.attachment_main_layout.addLayout(size_options_row)
+        self.attachment_main_layout.addWidget(self.table)
+        self.attachment_main_layout.addWidget(self.expert_mode_widget)
 
     def clear_files(self):
         if self.expert_mode_checkBox.isChecked():

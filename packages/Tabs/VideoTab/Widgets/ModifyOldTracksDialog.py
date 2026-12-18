@@ -88,8 +88,7 @@ class ModifyOldTracksDialog(MyDialog):
         self.instructions_label.setTextFormat(Qt.TextFormat.RichText)
         instructions_text = tr(
             "Here you can modify/disable old tracks even reorder tracks by "
-            "using the up/down arrow buttons or [Ctrl+Up/Down Arrow] to move "
-            "track up/down."
+            "using the up/down arrow buttons to move track up/down."
         )
 
         no_editing_text = tr(

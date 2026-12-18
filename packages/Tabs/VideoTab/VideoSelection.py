@@ -305,56 +305,36 @@ class VideoSelectionSetting(GlobalSetting):
         return result
 
     def move_video_file_down(self, video_index):
-        self.files_names_list[video_index], self.files_names_list[video_index + 1] = (
-            self.files_names_list[video_index + 1],
-            self.files_names_list[video_index],
-        )
-        (
-            self.files_names_checked_list[video_index],
-            self.files_names_checked_list[video_index + 1],
-        ) = (
-            self.files_names_checked_list[video_index + 1],
-            self.files_names_checked_list[video_index],
-        )
-        self.files_size_list[video_index], self.files_size_list[video_index + 1] = (
-            self.files_size_list[video_index + 1],
-            self.files_size_list[video_index],
-        )
-        (
-            self.files_names_absolute_list[video_index],
-            self.files_names_absolute_list[video_index + 1],
-        ) = (
-            self.files_names_absolute_list[video_index + 1],
-            self.files_names_absolute_list[video_index],
-        )
-        self.show_files_list()
-        self.table.selectRow(video_index + 1)
+        self.move_video_file(video_index, video_index + 1)
 
     def move_video_file_up(self, video_index):
-        self.files_names_list[video_index], self.files_names_list[video_index - 1] = (
-            self.files_names_list[video_index - 1],
-            self.files_names_list[video_index],
-        )
-        (
-            self.files_names_checked_list[video_index],
-            self.files_names_checked_list[video_index - 1],
-        ) = (
-            self.files_names_checked_list[video_index - 1],
-            self.files_names_checked_list[video_index],
-        )
-        self.files_size_list[video_index], self.files_size_list[video_index - 1] = (
-            self.files_size_list[video_index - 1],
-            self.files_size_list[video_index],
-        )
-        (
-            self.files_names_absolute_list[video_index],
-            self.files_names_absolute_list[video_index - 1],
-        ) = (
-            self.files_names_absolute_list[video_index - 1],
-            self.files_names_absolute_list[video_index],
-        )
+        self.move_video_file(video_index, video_index - 1)
+
+    def move_video_file(self, source_index: int, target_index: int):
+        if not GlobalSetting.JOB_QUEUE_EMPTY:
+            return
+        count = len(self.files_names_list)
+        if (
+            source_index < 0
+            or target_index < 0
+            or source_index >= count
+            or target_index >= count
+            or source_index == target_index
+        ):
+            return
+        for attribute in (
+            "files_names_list",
+            "files_names_checked_list",
+            "files_size_list",
+            "files_names_absolute_list",
+            "files_names_absolute_list_with_dropped_files",
+        ):
+            items = getattr(self, attribute)
+            if len(items) == count:
+                items.insert(target_index, items.pop(source_index))
         self.show_files_list()
-        self.table.selectRow(video_index - 1)
+        self.table.setCurrentCell(target_index, 0)
+        self.table.selectRow(target_index)
 
     def show_files_list(self):
         self.table.checking_row_updates = False
@@ -501,6 +481,7 @@ class VideoSelectionSetting(GlobalSetting):
         self.tab_clicked_signal.connect(self.tab_clicked)
         self.table.move_video_to_down_signal.connect(self.move_video_file_down)
         self.table.move_video_to_up_signal.connect(self.move_video_file_up)
+        self.table.reorder_video_signal.connect(self.move_video_file)
 
     def tab_clicked(self):
         if not GlobalSetting.JOB_QUEUE_EMPTY:
