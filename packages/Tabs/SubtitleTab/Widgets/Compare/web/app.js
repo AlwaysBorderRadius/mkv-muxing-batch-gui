@@ -41,7 +41,7 @@ const state = {
   pairs: [], ep: -1, vseq: 0, cache: {}, diffEls: [], diffPos: -1,
   pollTimer: null, bulkTimer: null, renderedEp: null,
   batches: [], activeBatch: null, allPairs: {}, begun: {}, selKey: null,
-  optKey: {}, scope: null, optsTimer: null, pickTab: null, pickData: [],
+  optKey: {}, optsTimer: null, pickTab: null, pickData: [],
   mode: "replace", freeSources: [], freeSel: { a: null, b: null },
   freeSeq: 0, epInfo: {}, markedCount: 0, overviewSeq: 0,
 };
@@ -351,6 +351,8 @@ async function selectBatch(key) {
   try {
     bump();
     const vs = state.vseq;
+    if (!(await syncOptionsIfStale())) return;
+    if (vs !== state.vseq) return;
     const s = await api().ui_select_batch(key);
     if (vs !== state.vseq) return;
     if (s && s.error) { alert(s.error); return; }
@@ -398,29 +400,68 @@ function showIdleHint() {
 /* ---------- comparar ---------- */
 async function ensureSession() {
   if (state.begun[state.activeBatch]) return true;
-  state.optKey[state.activeBatch] = optsKey(readOpts());
   return beginActive(false);
+}
+async function invalidateAllSessions(opts) {
+  // Recreate every batch session with the new options and empty comparison
+  // caches, keeping substitution marks; never starts bulk comparisons.
+  let r;
+  try { r = await api().ui_begin_all(opts); }
+  catch (e) { alert("Error: " + (e && e.message ? e.message : e)); return false; }
+  if (r && r.error) { alert(r.error); return false; }
+  const all = (r && r.batches) || {};
+  const active = state.activeBatch;
+  state.allPairs = all;
+  if (active && !Object.prototype.hasOwnProperty.call(all, active)) {
+    state.pairs = [];
+    state.begun[active] = false;
+    delete state.optKey[active];
+    fillEpSelect([]);
+  } else {
+    state.pairs = all[active] || [];
+  }
+  state.cache = {}; state.renderedEp = null; state.selKey = null;
+  state.epInfo = {}; state.markedCount = 0;
+  const key = optsKey(opts || readOpts());
+  for (const k of Object.keys(all)) {
+    state.begun[k] = true;
+    state.optKey[k] = key;
+  }
+  await refreshOverview();
+  return true;
+}
+function hasStaleOpts() {
+  const key = optsKey(readOpts());
+  return Object.keys(state.begun).some(
+    k => state.begun[k] && state.optKey[k] !== key);
+}
+async function syncOptionsIfStale() {
+  if (!hasStaleOpts()) return true;
+  clearTimeout(state.optsTimer);
+  return invalidateAllSessions(readOpts());
 }
 async function ensureFreshOpts() {
   if (!state.begun[state.activeBatch]) return true; // begin covers it
-  if (state.optKey[state.activeBatch] === optsKey(readOpts())) return true;
-  const msg = isFree()
-    ? t("Options changed: re-compare this episode?")
-    : t("Options changed: re-compare this episode? (marks are kept)");
-  if (!confirm(msg)) return false;
-  state.cache = {}; state.renderedEp = null; state.selKey = null;
-  return beginActive(true);
+  const opts = readOpts();
+  if (state.optKey[state.activeBatch] === optsKey(opts)) return true;
+  clearTimeout(state.optsTimer);
+  return invalidateAllSessions(opts);
 }
 async function beginActive(resetTitles) {
+  const vs = state.vseq;
+  const batchKey = state.activeBatch;
+  const opts = readOpts();
   let r;
-  try { r = await api().ui_begin(readOpts()); }
+  try { r = await api().ui_begin(opts); }
   catch (e) { alert("Error: " + (e && e.message ? e.message : e)); return false; }
+  if (vs !== state.vseq || state.activeBatch !== batchKey) return false;
   if (r.error) { alert(r.error); return false; }
+  if (optsKey(opts) !== optsKey(readOpts())) return beginActive(resetTitles);
   state.pairs = r.pairs; state.cache = {}; state.renderedEp = null; state.selKey = null;
-  if (state.activeBatch) {
-    state.allPairs[state.activeBatch] = r.pairs;
-    state.begun[state.activeBatch] = true;
-    state.optKey[state.activeBatch] = optsKey(readOpts());
+  if (batchKey) {
+    state.allPairs[batchKey] = r.pairs;
+    state.begun[batchKey] = true;
+    state.optKey[batchKey] = optsKey(opts);
   }
   if (resetTitles) fillEpSelect(state.pairs);
   await refreshOverview();
@@ -429,8 +470,9 @@ async function beginActive(resetTitles) {
 }
 async function compareTab() {
   bump();
-  state.scope = "tab";
   const vs = state.vseq;
+  if (!(await syncOptionsIfStale())) return;
+  if (vs !== state.vseq) return;
   if (!(await beginActive(true))) return;
   if (vs !== state.vseq) return;
   showIdleHint();
@@ -443,21 +485,30 @@ async function compareTab() {
 async function compareAll() {
   if (isFree()) return compareTab();
   bump();
-  state.scope = "all";
   const vs = state.vseq;
   const opts = readOpts();
+  const key = optsKey(opts);
   let r;
   try { r = await api().ui_begin_all(opts); }
   catch (e) { alert("Error: " + (e && e.message ? e.message : e)); return; }
   if (vs !== state.vseq) return;
   if (r.error) { alert(r.error); return; }
-  state.allPairs = r.batches || {};
-  state.pairs = state.allPairs[state.activeBatch] || [];
+  if (key !== optsKey(readOpts())) return compareAll();
+  const all = r.batches || {};
+  const active = state.activeBatch;
+  state.allPairs = all;
+  if (active && !Object.prototype.hasOwnProperty.call(all, active)) {
+    state.pairs = [];
+    state.begun[active] = false;
+    delete state.optKey[active];
+  } else {
+    state.pairs = all[active] || [];
+  }
   state.cache = {}; state.renderedEp = null; state.selKey = null;
   state.epInfo = {}; state.markedCount = 0;
   for (const k of Object.keys(state.allPairs)) {
     state.begun[k] = true;
-    state.optKey[k] = optsKey(readOpts());
+    state.optKey[k] = key;
   }
   fillEpSelect(state.pairs);
   await refreshOverview();
@@ -706,13 +757,23 @@ function cueDiv(side, data, kind, tdiff, delta) {
   }
   d.className = "cue" + (kind !== "equal" ? " k-" + kind : "");
   const h = document.createElement("div");
-  h.className = "hdr" + (tdiff ? " tdiff" : "");
+  const showDelta = tdiff && side === 1 && !!delta;
+  h.className = "hdr" + (showDelta ? " tdiff" : "");
   const ns = document.createElement("span");
   ns.className = "hdrnum" + (data.moved ? " moved" : "");
   ns.textContent = "#" + data.num;
   if (data.moved) ns.title = t("Out of order in the file");
   h.appendChild(ns);
-  h.appendChild(document.createTextNode("  " + data.hdr + (tdiff && side === 0 ? "  " + delta : "")));
+  h.appendChild(document.createTextNode("  " + data.hdr));
+  if (showDelta) {
+    const ds = document.createElement("span");
+    ds.className = "delta";
+    ds.textContent = "  " + delta;
+    ds.title = delta.includes("/")
+      ? t("Time shift (right minus left): start / end")
+      : t("Time shift (right minus left)");
+    h.appendChild(ds);
+  }
   d.appendChild(h);
   const textDiv = document.createElement("div");
   for (const [txt, ch] of data.tokens) tokenSpan(textDiv, txt, ch);
@@ -840,6 +901,7 @@ function updateReplaceCount() {
 }
 async function toggleReplace(on) {
   if (isFree()) return;
+  if (!(await syncOptionsIfStale())) return;
   const ep = state.ep;
   const batchKey = state.activeBatch;
   try {
@@ -889,6 +951,7 @@ function setPickerVisible(on) {
 }
 async function openReplacePicker() {
   if (isFree()) return;
+  if (!(await syncOptionsIfStale())) return;
   let data;
   try { data = await api().ui_replace_candidates(); }
   catch (e) { alert("Error: " + (e && e.message ? e.message : e)); return; }
@@ -1035,6 +1098,7 @@ async function acceptReplacePicker() {
 }
 async function applyReplace() {
   if (isFree()) return;
+  if (!(await syncOptionsIfStale())) return;
   try {
     const info = await api().ui_apply_replace(true);
     if (!info || info.error) {
@@ -1136,14 +1200,17 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 async function recompareEp() {
   const ep = state.ep;
-  if (ep < 0) return compareTab();
   bump();
   const vs = state.vseq;
   const batchKey = state.activeBatch;
-  if (!(await beginActive(false))) return;
+  if (!(await invalidateAllSessions(readOpts()))) return;
   if (vs !== state.vseq || state.activeBatch !== batchKey) return;
-  if (state.ep !== ep || ep >= state.pairs.length) {
+  if (state.ep !== ep) {
     if (state.ep < 0) showIdleHint();
+    return;
+  }
+  if (ep < 0 || ep >= state.pairs.length) {
+    showIdleHint();
     return;
   }
   state.ep = ep;
@@ -1157,6 +1224,21 @@ async function recompareEp() {
   if (req && req.error) { alert(req.error); renderIdle(); return; }
   pollEp();
 }
+async function invalidateOptionsAndIdle() {
+  bump();
+  const vs = state.vseq;
+  const batchKey = state.activeBatch;
+  if (!(await invalidateAllSessions(readOpts()))) return;
+  if (vs !== state.vseq || state.activeBatch !== batchKey) return;
+  if (state.ep >= 0 && state.ep < state.pairs.length) {
+    const wanted = state.ep;
+    document.getElementById("v-ep").value = String(wanted);
+    await ensure(wanted);
+    return;
+  }
+  paintEpOptions();
+  showIdleHint();
+}
 function onOptsChange() {
   refreshStale();
   // Best-effort persist of viewer defaults; failures stay silent by design.
@@ -1165,8 +1247,9 @@ function onOptsChange() {
   if (!Object.values(state.begun).some(Boolean)) return;
   clearTimeout(state.optsTimer);
   state.optsTimer = setTimeout(() => {
-    if (state.scope === "all") compareAll();
-    else if (state.ep >= 0) recompareEp();
-    else compareTab();
+    // Recompare only the current chapter; all other results are dropped and
+    // recomputed on demand when the user switches to them.
+    if (state.ep >= 0) recompareEp();
+    else invalidateOptionsAndIdle();
   }, 400);
 }

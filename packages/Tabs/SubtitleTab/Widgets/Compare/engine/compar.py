@@ -350,8 +350,10 @@ def _walk(an, bn, ao, bo, a_cues, b_cues, a_index, b_index, opt, shift):
     i = j = 0
     while i < n and j < m:
         a, b = a_cues[i], b_cues[j]
-        if _exact_pair_ok(an, bn, ao, bo, i, j) and abs((a.start - b.start) - shift) <= (
-            REBASE_MAX_DELTA_MS
+        if (
+            _exact_pair_ok(an, bn, ao, bo, i, j)
+            and abs((a.start - b.start) - shift) <= (REBASE_MAX_DELTA_MS)
+            and abs((a.end - b.end) - shift) <= REBASE_MAX_DELTA_MS
         ):
             # Same long line found on both sides even if shifted (moved
             # episode head): rebase the local shift and pair it. The
@@ -364,6 +366,29 @@ def _walk(an, bn, ao, bo, a_cues, b_cues, a_index, b_index, opt, shift):
             continue
         bs, be = b.start + shift, b.end + shift
         if not _overlaps(a.start, a.end, bs, be):
+            # Identical text without time overlap: same line shifted by a
+            # bounded delta. Pair as resync/modified instead of dropping one
+            # side, which would desync every following cue.
+            if (
+                an[i] == bn[j]
+                and (
+                    (
+                        i + 1 < n
+                        and j + 1 < m
+                        and an[i + 1] == bn[j + 1]
+                        and len(ao[i + 1].strip()) >= MIN_ANCHOR_LEN
+                        and len(bo[j + 1].strip()) >= MIN_ANCHOR_LEN
+                    )
+                    or (i + 1 >= n and j + 1 >= m)
+                )
+                and abs((a.start - b.start) - shift) <= REBASE_MAX_DELTA_MS
+                and abs((a.end - b.end) - shift) <= REBASE_MAX_DELTA_MS
+            ):
+                shift = a.start - b.start
+                pairs.append(_classify_pair(i, j, a, b, ao[i], bo[j], opt))
+                i += 1
+                j += 1
+                continue
             if a.end <= bs:
                 pairs.append(Pair(i, None, a, None, "removed"))
                 i += 1
@@ -511,10 +536,9 @@ def _renumbered(a_orig, b_orig, ai, bj):
 
 
 def align(a_cues, b_cues, opt):
-    # Optional disorder tolerance (off = legacy byte-identical behavior):
-    # stable sort by time, since the anchored walk assumes monotonic
-    # times and files sometimes list cues out of order. Ordered files
-    # are unaffected either way (same order, nothing flagged).
+    # Optional disorder tolerance: stable sort by time, since the anchored
+    # walk assumes monotonic times. Off only skips the time sort and the
+    # identical-slot rescue; shifted identical-text rescue is always on.
     # Original file numbers are kept for display; moved cues are flagged.
     tolerate = bool(getattr(opt, "pair_identical_slots", False))
     if tolerate:
@@ -546,19 +570,25 @@ def align(a_cues, b_cues, opt):
     _annotate(pairs, a_orig, a_moved, b_orig, b_moved)
     if tolerate:
         pairs = _pair_identical_slots(pairs, opt)
+    pairs = _pair_shifted_text(pairs, opt)
     return pairs
 
 
 def _rescued_ratio(pairs, a_cues, b_cues, opt):
-    """Anchored ratio counting what the slot post-pass would claim.
+    """Anchored ratio counting what the rescue passes would claim.
 
-    Pure probe (no mutation): identical-slot leftovers depress the walk
-    ratio and could push borderline files into the legacy content
-    fallback, which reintroduces the very mis-pairings the lookahead
-    avoided. The gate measures the rescued ratio; the pairs themselves
-    are rescued once, at the end, only when pair_identical_slots is on.
+    Pure probe (no mutation): identical-slot leftovers and shifted
+    identical-text leftovers depress the walk ratio and could push
+    borderline files into the legacy content fallback, which reintroduces
+    the very mis-pairings the lookahead avoided. The gate measures the
+    rescued ratio; the pairs themselves are rescued once, at the end, only
+    when pair_identical_slots is on for slots (text rescue is always on).
     """
-    return _anchored_ratio(_pair_identical_slots(pairs, opt), a_cues, b_cues)
+    rescued = pairs
+    if getattr(opt, "pair_identical_slots", False):
+        rescued = _pair_identical_slots(rescued, opt)
+    rescued = _pair_shifted_text(rescued, opt)
+    return _anchored_ratio(rescued, a_cues, b_cues)
 
 
 def _order_cues(cues):
@@ -591,6 +621,119 @@ def _annotate(pairs, a_orig, a_moved, b_orig, b_moved):
             p.b_moved = bool(b_moved[p.b_idx])
 
 
+def _pair_shifted_text(pairs, opt):
+    """Pair leftover removed+added cues with identical text shifted in time.
+
+    Recovers identical lines the time walk left as separate gaps (e.g. a
+    short or extra cue desynced the cursor before a resynced block). Matches
+    in order, requires context confirmation for short/single lines (run,
+    neighbour pair or file tail), and uses a shift-aware delta; keeps the
+    removed slot's position, like the identical-slot rescue.
+    """
+    removed = []
+    added = []
+    paired_by_a = {}
+    pair_deltas = []
+    max_a = max_b = -1
+    for pos, p in enumerate(pairs):
+        if p.a_idx is not None:
+            max_a = max(max_a, p.a_idx)
+        if p.b_idx is not None:
+            max_b = max(max_b, p.b_idx)
+        if p.a is not None and p.b is not None:
+            paired_by_a[p.a_idx] = p
+            pair_deltas.append((p.a.start - p.b.start, p.a.end - p.b.end))
+        if p.kind == "removed" and p.a is not None:
+            if p.a.start == 0 and p.a.end == 0:
+                continue
+            key = pair_key(p.a, opt)
+            if key.strip():
+                removed.append((pos, p, key, norm(p.a, opt)))
+        elif p.kind == "added" and p.b is not None:
+            if p.b.start == 0 and p.b.end == 0:
+                continue
+            key = pair_key(p.b, opt)
+            if key.strip():
+                added.append((pos, p, key, norm(p.b, opt)))
+    if not removed or not added:
+        return pairs
+    median_delta = None
+    if pair_deltas:
+        median_delta = (
+            int(median(d for d, _ in pair_deltas)),
+            int(median(d for _, d in pair_deltas)),
+        )
+
+    def shift_ok(a, b, a_idx, b_idx):
+        ds = a.start - b.start
+        de = a.end - b.end
+        if abs(ds) <= REBASE_MAX_DELTA_MS and abs(de) <= REBASE_MAX_DELTA_MS:
+            return True
+        refs = []
+        for ai, bi in ((a_idx - 1, b_idx - 1), (a_idx + 1, b_idx + 1)):
+            np = paired_by_a.get(ai)
+            if np is not None and np.b_idx == bi:
+                refs.append((np.a.start - np.b.start, np.a.end - np.b.end))
+        if median_delta is not None:
+            refs.append(median_delta)
+        return any(
+            abs(ds - rs) <= REBASE_MAX_DELTA_MS and abs(de - re) <= REBASE_MAX_DELTA_MS
+            for rs, re in refs
+        )
+
+    def context_ok(a_idx, b_idx):
+        if a_idx == max_a and b_idx == max_b:
+            return True
+        for ai, bi in ((a_idx - 1, b_idx - 1), (a_idx + 1, b_idx + 1)):
+            np = paired_by_a.get(ai)
+            if np is not None and np.b_idx == bi:
+                return True
+        return False
+
+    sm = difflib.SequenceMatcher(
+        None,
+        [k for _, _, k, _ in removed],
+        [k for _, _, k, _ in added],
+        autojunk=False,
+    )
+    drop = set()
+    out = list(pairs)
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag != "equal":
+            continue
+        cand = []
+        for k in range(i2 - i1):
+            rpos, rp, _rk, rnorm = removed[i1 + k]
+            apos, ap, _ak, anorm = added[j1 + k]
+            a, b = rp.a, ap.b
+            if not shift_ok(a, b, rp.a_idx, ap.b_idx):
+                continue
+            cand.append((rpos, rp, apos, ap, a, b, rnorm, anorm))
+        run_ok = len(cand) >= 2 and all(
+            cand[k][1].a_idx == cand[k - 1][1].a_idx + 1
+            and cand[k][3].b_idx == cand[k - 1][3].b_idx + 1
+            for k in range(1, len(cand))
+        )
+        for rpos, rp, apos, ap, a, b, rnorm, anorm in cand:
+            if not (
+                run_ok
+                or (
+                    len(rnorm.strip()) >= MIN_ANCHOR_LEN
+                    and len(anorm.strip()) >= MIN_ANCHOR_LEN
+                )
+                or context_ok(rp.a_idx, ap.b_idx)
+            ):
+                continue
+            np = _classify_pair(rp.a_idx, ap.b_idx, a, b, rnorm, anorm, opt)
+            np.a_num, np.a_moved = rp.a_num, rp.a_moved
+            np.b_num, np.b_moved = ap.b_num, ap.b_moved
+            out[rpos] = np
+            drop.add(apos)
+    if not drop:
+        return pairs
+    return [p for pos, p in enumerate(out) if pos not in drop]
+
+
 def _pair_identical_slots(pairs, opt):
     """Pair leftover removed+added cues sharing the exact same slot.
 
@@ -606,8 +749,12 @@ def _pair_identical_slots(pairs, opt):
     added = {}
     for pos, p in enumerate(pairs):
         if p.kind == "removed" and p.a is not None:
+            if p.a.start == 0 and p.a.end == 0:
+                continue
             removed.setdefault((p.a.start, p.a.end), []).append(pos)
         elif p.kind == "added" and p.b is not None:
+            if p.b.start == 0 and p.b.end == 0:
+                continue
             added.setdefault((p.b.start, p.b.end), []).append(pos)
     drop = set()
     out = list(pairs)

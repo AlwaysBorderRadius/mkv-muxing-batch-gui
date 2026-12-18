@@ -362,9 +362,12 @@ def pair_to_dict(p, show_codes=False):
         tb = [[text(p.b), False]] if p.b else None
     delta = None
     if p.time_diff:
-        delta = (
-            f"[\u0394 {compar.delta_str(p.d_start)} / " f"{compar.delta_str(p.d_end)}]"
-        )
+        start_delta = compar.delta_str(p.d_start)
+        end_delta = compar.delta_str(p.d_end)
+        if p.d_start == p.d_end:
+            delta = f"[\u0394 {start_delta}]"
+        else:
+            delta = f"[\u0394 {start_delta} / {end_delta}]"
     return {
         "kind": p.kind,
         "a": side(p.a, num("a_num"), getattr(p, "a_moved", False), ta),
@@ -1129,6 +1132,13 @@ class Api:
                 if key == self._active_key:
                     self._session = s
                 out[key] = self._shorts(pairs, b.get("episode_paths"))
+            if out:
+                active_key = self._active_key
+                if active_key and active_key not in out:
+                    b_active = self._batches.get(active_key)
+                    if b_active is not None:
+                        b_active["session"] = None
+                    self._session = None
             self._default_opts = self._canon_opts(opts, self._default_opts)
             self._persist_session_options(self._default_opts)
         if not out:
