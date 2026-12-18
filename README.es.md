@@ -14,6 +14,11 @@ Aplicación robusta para muxear (fusionar) vídeos con subtítulos, audios, cap�
 - La tabla inferior de `Modify Old Tracks` (`Information About`) muestra el formato de cada pista (`Format`: AC-3, TrueHD, ASS, PGS, AVC, HEVC…) y los canales en audio (`Channels`: 5.1, 7.1…).
 - Nombres de pista favoritos para audio y vídeo (como los de subtítulos): se gestionan en Options → Track Names y salen en desplegables en la pestaña Audio y en la columna Track Name de `Modify Old Tracks`.
 - Diálogo de opciones reorganizado en pestañas Presets / General / Track Names.
+- Comparador de subtítulos integrado: elige la pista interna por pestaña, compara tandas en un visor web, aplica sustituciones a la cola de muxado y conserva las marcas; incluye comparación libre A/B con fuentes cargadas.
+- `File Title` en Mux Setting: conserva, personaliza, usa el nombre del archivo o quita el título tanto en mkvmerge como en mkvpropedit.
+- Interfaz bilingüe English / Español seleccionable en Settings → General (por defecto English; el cambio se aplica al reiniciar).
+- Mejoras en `Modify Old Tracks`: flechas para reordenar pistas, edición y reordenado de nombres favoritos, columnas Track Name / Track Language y anchos estables.
+- Herramientas portables actualizadas a MKVToolNix v104.0 ('Chimera'): mkvmerge, mkvextract y mkvpropedit.
 - Avisador de actualizaciones (solo notifica, no descarga): app contra `releases/latest` del fork y MKVToolNix contra su `latest-release.xml` oficial. Botón `Check for updates` en About y opciones en Settings (activar, automático/manual, omitir versión).
 - Eliminados ficheros y dependencias sin uso, carpeta portable reorganizada.
 - Solo Windows, solo portable.

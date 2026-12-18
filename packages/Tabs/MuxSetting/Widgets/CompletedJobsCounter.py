@@ -1,5 +1,7 @@
 from PySide6.QtWidgets import QLabel
 
+from packages.Startup.I18n import tr
+
 
 class CompletedJobsCounter(QLabel):
     def __init__(self):
@@ -27,7 +29,7 @@ class CompletedJobsCounter(QLabel):
 
     def update_text(self):
         self.setText(
-            "Completed : "
+            tr("Completed : ")
             + str(self.number_of_completed_jobs)
             + "/"
             + str(self.number_of_jobs)

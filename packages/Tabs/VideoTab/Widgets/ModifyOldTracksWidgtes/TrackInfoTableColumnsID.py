@@ -4,8 +4,8 @@ class TrackInfoTableColumnsID:
         "Found",
         "Is Default",
         "Is Forced",
-        "Track Name",
         "Track Language",
+        "Track Name",
         "Format",
         "Channels",
     ]
@@ -13,7 +13,7 @@ class TrackInfoTableColumnsID:
     Found = 1
     Is_Default = 2
     Is_Forced = 3
-    Track_Name = 4
-    Track_Language = 5
+    Track_Language = 4
+    Track_Name = 5
     Format = 6
     Channels = 7

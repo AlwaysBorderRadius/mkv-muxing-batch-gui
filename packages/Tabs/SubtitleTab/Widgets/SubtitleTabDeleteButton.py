@@ -2,6 +2,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QPushButton
 
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.SubtitleTab.Widgets.ClearSubtitleTabDialog import (
@@ -15,7 +16,7 @@ class SubtitleTabDeleteButton(QPushButton):
     def __init__(self):
         super().__init__()
         self.setIcon(GlobalIcons.TrashLightIcon)
-        self.hint_when_enabled = "Remove Tab"
+        self.hint_when_enabled = tr("Remove Tab")
         self.setToolTip(self.hint_when_enabled)
         self.clicked.connect(self.open_delete_tab_dialog)
         self.is_there_old_files = False

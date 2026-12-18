@@ -1,7 +1,8 @@
-from PySide6 import QtGui, QtCore
-from PySide6.QtWidgets import QGridLayout, QLabel, QPushButton, QHBoxLayout
+from PySide6 import QtCore, QtGui
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton
 
 from packages.Startup import GlobalFiles
+from packages.Startup.I18n import tr
 from packages.Widgets.MyDialog import MyDialog
 
 
@@ -10,8 +11,8 @@ class YesNoDialog(MyDialog):
         super().__init__(parent)
         self.message = QLabel()
         self.messageIcon = QLabel()
-        self.yesButton = QPushButton("Yes")
-        self.noButton = QPushButton("No")
+        self.yesButton = QPushButton(tr("Yes"))
+        self.noButton = QPushButton(tr("No"))
 
         self.buttons_layout = QHBoxLayout()
         self.buttons_layout.addWidget(self.yesButton)

@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Startup.Updater import (
     ReleaseInfo,
     ToolUpdateInfo,
@@ -42,13 +43,11 @@ def build_update_items(
     current_version: str,
 ) -> list[UpdateItem]:
     items: list[UpdateItem] = []
-    if app_release and should_notify(
-        app_release.tag_name, current_version, app_skipped
-    ):
+    if app_release and should_notify(app_release.tag_name, current_version, app_skipped):
         items.append(
             UpdateItem(
                 key="app",
-                title="MKV Muxing Batch GUI",
+                title=tr("MKV Muxing Batch GUI"),
                 current=current_version,
                 latest=app_release.tag_name,
                 url=app_release.html_url,
@@ -72,17 +71,24 @@ class UpdateAvailableDialog(MyDialog):
         super().__init__(parent)
         self.items = list(items)
         self.skipped_keys: list[str] = []
-        self.setWindowTitle("New version available")
+        self.setWindowTitle(tr("New version available"))
         self.setWindowIcon(GlobalIcons.AboutIcon)
         self.main_layout = QVBoxLayout()
         self.main_layout.setContentsMargins(20, 20, 20, 20)
         self.skip_boxes: dict[str, QCheckBox] = {}
         for item in self.items:
-            title_label = QLabel(f"{item.title}: v{item.current} → {item.latest}")
-            skip_box = QCheckBox(f"Skip {item.latest}")
-            skip_box.setToolTip("Do not notify about this version again")
-            view_button = QPushButton("View")
-            view_button.setToolTip("Open the download page in your browser")
+            title_label = QLabel(
+                tr(
+                    "{title}: v{current} → {latest}",
+                    title=item.title,
+                    current=item.current,
+                    latest=item.latest,
+                )
+            )
+            skip_box = QCheckBox(tr("Skip {version}", version=item.latest))
+            skip_box.setToolTip(tr("Do not notify about this version again"))
+            view_button = QPushButton(tr("View"))
+            view_button.setToolTip(tr("Open the download page in your browser"))
             view_button.clicked.connect(
                 lambda checked=False, url=item.url: self.open_url(url)
             )
@@ -92,7 +98,7 @@ class UpdateAvailableDialog(MyDialog):
             self.main_layout.addWidget(title_label)
             self.main_layout.addLayout(row_layout)
             self.skip_boxes[item.key] = skip_box
-        self.later_button = QPushButton("Remind me later")
+        self.later_button = QPushButton(tr("Remind me later"))
         self.later_button.setDefault(True)
         self.later_button.clicked.connect(self.click_later)
         self.open_status_label = QLabel("")
@@ -104,7 +110,7 @@ class UpdateAvailableDialog(MyDialog):
     def open_url(self, url: str) -> None:
         if not url.startswith("https://"):
             _log.warning("Refusing to open non-https URL: %r", url)
-            self.open_status_label.setText("Could not open link (see log)")
+            self.open_status_label.setText(tr("Could not open link (see log)"))
             return
         try:
             webbrowser.open(url)

@@ -1,7 +1,8 @@
 from PySide6.QtWidgets import QComboBox
 
-from packages.Startup.Options import Options
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
+from packages.Startup.Options import Options
 from packages.Startup.PreDefined import AllVideoDefaultDurationFPSLanguages
 from packages.Startup.SetupThems import get_dark_palette, get_light_palette
 from packages.Tabs.GlobalSetting import GlobalSetting
@@ -10,13 +11,14 @@ from packages.Tabs.GlobalSetting import GlobalSetting
 class VideoDefaultDurationFPSComboBox(QComboBox):
     def __init__(self):
         super().__init__()
-        self.hint_when_enabled = (
+        self.hint_when_enabled = tr(
             "<nobr>Force the default duration or number of frames per second for a video "
             "<br>Only change "
             "it if you really know what you are doing"
         )
         self.setMinimumWidth(screen_size.width() // 11)
-        self.addItems(AllVideoDefaultDurationFPSLanguages)
+        self.addItem(tr(AllVideoDefaultDurationFPSLanguages[0]))
+        self.addItems(AllVideoDefaultDurationFPSLanguages[1:])
         self.setCurrentIndex(0)
         self.setMaxVisibleItems(8)
         self.setStyleSheet("QComboBox { combobox-popup: 0; }")
@@ -24,7 +26,7 @@ class VideoDefaultDurationFPSComboBox(QComboBox):
         self.setEnabled(True)
 
     def change_global_video_default_duration_fps(self):
-        if self.currentText() == AllVideoDefaultDurationFPSLanguages[0]:
+        if self.currentIndex() == 0:
             GlobalSetting.VIDEO_DEFAULT_DURATION_FPS = ""
         else:
             GlobalSetting.VIDEO_DEFAULT_DURATION_FPS = self.currentText()

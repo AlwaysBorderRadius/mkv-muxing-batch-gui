@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QTreeWidgetItem
 
 from packages.Startup import GlobalFiles
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Widgets.SingleTrackData import SingleTrackData
 from packages.Widgets.TreeWidget import TreeWidget
@@ -98,66 +99,66 @@ class MediaInfoTreeWidget(TreeWidget):
             file_name = os.path.basename(video_name)
             file_row = add_row(parent=self, name=file_name)
             if len(videos_track_info) > 0:
-                video_main_string = "Videos " + "(" + str(len(videos_track_info)) + ")"
+                video_main_string = tr("Videos ({count})", count=len(videos_track_info))
                 video_main_row = add_row(parent=file_row, name=video_main_string)
                 for video_track in videos_track_info:
                     video_track_string = (
-                        "Track Id: "
+                        tr("Track Id: ")
                         + str(video_track.id)
                         + " | "
-                        + "Name: "
+                        + tr("Name: ")
                         + str(video_track.track_name)
                         + " | "
-                        + "Language: "
+                        + tr("Language: ")
                         + str(video_track.language).upper()
                         + " | "
-                        + "Codec: "
+                        + tr("Codec: ")
                         + str(video_track.codec)
                     )
                     add_row(parent=video_main_row, name=video_track_string)
 
             if len(audios_track_info) > 0:
-                audio_main_string = "Audios " + "(" + str(len(audios_track_info)) + ")"
+                audio_main_string = tr("Audios ({count})", count=len(audios_track_info))
                 audio_main_row = add_row(parent=file_row, name=audio_main_string)
                 for audio_track in audios_track_info:
                     audio_track_string = (
-                        "Track Id: "
+                        tr("Track Id: ")
                         + str(audio_track.id)
                         + " | "
-                        + "Name: "
+                        + tr("Name: ")
                         + str(audio_track.track_name)
                         + " | "
-                        + "Language: "
+                        + tr("Language: ")
                         + str(audio_track.language).upper()
                         + " | "
-                        + "Codec: "
+                        + tr("Codec: ")
                         + str(audio_track.codec)
                     )
                     add_row(parent=audio_main_row, name=audio_track_string)
 
             if len(subtitles_track_info) > 0:
-                subtitle_main_string = (
-                    "Subtitles " + "(" + str(len(subtitles_track_info)) + ")"
+                subtitle_main_string = tr(
+                    "Subtitles ({count})", count=len(subtitles_track_info)
                 )
                 subtitle_main_row = add_row(parent=file_row, name=subtitle_main_string)
                 for subtitle_track in subtitles_track_info:
                     subtitle_track_string = (
-                        "Track Id: "
+                        tr("Track Id: ")
                         + str(subtitle_track.id)
                         + " | "
-                        + "Name: "
+                        + tr("Name: ")
                         + str(subtitle_track.track_name)
                         + " | "
-                        + "Language: "
+                        + tr("Language: ")
                         + str(subtitle_track.language).upper()
                         + " | "
-                        + "Codec: "
+                        + tr("Codec: ")
                         + str(subtitle_track.codec)
                     )
                     add_row(parent=subtitle_main_row, name=subtitle_track_string)
             if len(attachments_info) > 0:
-                attachment_main_string = (
-                    "Attachments " + "(" + str(len(attachments_info)) + ")"
+                attachment_main_string = tr(
+                    "Attachments ({count})", count=len(attachments_info)
                 )
                 attachment_main_row = add_row(
                     parent=file_row, name=attachment_main_string
@@ -165,7 +166,7 @@ class MediaInfoTreeWidget(TreeWidget):
                 for attachment_name in attachments_info:
                     add_row(parent=attachment_main_row, name=attachment_name)
             if chapter_num_entries != "":
-                chapter_main_string = "Chapters - Number of Entries: " + str(
+                chapter_main_string = tr("Chapters - Number of Entries: ") + str(
                     chapter_num_entries
                 )
                 add_row(parent=file_row, name=chapter_main_string)

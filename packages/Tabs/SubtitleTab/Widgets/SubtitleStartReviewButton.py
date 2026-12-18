@@ -1,5 +1,6 @@
 from PySide6.QtWidgets import QPushButton
 
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.SubtitleTab.Widgets.SubtitleStartReviewDialog import (
     SubtitleStartReviewDialog,
@@ -11,12 +12,14 @@ class SubtitleStartReviewButton(QPushButton):
         super().__init__()
         self.tab_index = tab_index
         self.hint_when_enabled = ""
-        self.setText("Review Start Lines")
+        self.setText(tr("Review Start Lines"))
         self.setToolTip(
-            "<nobr>Show the subtitle line that is used as the detected first "
-            "dialogue line and optionally override the start-time used for the "
-            "Start-Time Sync feature.<br>Each subtitle file of this group is "
-            "reviewed separately."
+            tr(
+                "<nobr>Show the subtitle line that is used as the detected first "
+                "dialogue line and optionally override the start-time used for the "
+                "Start-Time Sync feature.<br>Each subtitle file of this group is "
+                "reviewed separately."
+            )
         )
         self.clicked.connect(self.open_review_dialog)
 

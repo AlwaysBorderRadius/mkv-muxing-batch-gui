@@ -1,10 +1,26 @@
 from PySide6 import QtCore, QtGui
-from PySide6.QtCore import Qt, QEvent
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QFontMetrics
-from PySide6.QtWidgets import QStyledItemDelegate, QComboBox
+from PySide6.QtWidgets import QComboBox, QStyledItemDelegate
+
+from packages.Startup.I18n import tr
 
 # noinspection SpellCheckingInspection
 from packages.Tabs.GlobalSetting import GlobalSetting
+
+HEADER_LABELS = ("---Track Id---", "---Language---", "---Track Name---")
+HEADER_ROLE = Qt.ItemDataRole.UserRole + 10
+ALL_TRACKS_ROLE = Qt.ItemDataRole.UserRole + 11
+
+
+def localized_item_text(raw: str, section: str | None = None) -> str:
+    if raw in HEADER_LABELS:
+        return tr(raw)
+    if raw.startswith("All Tracks"):
+        return tr("All Tracks")
+    if section == "id" and raw.startswith("Track "):
+        return tr("Track {id}", id=raw.split(" ", 1)[1])
+    return raw
 
 
 class TracksCheckableComboBox(QComboBox):
@@ -29,11 +45,12 @@ class TracksCheckableComboBox(QComboBox):
         self.lineEdit().selectionChanged.connect(self.disable_select)
         self.lineEdit().setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
         self.hint_when_enabled = ""
-        self.empty_selection_string = "Discard All"
+        self.empty_selection_string = tr("Discard All")
         self.empty_selection_hint_string = ""
         self.tracks_id = []
         self.tracks_language = []
         self.tracks_name = []
+        self._current_section: str | None = None
 
         # Use custom delegate
         self.setItemDelegate(TracksCheckableComboBox.Delegate())
@@ -93,34 +110,23 @@ class TracksCheckableComboBox(QComboBox):
                     if event.type() == QEvent.MouseButtonRelease:
                         index = self.view().indexAt(event.pos())
                         item = self.model().item(index.row())
-                        if item.text().find("All Tracks") != -1:
+                        is_header = item.data(HEADER_ROLE) is not None
+                        if item.data(ALL_TRACKS_ROLE):
                             if (
                                 item.checkState() == Qt.CheckState.Checked
                                 or item.checkState() == Qt.CheckState.PartiallyChecked
                             ):
                                 for i in range(0, self.model().rowCount()):
                                     item = self.model().item(i)
-                                    if (
-                                        item.text().find("---Track Id---") == -1
-                                        and item.text().find("---Language---") == -1
-                                        and item.text().find("---Track Name---") == -1
-                                    ):
+                                    if item.data(HEADER_ROLE) is None:
                                         item.setCheckState(Qt.CheckState.Unchecked)
                             else:
                                 for i in range(0, self.model().rowCount()):
                                     item = self.model().item(i)
-                                    if (
-                                        item.text().find("---Track Id---") == -1
-                                        and item.text().find("---Language---") == -1
-                                        and item.text().find("---Track Name---") == -1
-                                    ):
+                                    if item.data(HEADER_ROLE) is None:
                                         item.setCheckState(Qt.CheckState.Checked)
                             return True
-                        elif (
-                            item.text().find("---Track Id---") == -1
-                            and item.text().find("---Language---") == -1
-                            and item.text().find("---Track Name---") == -1
-                        ):
+                        elif not is_header:
                             if item.checkState() == Qt.CheckState.Checked:
                                 item.setCheckState(Qt.CheckState.Unchecked)
                                 self.update_state_of_select_all_check()
@@ -166,60 +172,71 @@ class TracksCheckableComboBox(QComboBox):
         text = ""
         current_tracks = "None"
         for i in range(self.model().rowCount()):
-            if self.model().item(i).text() == "---Track Id---":
+            item = self.model().item(i)
+            header = item.data(HEADER_ROLE)
+            if header == "---Track Id---":
                 current_tracks = "id"
-            elif self.model().item(i).text() == "---Language---":
+                continue
+            elif header == "---Language---":
                 current_tracks = "lang"
-            elif self.model().item(i).text() == "---Track Name---":
+                continue
+            elif header == "---Track Name---":
                 current_tracks = "name"
-            if self.model().item(i).checkState() == Qt.CheckState.Checked:
+                continue
+            if item.checkState() == Qt.CheckState.Checked:
                 if current_tracks == "id":
                     count_tracks_id += 1
-                    tracks.append(self.model().item(i).text())
-                    tracks_id_text.append(self.model().item(i).text().split(" ")[1])
+                    tracks.append(item.text())
+                    raw = item.data() if isinstance(item.data(), str) else item.text()
+                    tracks_id_text.append(raw.split(" ", 1)[1])
                 elif current_tracks == "lang":
                     count_tracks_languages += 1
-                    tracks_languages_text.append(self.model().item(i).text())
+                    tracks_languages_text.append(item.text())
                 elif current_tracks == "name":
                     count_tracks_names += 1
-                    tracks_name_text.append(self.model().item(i).text())
+                    tracks_name_text.append(item.text())
         self.tracks_id = tracks_id_text
         self.tracks_language = tracks_languages_text
         self.tracks_name = tracks_name_text
+        ids_display = ""
+        langs_display = ""
+        names_display = ""
         if count_tracks_id > 0:
-            tracks_id_text = "Track Ids: [" + ", ".join(tracks_id_text) + "]"
-            text = tracks_id_text
+            ids_display = tr("Track Ids: [{ids}]", ids=", ".join(tracks_id_text))
+            text = ids_display
         if count_tracks_languages > 0:
-            tracks_languages_text = (
-                "Languages: [" + ", ".join(tracks_languages_text) + "]"
+            langs_display = tr(
+                "Languages: [{langs}]", langs=", ".join(tracks_languages_text)
             )
             if text != "":
-                text = text + "," + tracks_languages_text
+                text = text + "," + langs_display
             else:
-                text = tracks_languages_text
+                text = langs_display
         if count_tracks_names > 0:
-            tracks_name_text = "Track Names: [" + ", ".join(tracks_name_text) + "]"
+            names_display = tr(
+                "Track Names: [{names}]", names=", ".join(tracks_name_text)
+            )
             if text != "":
-                text = text + "," + tracks_name_text
+                text = text + "," + names_display
             else:
-                text = tracks_name_text
+                text = names_display
 
         # Compute elided text (with "...")
         self.current_text = text
         if text != "":
             self.update_shown_text()
             if count_tracks_id > 0:
-                self.hint = "-" + tracks_id_text
+                self.hint = "-" + ids_display
                 if count_tracks_languages > 0:
-                    self.hint = self.hint + "<br>" + "-" + tracks_languages_text
+                    self.hint = self.hint + "<br>" + "-" + langs_display
                 if count_tracks_names > 0:
-                    self.hint = self.hint + "<br>" + "-" + tracks_name_text
+                    self.hint = self.hint + "<br>" + "-" + names_display
             elif count_tracks_languages > 0:
-                self.hint = tracks_languages_text
+                self.hint = langs_display
                 if count_tracks_names > 0:
-                    self.hint = self.hint + "<br>" + "-" + tracks_name_text
+                    self.hint = self.hint + "<br>" + "-" + names_display
             elif count_tracks_names:
-                self.hint = tracks_name_text
+                self.hint = names_display
         else:
             italic_font = self.lineEdit().font()
             italic_font.setItalic(True)
@@ -229,23 +246,35 @@ class TracksCheckableComboBox(QComboBox):
         self.setToolTip(self.hint)
 
     def addItem(self, text, data=None):
+        raw = text
+        is_header = raw in HEADER_LABELS
+        is_all = raw.startswith("All Tracks")
+        section = self._current_section
+        if raw == "---Track Id---":
+            section = "id"
+        elif raw == "---Language---":
+            section = "lang"
+        elif raw == "---Track Name---":
+            section = "name"
+        elif is_all:
+            section = None
         item = QtGui.QStandardItem()
-        item.setText(text)
+        item.setText(localized_item_text(raw, section if not is_header else None))
+        if is_header:
+            item.setData(raw, HEADER_ROLE)
+            self._current_section = section
+        if is_all:
+            item.setData(True, ALL_TRACKS_ROLE)
         if data is None:
-            item.setData(text)
+            item.setData(raw)
         else:
             item.setData(data)
-        if (
-            text.find("---Track Id---") == -1
-            and text.find("---Language---") == -1
-            and text.find("---Track Name---") == -1
-            and text.find("All Tracks") == -1
-        ):
+        if not is_header and not is_all:
             item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
             item.setData(Qt.CheckState.Unchecked, Qt.CheckStateRole)
-            item.setData(text, Qt.ItemDataRole.ToolTipRole)
+            item.setData(raw, Qt.ItemDataRole.ToolTipRole)
             self.model().appendRow(item)
-        elif text.find("All Tracks") != -1:
+        elif is_all:
             item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
             item.setData(Qt.CheckState.Unchecked, Qt.CheckStateRole)
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -261,7 +290,9 @@ class TracksCheckableComboBox(QComboBox):
 
     def addItems(self, texts: list, datalist=None):
         self.clear()
-        self.addItem("All Tracks      ", None)
+        self._current_section = None
+        self.addItem("All Tracks", None)
+        self._current_section = None
         for i, text in enumerate(texts):
             try:
                 data = datalist[i]

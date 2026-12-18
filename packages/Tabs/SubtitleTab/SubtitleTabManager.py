@@ -1,8 +1,11 @@
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QVBoxLayout, QHBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout
 
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.SubtitleTab.SubtitleSelection import SubtitleSelectionSetting
+from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
+    clear_replace_for_tab,
+)
 from packages.Tabs.SubtitleTab.Widgets.SubtitleTabComboBox import SubtitleTabComboBox
 from packages.Tabs.SubtitleTab.Widgets.SubtitleTabDeleteButton import (
     SubtitleTabDeleteButton,
@@ -132,6 +135,9 @@ class SubtitleTabManager(GlobalSetting):
         GlobalSetting.SUBTITLE_SET_AS_REFERENCE.pop(index_to_delete, None)
         GlobalSetting.SUBTITLE_SYNC_TO_REFERENCE.pop(index_to_delete, None)
         GlobalSetting.SUBTITLE_SYNC_START_OVERRIDES.pop(index_to_delete, None)
+        GlobalSetting.SUBTITLE_COMPARE_INTERNAL_TID.pop(index_to_delete, None)
+        GlobalSetting.SUBTITLE_COMPARE_INTERNAL_LABEL.pop(index_to_delete, None)
+        clear_replace_for_tab(index_to_delete)
         GlobalSetting.SUBTITLE_TAB_ENABLED.pop(index_to_delete, None)
         GlobalSetting.SUBTITLE_LANGUAGE.pop(index_to_delete, None)
         self.current_tab_index = self.subtitle_tabs_indices[previous_tab_index]
@@ -148,6 +154,19 @@ class SubtitleTabManager(GlobalSetting):
 
     def update_is_there_old_files(self, new_state):
         self.subtitle_tab_delete_button.set_is_there_old_file(new_state)
+
+    def refresh_all_compare_locks(self) -> None:
+        """Repaint compare marking on every subtitle tab.
+
+        Connected to the queue-cleared signal: tabs locked by finished
+        jobs (or by comparator decisions) unlock without needing a
+        tab switch.
+        """
+        for tab in list(self.subtitle_tabs):
+            if hasattr(tab, "refresh_compare_marking"):
+                tab.refresh_compare_marking()
+            if hasattr(tab, "update_structure_lock"):
+                tab.update_structure_lock()
 
     def update_is_subtitle_enabled(self):
         for state in GlobalSetting.SUBTITLE_TAB_ENABLED.values():

@@ -6,11 +6,16 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QThread, Signal
 
 from packages.Startup import GlobalFiles
-from packages.Tabs.GlobalSetting import GlobalSetting, write_to_log_file
-from packages.Tabs.MuxSetting.Widgets.CRCData import CRCData
+from packages.Startup.I18n import tr
+from packages.Tabs.GlobalSetting import (
+    GlobalSetting,
+    old_tracks_delay_active,
+    write_to_log_file,
+)
 from packages.Tabs.MuxSetting.Widgets.CalculateCRCProcessWorker import (
     CalculateCRCProcessWorker,
 )
+from packages.Tabs.MuxSetting.Widgets.CRCData import CRCData
 from packages.Tabs.MuxSetting.Widgets.GetJsonForMkvmergeJob import GetJsonForMkvmergeJob
 from packages.Tabs.MuxSetting.Widgets.GetJsonForMkvpropeditJob import (
     GetJsonForMkvpropeditJob,
@@ -55,6 +60,7 @@ def check_if_mkvpropedit_good():
         or GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_DELETED_ACTIVATED
         or GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_REORDER_ACTIVATED
         or GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_DELETED_ACTIVATED
+        or old_tracks_delay_active()
     ):
         return False
     else:
@@ -147,7 +153,7 @@ class StartMuxingWorker(QObject):
                     self.job_started_signal.emit(self.current_job)
                     job.done = True
                     job.error_occurred = True
-                    job.muxing_message = (
+                    job.muxing_message = tr(
                         "Nothing to mux for this job: no new tracks to add and "
                         "no changes to the existing ones. Check that the video, "
                         "subtitle, audio or attachment rows still match after "
@@ -214,12 +220,9 @@ class StartMuxingWorker(QObject):
 
     def check_if_crc_calculating_needed(self):
         if self.data[self.current_job].is_crc_calculating_required:
-            if (
-                self.data[self.current_job].used_mkvpropedit
-                or (
-                    GlobalSetting.OVERWRITE_SOURCE_FILES
-                    and self.data[self.current_job].has_video
-                )
+            if self.data[self.current_job].used_mkvpropedit or (
+                GlobalSetting.OVERWRITE_SOURCE_FILES
+                and self.data[self.current_job].has_video
             ):
                 folder_path = os.path.dirname(
                     self.data[self.current_job].video_name_absolute

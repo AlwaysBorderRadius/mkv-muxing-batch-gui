@@ -1,6 +1,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox
 
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 
 
@@ -9,14 +10,16 @@ class SubtitleSyncToReferenceCheckBox(QCheckBox):
         super().__init__()
         self.tab_index = tab_index
         self.hint_when_enabled = ""
-        self.setText("Sync Start Time To Reference")
+        self.setText(tr("Sync Start Time To Reference"))
         self.setToolTip(
-            "<nobr>Shift this group's subtitles so every file starts at the same "
-            "time as the reference group's file for the SAME row / video.<br>"
-            'Select the reference group with "Use as Start-Time Reference".<br>'
-            "Requires at least 2 subtitle groups.<br>"
-            "The first real dialogue line is used (karaoke/OP lines are skipped).<br>"
-            'Use "Review Start Lines" to see the detected line or set a custom start.'
+            tr(
+                "<nobr>Shift this group's subtitles so every file starts at the same "
+                "time as the reference group's file for the SAME row / video.<br>"
+                'Select the reference group with "Use as Start-Time Reference".<br>'
+                "Requires at least 2 subtitle groups.<br>"
+                "The first real dialogue line is used (karaoke/OP lines are skipped).<br>"
+                'Use "Review Start Lines" to see the detected line or set a custom start.'
+            )
         )
         self.stateChanged.connect(self.change_global_subtitle_sync_to_reference)
 

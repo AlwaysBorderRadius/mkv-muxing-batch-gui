@@ -2,6 +2,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QPushButton
 
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
 from packages.Tabs.GlobalSetting import GlobalSetting
 
@@ -29,7 +30,7 @@ class MoveSubtitleTopButton(QPushButton):
             self.selected_row_after_swap.emit(0)
 
     def setup_tool_tip_hint(self):
-        self.setToolTip("Move Sub To Top (Ctrl+PageUp)")
+        self.setToolTip(tr("Move Sub To Top (Ctrl+PageUp)"))
         self.setToolTipDuration(3000)
 
     def setEnabled(self, new_state: bool):

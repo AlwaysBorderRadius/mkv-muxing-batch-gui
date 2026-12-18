@@ -1,8 +1,10 @@
-from PySide6.QtCore import Signal, Qt
-from PySide6.QtWidgets import QGroupBox, QLabel, QHBoxLayout, QGridLayout, QWidget
-from PySide6 import QtGui
 import os
 
+from PySide6 import QtGui
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QGridLayout, QGroupBox, QHBoxLayout, QLabel, QWidget
+
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
 from packages.Startup.SetupThems import get_dark_palette, get_light_palette
 from packages.Tabs.AudioTab.Widgets.AudioClearButton import AudioClearButton
@@ -21,13 +23,13 @@ from packages.Tabs.AudioTab.Widgets.AudioSourceButton import AudioSourceButton
 from packages.Tabs.AudioTab.Widgets.AudioSourceLineEdit import AudioSourceLineEdit
 from packages.Tabs.AudioTab.Widgets.AudioTrackNameComboBox import AudioTrackNameComboBox
 from packages.Tabs.AudioTab.Widgets.MatchAudioLayout import MatchAudioLayout
-from packages.Widgets.RefreshFilesButton import RefreshFilesButton
 from packages.Tabs.GlobalSetting import (
     GlobalSetting,
     get_files_names_absolute_list,
     sort_names_like_windows,
 )
 from packages.Widgets.InvalidPathDialog import InvalidPathDialog
+from packages.Widgets.RefreshFilesButton import RefreshFilesButton
 from packages.Widgets.WarningDialog import WarningDialog
 
 
@@ -47,10 +49,10 @@ class AudioSelectionSetting(QGroupBox):
         self.connect_signals()
 
     def create_widgets(self):
-        self.audio_source_label = QLabel("Audio Source Folder:")
-        self.audio_language_label = QLabel("Language:")
-        self.audio_extension_label = QLabel("Audio Extension:")
-        self.audio_delay_label = QLabel("Delay:")
+        self.audio_source_label = QLabel(tr("Audio Source Folder:"))
+        self.audio_language_label = QLabel(tr("Language:"))
+        self.audio_extension_label = QLabel(tr("Audio Extension:"))
+        self.audio_delay_label = QLabel(tr("Delay:"))
         self.audio_source_lineEdit = AudioSourceLineEdit()
         self.audio_source_button = AudioSourceButton()
         self.audio_clear_button = AudioClearButton()
@@ -74,7 +76,7 @@ class AudioSelectionSetting(QGroupBox):
         self.setStyleSheet(
             "QGroupBox#main_groupBox {subcontrol-origin: margin;left: 3px;padding: 3px 0px 3px 0px;}"
         )
-        self.audio_match_groupBox = QGroupBox("Audio Matching")
+        self.audio_match_groupBox = QGroupBox(tr("Audio Matching"))
         self.audio_match_groupBox.setLayout(self.audio_match_layout)
 
     def setup_widgets(self):
@@ -116,7 +118,7 @@ class AudioSelectionSetting(QGroupBox):
 
     def create_properties(self):
         self.folder_path = ""
-        self.drag_and_dropped_text = "[Drag & Drop Files]"
+        self.drag_and_dropped_text = tr("[Drag & Drop Files]")
         self.files_names_list = []
         self.files_names_absolute_list = []
         self.files_names_absolute_list_with_dropped_files = []
@@ -371,8 +373,10 @@ class AudioSelectionSetting(QGroupBox):
     def check_if_video_modify_old_tracks_activated(self):
         if GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_REORDER_ACTIVATED:
             self.audio_mux_order_widget.setToolTip(
-                "<nobr><b>[Semi Disabled]</b> Only [At Top] option is available<br>Because you have used <b>Modify Old "
-                "Tracks</b> option in Video Tab"
+                tr(
+                    "<nobr><b>[Semi Disabled]</b> Only [At Top] option is available<br>Because you have used <b>Modify Old "
+                    "Tracks</b> option in Video Tab"
+                )
             )
 
     def update_audio_set_default_forced_state(self):
@@ -471,14 +475,14 @@ class AudioSelectionSetting(QGroupBox):
         self.show_audio_files_list()
         self.audio_source_lineEdit.stop_check_path = False
         if duplicate_flag:
-            info_message = (
+            info_message = tr(
                 "One or more files have the same name with the old files will be "
                 "skipped:"
             )
             for file_name in duplicate_files_list:
                 info_message += "\n" + file_name
             warning_dialog = WarningDialog(
-                window_title="Duplicate files names",
+                window_title=tr("Duplicate files names"),
                 info_message=info_message,
                 parent=self.window(),
             )
@@ -487,7 +491,7 @@ class AudioSelectionSetting(QGroupBox):
 
     def disable_audio_refresh_button_cause_drag_and_drop(self):
         self.audio_refresh_files_button.setEnabled(False)
-        self.audio_refresh_files_button.setToolTip("Disabled due to Drag/Drop mode")
+        self.audio_refresh_files_button.setToolTip(tr("Disabled due to Drag/Drop mode"))
 
     def update_is_drag_and_drop(self, new_state):
         self.is_drag_and_drop = new_state

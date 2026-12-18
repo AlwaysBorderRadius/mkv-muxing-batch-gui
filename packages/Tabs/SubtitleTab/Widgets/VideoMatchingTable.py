@@ -1,6 +1,7 @@
 from PySide6.QtGui import Qt
-from PySide6.QtWidgets import QHeaderView, QTableWidgetItem, QAbstractItemView
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidgetItem
 
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Widgets.TableFixedHeader import TableFixedHeaderWidget
@@ -9,7 +10,9 @@ from packages.Widgets.TableNoSelection import TableWidgetNoSelection
 
 class VideoMatchingTable(TableFixedHeaderWidget):
     def __init__(self):
-        super().__init__(primarytable=TableWidgetNoSelection(), headername="Video Name")
+        super().__init__(
+            primarytable=TableWidgetNoSelection(), headername=tr("Video Name")
+        )
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)

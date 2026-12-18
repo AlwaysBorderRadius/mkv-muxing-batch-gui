@@ -2,13 +2,14 @@ import os
 
 from PySide6.QtWidgets import QLabel
 
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import get_readable_filesize
 
 
 class AttachmentsTotalSizeValueLabel(QLabel):
     def __init__(self):
         super().__init__()
-        self.setText("0.0 B")
+        self.setText(tr("0.0 B"))
         self.total_size_bytes = 0
         self.total_size_readable = "0.0 B"
 

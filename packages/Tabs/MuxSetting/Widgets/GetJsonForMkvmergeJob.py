@@ -1,4 +1,5 @@
 import json
+import logging
 import operator
 import os
 import subprocess
@@ -6,6 +7,8 @@ import sys
 from pathlib import Path
 
 from packages.Startup import GlobalFiles
+from packages.Startup.FileTitle import build_mkvmerge_file_title_command
+from packages.Startup.I18n import tr
 from packages.Startup.PreDefined import (
     ISO_639_2_LANGUAGES,
     effective_track_language,
@@ -54,9 +57,7 @@ def resolve_old_track_language_code(bulk_track: SingleTrackData) -> str:
     code = getattr(bulk_track, "language_code", "") or ""
     if code and code != "[Old]":
         return code
-    return language_display_to_code(
-        bulk_track.language, fallback_raw=bulk_track.language
-    )
+    return language_display_to_code(bulk_track.language, fallback_raw=bulk_track.language)
 
 
 def track_language_matches(track: SingleTrackData, chosen_code: str) -> bool:
@@ -76,9 +77,10 @@ def is_old_track_language_changed(
         return True
     if bulk_track.language != original_track.language:
         return True
-    return str(getattr(bulk_track, "language_code", "") or "").lower() != str(
-        getattr(original_track, "language_code", "") or ""
-    ).lower()
+    return (
+        str(getattr(bulk_track, "language_code", "") or "").lower()
+        != str(getattr(original_track, "language_code", "") or "").lower()
+    )
 
 
 def is_old_track_name_changed(
@@ -93,6 +95,21 @@ def is_old_track_name_changed(
 
 def is_old_track_flag_changed(new_value: bool | int, original_value: bool | int) -> bool:
     return new_value != original_value
+
+
+def old_track_delay_seconds(bulk_track) -> float:
+    try:
+        return float(getattr(bulk_track, "delay", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def is_old_track_delay_changed(bulk_track, original_track) -> bool:
+    new_delay = old_track_delay_seconds(bulk_track)
+    old_delay = (
+        old_track_delay_seconds(original_track) if original_track is not None else 0.0
+    )
+    return abs(new_delay - old_delay) > 1e-9
 
 
 def change_file_extension_to_mkv(file_name, force_mks=False):
@@ -126,11 +143,11 @@ def check_type_of_track_chosen(track):
     left_bracket_index = track.find("[")
     right_bracket_index = track.rfind("]")
     value = track[left_bracket_index + 1 : right_bracket_index]
-    if track.find("Track Id: [") == 0:
+    if track.find(tr("Track Id: [")) == 0:
         return "id", value
-    elif track.find("Language: [") == 0:
+    elif track.find(tr("Language: [")) == 0:
         return "lang", value
-    elif track.find("Track Name: [") == 0:
+    elif track.find(tr("Track Name: [")) == 0:
         return "name", value
 
 
@@ -156,6 +173,7 @@ class GetJsonForMkvmergeJob:
         self.specify_subtitle_track_source_video_command = ""
         self.specify_audio_track_source_video_command = ""
         self.video_default_duration_fps_command = ""
+        self.file_title_command = ""
         self.track_order_line = ""
         self.track_order_command = ""
         self.final_command = ""
@@ -189,6 +207,7 @@ class GetJsonForMkvmergeJob:
         self.setup_output_video_command()
         self.setup_input_video_command()
         self.setup_video_default_duration_fps_command()
+        self.setup_file_title_command()
         self.setup_track_order_command()
         self.setup_final_command()
 
@@ -301,10 +320,10 @@ class GetJsonForMkvmergeJob:
                 if self.job.chapter_delay != 0.0:
                     self.chapter_attach_command += add_json_line(
                         "--chapter-sync"
-                    ) + add_json_line(
-                        str(round(1000 * float(self.job.chapter_delay)))
-                    )
-                self.chapter_attach_command += add_json_line("--chapters") + add_json_line(
+                    ) + add_json_line(str(round(1000 * float(self.job.chapter_delay))))
+                self.chapter_attach_command += add_json_line(
+                    "--chapters"
+                ) + add_json_line(
                     check_for_system_backslash_path(self.job.chapter_name_absolute)
                 )
             elif GlobalSetting.CHAPTER_DISCARD_OLD:
@@ -315,6 +334,13 @@ class GetJsonForMkvmergeJob:
             self.video_default_duration_fps_command = add_json_line(
                 "--default-duration"
             ) + add_json_line("0:" + GlobalSetting.VIDEO_DEFAULT_DURATION_FPS)
+
+    def setup_file_title_command(self):
+        self.file_title_command = build_mkvmerge_file_title_command(
+            GlobalSetting.MUX_SETTING_FILE_TITLE_SOURCE,
+            GlobalSetting.MUX_SETTING_FILE_TITLE_CUSTOM_TEXT,
+            self.job.video_name,
+        )
 
     def setup_video_track_order(self):
         if GlobalSetting.VIDEO_OLD_TRACKS_VIDEOS_REORDER_ACTIVATED:
@@ -356,8 +382,7 @@ class GetJsonForMkvmergeJob:
                     old_video_command_list.append(add_json_line("--language"))
                     old_video_command_list.append(
                         add_json_line(
-                            f"{track_id}:"
-                            + resolve_old_track_language_code(bulk_track)
+                            f"{track_id}:" + resolve_old_track_language_code(bulk_track)
                         )
                     )
                 # add video track name
@@ -404,8 +429,13 @@ class GetJsonForMkvmergeJob:
 
     def setup_old_subtitle_tracks_options(self):
         old_subtitle_command_list = []
+        replace_tids = {
+            str(tid) for tid in getattr(self.job, "subtitle_replace_old_tid", []) if tid
+        }
         if GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_MODIFIED_ACTIVATED:
             for track_id in GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_BULK_SETTING.keys():
+                if str(track_id) in replace_tids:
+                    continue
                 bulk_track = GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_BULK_SETTING[
                     track_id
                 ]
@@ -428,8 +458,7 @@ class GetJsonForMkvmergeJob:
                     old_subtitle_command_list.append(add_json_line("--language"))
                     old_subtitle_command_list.append(
                         add_json_line(
-                            f"{track_id}:"
-                            + resolve_old_track_language_code(bulk_track)
+                            f"{track_id}:" + resolve_old_track_language_code(bulk_track)
                         )
                     )
                 # add subtitle track name
@@ -480,6 +509,13 @@ class GetJsonForMkvmergeJob:
                         add_json_line("--forced-display-flag")
                     )
                     old_subtitle_command_list.append(add_json_line(f"{track_id}:no"))
+                if is_old_track_delay_changed(bulk_track, original_track):
+                    delay_ms = round(old_track_delay_seconds(bulk_track) * 1000)
+                    if delay_ms != 0:
+                        old_subtitle_command_list.append(add_json_line("--sync"))
+                        old_subtitle_command_list.append(
+                            add_json_line(f"{track_id}:{delay_ms}")
+                        )
             self.old_subtitle_append_command = "".join(old_subtitle_command_list)
 
     def setup_new_subtitle_tracks_options(self):
@@ -517,7 +553,7 @@ class GetJsonForMkvmergeJob:
                         subtitle_command_list.append(add_json_line("--forced-track"))
                         subtitle_command_list.append(add_json_line("0:no"))
                     # add subtitle delay
-                    subtitle_delay_in_millisecond = int(
+                    subtitle_delay_in_millisecond = round(
                         1000 * float(self.job.subtitle_delay[i])
                     )
                     subtitle_command_list.append(add_json_line("--sync"))
@@ -537,6 +573,13 @@ class GetJsonForMkvmergeJob:
                 self.new_subtitle_append_command = "".join(subtitle_command_list)
 
     def setup_subtitle_track_order(self):
+        replace_map = {}
+        for position, tid in enumerate(getattr(self.job, "subtitle_replace_old_tid", [])):
+            if tid:
+                replace_map[str(tid)] = position
+        if replace_map and self.job.subtitle_found:
+            self._setup_subtitle_track_order_with_replacement(replace_map)
+            return
         if GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_REORDER_ACTIVATED:
             later_subtitle_tracks = ""
             for i in range(len(self.job.subtitle_name_absolute)):
@@ -596,6 +639,63 @@ class GetJsonForMkvmergeJob:
             for track_order in tracks_order_list:
                 self.track_order_line += track_order[3]
 
+    def _new_subtitle_file_id(self, position: int) -> int:
+        audio_count = len(self.job.audio_name_absolute) if self.job.audio_found else 0
+        return 1 + audio_count + position
+
+    def _setup_subtitle_track_order_with_replacement(self, replace_map: dict):
+        """Place each replacement exactly where its old TID was.
+
+        Walk order follows Modify Old Tracks reorder when active,
+        file order otherwise. Non-replaced new files are appended at
+        the end (subtitle_set_at_top is ignored in replacement mode).
+        A replaced TID missing from this file is logged and appended
+        as well (validated at queue build, so this is a last-resort
+        guard, never silent).
+        """
+        replace_tids = set(replace_map.keys())
+        keep_set = set(self._replace_keep_ids(replace_tids))
+        file_ids = [str(track.id) for track in self.subtitles_track_json_info]
+        if GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_REORDER_ACTIVATED:
+            ordered_old_ids = [
+                str(track.id)
+                for track in sorted(
+                    GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_BULK_SETTING.values(),
+                    key=operator.attrgetter("order"),
+                )
+                if str(track.id) in file_ids
+            ]
+            ordered_old_ids += [tid for tid in file_ids if tid not in ordered_old_ids]
+        else:
+            ordered_old_ids = file_ids
+        for old_id in ordered_old_ids:
+            if old_id in replace_map:
+                new_fid = self._new_subtitle_file_id(replace_map[old_id])
+                self.track_order_line += f"{new_fid}:0,"
+            elif old_id in keep_set:
+                bulk = GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_BULK_SETTING.get(old_id)
+                if bulk is not None and not bulk.is_enabled:
+                    continue
+                self.track_order_line += f"0:{old_id},"
+        replaced_positions = set(replace_map.values())
+        for position in range(len(self.job.subtitle_name_absolute)):
+            if position in replaced_positions:
+                continue
+            new_fid = self._new_subtitle_file_id(position)
+            self.track_order_line += f"{new_fid}:0,"
+        for old_tid, position in replace_map.items():
+            if old_tid not in file_ids:
+                logging.warning(
+                    "Replace TID %s not in %s, appended at end.",
+                    old_tid,
+                    self.job.video_name,
+                )
+                new_fid = self._new_subtitle_file_id(position)
+                self.track_order_line += f"{new_fid}:0,"
+        self.current_track_index = self._new_subtitle_file_id(
+            len(self.job.subtitle_name_absolute)
+        )
+
     def setup_old_audio_tracks_options(self):
         old_audio_command_list = []
         if GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_MODIFIED_ACTIVATED:
@@ -620,8 +720,7 @@ class GetJsonForMkvmergeJob:
                     old_audio_command_list.append(add_json_line("--language"))
                     old_audio_command_list.append(
                         add_json_line(
-                            f"{track_id}:"
-                            + resolve_old_track_language_code(bulk_track)
+                            f"{track_id}:" + resolve_old_track_language_code(bulk_track)
                         )
                     )
                 # add audio track name
@@ -664,6 +763,13 @@ class GetJsonForMkvmergeJob:
                 ):
                     old_audio_command_list.append(add_json_line("--forced-display-flag"))
                     old_audio_command_list.append(add_json_line(f"{track_id}:no"))
+                if is_old_track_delay_changed(bulk_track, original_track):
+                    delay_ms = round(old_track_delay_seconds(bulk_track) * 1000)
+                    if delay_ms != 0:
+                        old_audio_command_list.append(add_json_line("--sync"))
+                        old_audio_command_list.append(
+                            add_json_line(f"{track_id}:{delay_ms}")
+                        )
             self.old_audio_append_command = "".join(old_audio_command_list)
 
     def setup_new_audio_tracks_options(self):
@@ -707,7 +813,7 @@ class GetJsonForMkvmergeJob:
                     else:
                         audio_command_list.append(add_json_line("0:no"))
                     # add audio delay
-                    audio_delay_in_millisecond = int(
+                    audio_delay_in_millisecond = round(
                         1000 * float(self.job.audio_delay[i])
                     )
                     audio_command_list.append(add_json_line("--sync"))
@@ -848,7 +954,77 @@ class GetJsonForMkvmergeJob:
                     "--no-video"
                 )
 
+    def _matches_only_keep_subtitle(self, track) -> bool:
+        ids_list = GlobalSetting.MUX_SETTING_ONLY_KEEP_THOSE_SUBTITLES_TRACKS_IDS
+        names_list = GlobalSetting.MUX_SETTING_ONLY_KEEP_THOSE_SUBTITLES_TRACKS_NAMES
+        langs_list = GlobalSetting.MUX_SETTING_ONLY_KEEP_THOSE_SUBTITLES_TRACKS_LANGUAGES
+        if not ids_list and not names_list and not langs_list:
+            return False
+        for entry in ids_list:
+            try:
+                number = str(int(str(entry).split()[-1]))
+            except (ValueError, IndexError):
+                logging.warning("Ignoring malformed keep-list entry: %s", entry)
+                continue
+            if number == str(track.id):
+                return True
+        if track.track_name in names_list:
+            return True
+        for language in langs_list:
+            want = language_display_to_code(language, fallback_raw=str(language))
+            for track_code in (
+                track.language,
+                getattr(track, "language_code", ""),
+            ):
+                if not track_code:
+                    continue
+                if language_codes_match(track_code, want):
+                    return True
+                # mkvmerge matches on the base subtag (es-419 counts as spa).
+                base_track = str(track_code).lower().split("-")[0]
+                base_want = str(want).lower().split("-")[0]
+                if language_codes_match(base_track, base_want):
+                    return True
+        return False
+
+    def _replace_keep_ids(self, replace_tids: set) -> list:
+        keep = []
+        for track in self.subtitles_track_json_info:
+            if str(track.id) in replace_tids:
+                continue
+            if GlobalSetting.MUX_SETTING_ONLY_KEEP_THOSE_SUBTITLES_ENABLED:
+                if not self._matches_only_keep_subtitle(track):
+                    continue
+            elif GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_DELETED_ACTIVATED:
+                bulk = GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_BULK_SETTING.get(track.id)
+                if bulk is None or not bulk.is_enabled:
+                    continue
+            # else: no global modes, keep everything except replaced
+            # (mirrors the implicit keep-all of the untouched path).
+            keep.append(str(track.id))
+        return keep
+
+    def _setup_replace_keep_subtitles(self, replace_tids: set):
+        keep_ids = self._replace_keep_ids(replace_tids)
+        if keep_ids:
+            self.specify_subtitle_track_source_video_command = add_json_line(
+                "--subtitle-tracks"
+            )
+            self.specify_subtitle_track_source_video_command += add_json_line(
+                ",".join(keep_ids)
+            )
+        else:
+            self.specify_subtitle_track_source_video_command = add_json_line(
+                "--no-subtitles"
+            )
+
     def setup_which_old_subtitles_to_keep(self):
+        replace_tids = {
+            str(tid) for tid in getattr(self.job, "subtitle_replace_old_tid", []) if tid
+        }
+        if replace_tids:
+            self._setup_replace_keep_subtitles(replace_tids)
+            return
         if GlobalSetting.MUX_SETTING_ONLY_KEEP_THOSE_SUBTITLES_ENABLED:
             if (
                 len(GlobalSetting.MUX_SETTING_ONLY_KEEP_THOSE_SUBTITLES_TRACKS_LANGUAGES)
@@ -1114,9 +1290,7 @@ class GetJsonForMkvmergeJob:
                         )
                         found_subtitle_with_this_language = False
                         for subtitle in self.subtitles_track_json_info:
-                            if track_language_matches(
-                                subtitle, subtitle_track_language
-                            ):
+                            if track_language_matches(subtitle, subtitle_track_language):
                                 found_subtitle_with_this_language = True
                                 break
                         if found_subtitle_with_this_language:
@@ -1490,6 +1664,7 @@ class GetJsonForMkvmergeJob:
             or self.specify_subtitle_track_source_video_command
             or self.specify_audio_track_source_video_command
             or self.video_default_duration_fps_command
+            or self.file_title_command
             or (reorder_requested and self.track_order_command)
         )
         return not has_new_content and not has_old_changes
@@ -1515,6 +1690,7 @@ class GetJsonForMkvmergeJob:
         )
 
         self.final_command += self.video_default_duration_fps_command
+        self.final_command += self.file_title_command
         self.final_command += self.input_video_command
         self.final_command += self.new_audio_append_command
         self.final_command += self.new_subtitle_append_command

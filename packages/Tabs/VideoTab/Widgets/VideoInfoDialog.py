@@ -1,6 +1,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout
 
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Tabs.VideoTab.Widgets.MediaInfoTreeWidget import MediaInfoTreeWidget
 from packages.Widgets.MyDialog import MyDialog
@@ -9,11 +10,11 @@ from packages.Widgets.MyDialog import MyDialog
 class VideoInfoDialog(MyDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Media Info")
+        self.setWindowTitle(tr("Media Info"))
         self.main_layout = QVBoxLayout()
         self.tree = MediaInfoTreeWidget()
-        self.expand_all_button = QPushButton("Expand All")
-        self.collapse_all_button = QPushButton("Collapse All")
+        self.expand_all_button = QPushButton(tr("Expand All"))
+        self.collapse_all_button = QPushButton(tr("Collapse All"))
         self.button_layout = QHBoxLayout()
         self.setup_button_layout()
         self.setup_main_layout()

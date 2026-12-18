@@ -1,7 +1,9 @@
-import cx_Freeze
-from packages.Startup.Version import VERSION, RELEASE_SUFFIX
 import sys
 from pathlib import Path
+
+import cx_Freeze
+
+from packages.Startup.Version import RELEASE_SUFFIX, VERSION
 
 FINAL_VERSION = f"{VERSION}{RELEASE_SUFFIX}"
 
@@ -21,8 +23,21 @@ include_files = [
         "Resources/Languages/iso639_language_list.json",
         "Resources/Languages/iso639_language_list.json",
     ],
+    ["Resources/Languages/ui/", "Resources/Languages/ui/"],
     ["Resources/Icons/", "Resources/Icons/"],
     ["Resources/Fonts/OpenSans.ttf", "Resources/Fonts/OpenSans.ttf"],
+    [
+        "packages/Tabs/SubtitleTab/Widgets/Compare/web/",
+        "packages/Tabs/SubtitleTab/Widgets/Compare/web/",
+    ],
+    [
+        "packages/Tabs/SubtitleTab/Widgets/Compare/engine/",
+        "packages/Tabs/SubtitleTab/Widgets/Compare/engine/",
+    ],
+    [
+        "packages/Tabs/SubtitleTab/Widgets/Compare/comparator_app.py",
+        "packages/Tabs/SubtitleTab/Widgets/Compare/comparator_app.py",
+    ],
 ]
 
 for tool in ["mkvmerge", "mkvpropedit", "mkvextract"]:
@@ -68,6 +83,13 @@ cx_Freeze.setup(
             "icon": f"Resources/Icons/App{icon_suffix}",
             "copyright": "Copyright (c) AlwaysBorderRadius",
             "target_name": "mkv-muxing-batch-gui",
-        }
+        },
+        {
+            "script": "packages/Tabs/SubtitleTab/Widgets/Compare/comparator_app.py",
+            "base": "gui" if sys.platform == "win32" else None,
+            "icon": f"Resources/Icons/App{icon_suffix}",
+            "copyright": "Copyright (c) AlwaysBorderRadius",
+            "target_name": "compare-subs",
+        },
     ],
 )

@@ -1,6 +1,7 @@
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QCheckBox
 
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options, save_options
 from packages.Tabs.AttachmentTab.Widgets.SwitchingToExpertModeDialog import (
     SwitchingToExpertModeDialog,
@@ -13,11 +14,11 @@ class ExpertModeCheckBox(QCheckBox):
 
     def __init__(self):
         super().__init__()
-        self.hint_when_enabled = (
+        self.hint_when_enabled = tr(
             "<nobr>Activating Expert Mode<br>Enable The Ability To Select [File or "
             "Folder] For Each Video <b>Separately</b>"
         )
-        self.setText("Expert Mode")
+        self.setText(tr("Expert Mode"))
         self.toggled.connect(self.change_global_expert_mode_attachments)
         self.setToolTip(self.hint_when_enabled)
         self.skip_state_changed = False

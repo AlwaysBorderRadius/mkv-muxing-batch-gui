@@ -1,27 +1,28 @@
 import time
+from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, QSize
+from PySide6.QtCore import QSize, Qt, QThread
 from PySide6.QtGui import QMovie
-from PySide6.QtWidgets import QLabel, QHBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QLabel
 
 from packages.Startup.GlobalFiles import SpinnerIconPath
+from packages.Startup.I18n import tr
 from packages.Tabs.VideoTab.Widgets.GenerateMediaInfoFilesWorker import (
     GenerateMediaInfoFilesWorker,
 )
 from packages.Widgets.MyDialog import MyDialog
-from pathlib import Path
 
 
 class LoadingVideosInfoDialog(MyDialog):
     def __init__(self, videos_list: list[Path], parent=None):
         super().__init__(parent=parent)
-        self.setWindowTitle("Loading Media Info")
+        self.setWindowTitle(tr("Loading Media Info"))
         self.videos_list = videos_list
         self.videos_count = len(self.videos_list)
         self.current_video_done_index = 0
         self.unsupported_files_list = []
         self.status_label = QLabel(
-            "  Scanning Video "
+            tr("  Scanning Video ")
             + str(self.current_video_done_index)
             + "/"
             + str(self.videos_count)
@@ -79,7 +80,7 @@ class LoadingVideosInfoDialog(MyDialog):
     def update_progress(self):
         self.current_video_done_index += 1
         self.status_label.setText(
-            "  Scanning Video "
+            tr("  Scanning Video ")
             + str(self.current_video_done_index)
             + "/"
             + str(self.videos_count)

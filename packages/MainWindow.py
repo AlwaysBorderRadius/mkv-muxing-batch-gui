@@ -4,6 +4,7 @@ from PySide6.QtWidgets import QApplication, QFrame, QVBoxLayout
 
 from packages.Startup import GlobalIcons
 from packages.Startup.GlobalFiles import MKVMERGE_VERSION, Use_System_PG
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import height_factor, width_factor
 from packages.Startup.Options import Options, get_names_list_of_presets, save_options
 from packages.Startup.Updater import (
@@ -55,7 +56,9 @@ class MainWindow(MyMainWindow):
         self.apply_saved_window_placement(
             int(width_factor * 1160), int(height_factor * 635)
         )
-        self.setWindowTitle("MKV Muxing Batch GUI v" + str(VERSION) + str(RELEASE_SUFFIX))
+        self.setWindowTitle(
+            tr("MKV Muxing Batch GUI v") + str(VERSION) + str(RELEASE_SUFFIX)
+        )
         self.setWindowIcon(GlobalIcons.AppIcon)
         self.tabs = TabsManager()
         self.tabs_frame = QFrame()
@@ -122,14 +125,12 @@ class MainWindow(MyMainWindow):
             and bool(tool_version)
             and tools_check_due(Options.Update_Tools_Last_Check)
         )
-        self.update_checker.start(
-            include_tools=include_tools, tool_version=tool_version
-        )
+        self.update_checker.start(include_tools=include_tools, tool_version=tool_version)
 
     def tools_title(self) -> str:
         if Use_System_PG:
-            return "MKVToolNix (system)"
-        return "MKVToolNix (portable)"
+            return tr("MKVToolNix (system)")
+        return tr("MKVToolNix (portable)")
 
     def on_updates_done(self, result: CombinedResult) -> None:
         needs_save = False
@@ -146,8 +147,7 @@ class MainWindow(MyMainWindow):
             current_version=get_current_version(),
         )
         if items and not (
-            GlobalSetting.MUXING_ON
-            or QApplication.activeModalWidget() is not None
+            GlobalSetting.MUXING_ON or QApplication.activeModalWidget() is not None
         ):
             self.update_retries = 0
             update_dialog = UpdateAvailableDialog(items, parent=self)

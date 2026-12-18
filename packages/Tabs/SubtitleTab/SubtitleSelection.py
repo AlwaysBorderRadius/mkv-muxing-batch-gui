@@ -1,16 +1,29 @@
-from PySide6.QtCore import Signal, Qt
-from PySide6.QtWidgets import QGroupBox, QLabel, QHBoxLayout, QGridLayout, QWidget
 import os
-from PySide6.QtGui import QMouseEvent, QShowEvent
 
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QMouseEvent, QShowEvent
+from PySide6.QtWidgets import QGridLayout, QGroupBox, QHBoxLayout, QLabel, QWidget
+
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
 from packages.Startup.SetupThems import get_dark_palette, get_light_palette
+from packages.Tabs.AttachmentTab import FontAnalysis
 from packages.Tabs.GlobalSetting import (
     GlobalSetting,
     get_files_names_absolute_list,
     sort_names_like_windows,
 )
-from packages.Tabs.AttachmentTab import FontAnalysis
+from packages.Tabs.SubtitleTab.Widgets.Compare.CompareButton import CompareButton
+from packages.Tabs.SubtitleTab.Widgets.Compare.CompareInternalTrackComboBox import (
+    CompareInternalTrackComboBox,
+)
+from packages.Tabs.SubtitleTab.Widgets.Compare.FreeCompareButton import (
+    FreeCompareButton,
+)
+from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
+    clear_replace_for_tab,
+    tab_used_comparator,
+)
 from packages.Tabs.SubtitleTab.Widgets.MatchSubtitleLayout import MatchSubtitleLayout
 from packages.Tabs.SubtitleTab.Widgets.SubtitleClearButton import SubtitleClearButton
 from packages.Tabs.SubtitleTab.Widgets.SubtitleDelayDoubleSpinBox import (
@@ -34,21 +47,21 @@ from packages.Tabs.SubtitleTab.Widgets.SubtitleSetDefaultCheckBox import (
 from packages.Tabs.SubtitleTab.Widgets.SubtitleSetForcedCheckBox import (
     SubtitleSetForcedCheckBox,
 )
+from packages.Tabs.SubtitleTab.Widgets.SubtitleSourceButton import SubtitleSourceButton
+from packages.Tabs.SubtitleTab.Widgets.SubtitleSourceLineEdit import (
+    SubtitleSourceLineEdit,
+)
 from packages.Tabs.SubtitleTab.Widgets.SubtitleStartReviewButton import (
     SubtitleStartReviewButton,
 )
 from packages.Tabs.SubtitleTab.Widgets.SubtitleSyncToReferenceCheckBox import (
     SubtitleSyncToReferenceCheckBox,
 )
-from packages.Tabs.SubtitleTab.Widgets.SubtitleSourceButton import SubtitleSourceButton
-from packages.Tabs.SubtitleTab.Widgets.SubtitleSourceLineEdit import (
-    SubtitleSourceLineEdit,
-)
 from packages.Tabs.SubtitleTab.Widgets.SubtitleTrackNameComboBox import (
     SubtitleTrackNameComboBox,
 )
-from packages.Widgets.RefreshFilesButton import RefreshFilesButton
 from packages.Widgets.InvalidPathDialog import InvalidPathDialog
+from packages.Widgets.RefreshFilesButton import RefreshFilesButton
 from packages.Widgets.WarningDialog import WarningDialog
 
 
@@ -69,11 +82,12 @@ class SubtitleSelectionSetting(QGroupBox):
         self.connect_signals()
 
     def create_widgets(self):
-        self.subtitle_source_label = QLabel("Subtitle Source Folder:")
-        self.subtitle_language_label = QLabel("Language:")
-        self.subtitle_extension_label = QLabel("Subtitle Extension:")
-        self.subtitle_delay_label = QLabel("Delay:")
-        self.subtitle_sync_label = QLabel("Start-Time Sync:")
+        self.subtitle_source_label = QLabel(tr("Subtitle Source Folder:"))
+        self.subtitle_language_label = QLabel(tr("Language:"))
+        self.subtitle_extension_label = QLabel(tr("Subtitle Extension:"))
+        self.subtitle_delay_label = QLabel(tr("Delay:"))
+        self.subtitle_sync_label = QLabel(tr("Start-Time Sync:"))
+        self.subtitle_compare_label = QLabel(tr("Compare Against:"))
         self.subtitle_source_lineEdit = SubtitleSourceLineEdit()
         self.subtitle_source_button = SubtitleSourceButton()
         self.subtitle_clear_button = SubtitleClearButton()
@@ -91,6 +105,12 @@ class SubtitleSelectionSetting(QGroupBox):
             self.tab_index
         )
         self.subtitle_start_review_button = SubtitleStartReviewButton(self.tab_index)
+        self.subtitle_compare_track_comboBox = CompareInternalTrackComboBox(
+            self.tab_index
+        )
+        self.subtitle_compare_button = CompareButton(self.tab_index, parent=self)
+        self.subtitle_free_compare_button = FreeCompareButton(self.tab_index, parent=self)
+        self.subtitle_compare_status_label = QLabel("")
         self.subtitle_mux_order_widget = SubtitleMuxOrderWidget(self.tab_index)
         self.subtitle_match_layout = MatchSubtitleLayout(
             parent=self, tab_index=self.tab_index
@@ -98,13 +118,14 @@ class SubtitleSelectionSetting(QGroupBox):
         self.subtitle_options_layout = QHBoxLayout()
         self.subtitle_set_default_forced_layout = QHBoxLayout()
         self.subtitle_sync_layout = QHBoxLayout()
+        self.subtitle_compare_layout = QHBoxLayout()
         # self.MainLayout = QVBoxLayout()
         self.main_layout = QGridLayout()
         self.setObjectName("main_groupBox")
         self.setStyleSheet(
             "QGroupBox#main_groupBox {subcontrol-origin: margin;left: 3px;padding: 3px 0px 3px 0px;}"
         )
-        self.subtitle_match_groupBox = QGroupBox("Subtitle Matching")
+        self.subtitle_match_groupBox = QGroupBox(tr("Subtitle Matching"))
         self.subtitle_match_groupBox.setLayout(self.subtitle_match_layout)
 
     def setup_widgets(self):
@@ -146,6 +167,9 @@ class SubtitleSelectionSetting(QGroupBox):
         GlobalSetting.SUBTITLE_SET_AS_REFERENCE[self.tab_index] = False
         GlobalSetting.SUBTITLE_SYNC_TO_REFERENCE[self.tab_index] = False
         GlobalSetting.SUBTITLE_SYNC_START_OVERRIDES[self.tab_index] = {}
+        GlobalSetting.SUBTITLE_COMPARE_INTERNAL_TID[self.tab_index] = None
+        GlobalSetting.SUBTITLE_COMPARE_INTERNAL_LABEL[self.tab_index] = ""
+        clear_replace_for_tab(self.tab_index)
         GlobalSetting.SUBTITLE_SET_ORDER[self.tab_index] = -1
         GlobalSetting.SUBTITLE_LANGUAGE[self.tab_index] = (
             Options.CurrentPreset.Default_Subtitle_Language
@@ -153,7 +177,7 @@ class SubtitleSelectionSetting(QGroupBox):
 
     def create_properties(self):
         self.folder_path = ""
-        self.drag_and_dropped_text = "[Drag & Drop Files]"
+        self.drag_and_dropped_text = tr("[Drag & Drop Files]")
         self.files_names_list = []
         self.files_names_absolute_list = []
         self.files_names_absolute_list_with_dropped_files = []
@@ -166,6 +190,7 @@ class SubtitleSelectionSetting(QGroupBox):
         self.setup_subtitle_check_default_forced_layout()
         self.setup_subtitle_options_layout()
         self.setup_subtitle_sync_layout()
+        self.setup_subtitle_compare_layout()
         self.setup_main_layout()
         # self.setLayout(self.MainLayout)
         # self.MainLayout.addWidget(self.subtitle_tab_comboBox)
@@ -176,6 +201,13 @@ class SubtitleSelectionSetting(QGroupBox):
         self.subtitle_sync_layout.addWidget(self.subtitle_sync_to_reference_checkBox)
         self.subtitle_sync_layout.addWidget(self.subtitle_start_review_button)
         self.subtitle_sync_layout.addStretch()
+
+    def setup_subtitle_compare_layout(self):
+        self.subtitle_compare_layout.addWidget(self.subtitle_compare_track_comboBox)
+        self.subtitle_compare_layout.addWidget(self.subtitle_compare_button)
+        self.subtitle_compare_layout.addWidget(self.subtitle_free_compare_button)
+        self.subtitle_compare_layout.addWidget(self.subtitle_compare_status_label)
+        self.subtitle_compare_layout.addStretch()
 
     def setup_subtitle_check_default_forced_layout(self):
         self.subtitle_set_default_forced_layout.addWidget(
@@ -206,9 +238,11 @@ class SubtitleSelectionSetting(QGroupBox):
         self.main_layout.addWidget(self.subtitle_source_button, 0, 4)
         self.main_layout.addWidget(self.subtitle_sync_label, 1, 0)
         self.main_layout.addLayout(self.subtitle_sync_layout, 1, 1, 1, 4)
-        self.main_layout.addWidget(self.subtitle_extension_label, 2, 0)
-        self.main_layout.addLayout(self.subtitle_options_layout, 2, 1, 1, 4)
-        self.main_layout.addWidget(self.subtitle_match_groupBox, 3, 0, 1, -1)
+        self.main_layout.addWidget(self.subtitle_compare_label, 2, 0)
+        self.main_layout.addLayout(self.subtitle_compare_layout, 2, 1, 1, 4)
+        self.main_layout.addWidget(self.subtitle_extension_label, 3, 0)
+        self.main_layout.addLayout(self.subtitle_options_layout, 3, 1, 1, 4)
+        self.main_layout.addWidget(self.subtitle_match_groupBox, 4, 0, 1, -1)
 
     def setup_subtitle_main_groupBox(self):
         self.setLayout(self.main_layout)
@@ -312,6 +346,57 @@ class SubtitleSelectionSetting(QGroupBox):
                     break
         return result
 
+    def refresh_compare_marking(self) -> None:
+        """Update the compare status label and repaint file marking.
+
+        Called after comparator decisions change, on tab switch and
+        whenever the tab files (and their decisions) are cleared.
+        """
+        try:
+            marked = sum(
+                1
+                for entry in GlobalSetting.SUBTITLE_REPLACE_DECISIONS.values()
+                if isinstance(entry, dict) and entry.get("tab") == self.tab_index
+            )
+        except (AttributeError, TypeError):
+            marked = 0
+        if marked:
+            if GlobalSetting.JOB_QUEUE_EMPTY:
+                suffix = tr(" · tab locked")
+            else:
+                suffix = tr(" · locked by the queue")
+            if marked == 1:
+                label = tr(
+                    "Substitution prepared: {count} in this batch{suffix}",
+                    count=marked,
+                    suffix=suffix,
+                )
+            else:
+                label = tr(
+                    "Substitutions prepared: {count} in this batch{suffix}",
+                    count=marked,
+                    suffix=suffix,
+                )
+            self.subtitle_compare_status_label.setText(label)
+        else:
+            self.subtitle_compare_status_label.setText("")
+        self.show_subtitle_files_list()
+
+    def update_structure_lock(self) -> None:
+        """Lock file-structure editing while this tab holds decisions.
+
+        Same treatment as a built queue, except Compare stays enabled:
+        unmarking in the dialog + Accept is the way back to editing.
+        """
+        if not GlobalSetting.JOB_QUEUE_EMPTY:
+            return  # queue lock rules apply
+        if tab_used_comparator(self.tab_index):
+            self.disable_editable_widgets()
+            self.subtitle_compare_track_comboBox.setEnabled(True)
+            self.subtitle_compare_button.setEnabled(True)
+        else:
+            self.enable_editable_widgets()
+
     def show_subtitle_files_list(self):
         self.update_other_classes_variables()
         self.subtitle_match_layout.show_subtitle_files()
@@ -339,11 +424,16 @@ class SubtitleSelectionSetting(QGroupBox):
         self.files_names_absolute_list = []
         self.files_names_absolute_list_with_dropped_files = []
         GlobalSetting.SUBTITLE_SYNC_START_OVERRIDES[self.tab_index] = {}
+        GlobalSetting.SUBTITLE_COMPARE_INTERNAL_TID[self.tab_index] = None
+        GlobalSetting.SUBTITLE_COMPARE_INTERNAL_LABEL[self.tab_index] = ""
+        clear_replace_for_tab(self.tab_index)
+        self.subtitle_compare_track_comboBox.set_tid(None)
         self.subtitle_refresh_files_button.update_current_path(new_path="")
         self.subtitle_refresh_files_button.setEnabled(True)
         self.subtitle_source_lineEdit.set_text_safe_change("")
         self.is_drag_and_drop = False
-        self.show_subtitle_files_list()
+        self.refresh_compare_marking()
+        self.update_structure_lock()
 
     def change_global_subtitle_list(self):
         GlobalSetting.SUBTITLE_TAB_ENABLED[self.tab_index] = (
@@ -387,9 +477,15 @@ class SubtitleSelectionSetting(QGroupBox):
             GlobalSetting.SUBTITLE_SET_AS_REFERENCE[self.tab_index] = False
             GlobalSetting.SUBTITLE_SYNC_TO_REFERENCE[self.tab_index] = False
             GlobalSetting.SUBTITLE_SYNC_START_OVERRIDES[self.tab_index] = {}
+            GlobalSetting.SUBTITLE_COMPARE_INTERNAL_TID[self.tab_index] = None
+            GlobalSetting.SUBTITLE_COMPARE_INTERNAL_LABEL[self.tab_index] = ""
+            clear_replace_for_tab(self.tab_index)
+            self.subtitle_compare_track_comboBox.set_tid(None)
             GlobalSetting.SUBTITLE_SET_ORDER[self.tab_index] = -1
             GlobalSetting.SUBTITLE_TAB_ENABLED[self.tab_index] = False
             GlobalSetting.SUBTITLE_LANGUAGE[self.tab_index] = ""
+            self.refresh_compare_marking()
+            self.update_structure_lock()
 
     def mousePressEvent(self, Qmouseevent: QMouseEvent):
         if Qmouseevent.buttons() == Qt.MouseButton.RightButton:
@@ -414,9 +510,10 @@ class SubtitleSelectionSetting(QGroupBox):
             GlobalSetting.LAST_DIRECTORY_PATH = self.folder_path
 
     def tab_clicked(self):
-        self.show_subtitle_files_list()
+        self.refresh_compare_marking()
         self.show_video_files_list()
         self.subtitle_track_name_comboBox.refresh_favorites()
+        self.subtitle_compare_track_comboBox.refresh_tracks()
         self.update_sync_widgets_state()
         if not GlobalSetting.JOB_QUEUE_EMPTY:
             self.update_subtitle_set_default_forced_state()
@@ -427,6 +524,7 @@ class SubtitleSelectionSetting(QGroupBox):
             self.update_subtitle_set_default_forced_state()
             self.update_sync_widgets_state()
             self.subtitle_mux_order_widget.check_current_status()
+        self.update_structure_lock()
 
     def update_sync_widgets_state(self):
         self.subtitle_set_as_reference_checkBox.update_check_state()
@@ -441,8 +539,10 @@ class SubtitleSelectionSetting(QGroupBox):
     def check_if_video_modify_old_tracks_activated(self):
         if GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_REORDER_ACTIVATED:
             self.subtitle_mux_order_widget.setToolTip(
-                "<nobr><b>[Semi Disabled]</b> Only [At Top] option is available<br>Because you have used <b>Modify Old "
-                "Tracks</b> option in Video Tab"
+                tr(
+                    "<nobr><b>[Semi Disabled]</b> Only [At Top] option is available<br>Because you have used <b>Modify Old "
+                    "Tracks</b> option in Video Tab"
+                )
             )
 
     def update_subtitle_set_default_forced_state(self):
@@ -461,6 +561,10 @@ class SubtitleSelectionSetting(QGroupBox):
         self.subtitle_set_as_reference_checkBox.setEnabled(False)
         self.subtitle_sync_to_reference_checkBox.setEnabled(False)
         self.subtitle_start_review_button.setEnabled(False)
+        self.subtitle_compare_track_comboBox.setEnabled(False)
+        self.subtitle_compare_button.setEnabled(False)
+        # Free comparison is read-only: remain available when locked/queued.
+        self.subtitle_free_compare_button.setEnabled(True)
         self.setCheckable(False)
         self.subtitle_clear_button.setEnabled(False)
         self.subtitle_mux_order_widget.setEnabled(False)
@@ -476,6 +580,9 @@ class SubtitleSelectionSetting(QGroupBox):
         self.subtitle_delay_spin.setEnabled(True)
         self.subtitle_set_default_checkBox.setEnabled(True)
         self.subtitle_set_forced_checkBox.setEnabled(True)
+        self.subtitle_compare_track_comboBox.setEnabled(True)
+        self.subtitle_compare_button.setEnabled(True)
+        self.subtitle_free_compare_button.setEnabled(True)
         self.subtitle_clear_button.setEnabled(True)
         self.subtitle_mux_order_widget.setEnabled(True)
         if not self.is_drag_and_drop:
@@ -542,14 +649,14 @@ class SubtitleSelectionSetting(QGroupBox):
         self.show_subtitle_files_list()
         self.subtitle_source_lineEdit.stop_check_path = False
         if duplicate_flag:
-            info_message = (
+            info_message = tr(
                 "One or more files have the same name with the old files will be "
                 "skipped:"
             )
             for file_name in duplicate_files_list:
                 info_message += "\n" + file_name
             warning_dialog = WarningDialog(
-                window_title="Duplicate files names",
+                window_title=tr("Duplicate files names"),
                 info_message=info_message,
                 parent=self.window(),
             )
@@ -558,7 +665,9 @@ class SubtitleSelectionSetting(QGroupBox):
 
     def disable_subtitle_refresh_button_cause_drag_and_drop(self):
         self.subtitle_refresh_files_button.setEnabled(False)
-        self.subtitle_refresh_files_button.setToolTip("Disabled due to Drag/Drop mode")
+        self.subtitle_refresh_files_button.setToolTip(
+            tr("Disabled due to Drag/Drop mode")
+        )
 
     def update_is_drag_and_drop(self, new_state):
         self.is_drag_and_drop = new_state
@@ -578,6 +687,7 @@ class SubtitleSelectionSetting(QGroupBox):
         self.subtitle_language_comboBox.initialize()
         self.subtitle_language_comboBox.set_current_index()
         self.subtitle_extensions_comboBox.set_current_extensions()
+        self.subtitle_compare_track_comboBox.refresh_tracks()
         self.set_default_directory()
 
     def update_theme_mode_state(self):

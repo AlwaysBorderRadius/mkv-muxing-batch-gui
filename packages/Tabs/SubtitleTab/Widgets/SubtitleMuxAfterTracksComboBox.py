@@ -1,6 +1,7 @@
-from PySide6.QtCore import Signal, Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox
 
+from packages.Startup.I18n import get_language, tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 
 
@@ -21,8 +22,9 @@ def append_int(num):
 
 
 def num_to_ith(num):
-    value = str(num) + append_int(num)
-    return value
+    if get_language() == "es":
+        return f"{num}.º"
+    return str(num) + append_int(num)
 
 
 class SubtitleMuxAfterTracksComboBox(QComboBox):
@@ -37,9 +39,9 @@ class SubtitleMuxAfterTracksComboBox(QComboBox):
 
     def update_tracks(self, number_of_tracks):
         self.clear()
-        self.addItem("[At Top]")
+        self.addItem(tr("[At Top]"))
         for item_id in range(1, number_of_tracks + 1):
-            self.addItem(num_to_ith(item_id) + " Subtitle")
+            self.addItem(tr("{ordinal} Subtitle", ordinal=num_to_ith(item_id)))
         for i in range(self.count()):
             self.setItemData(i, self.itemText(i), Qt.ItemDataRole.ToolTipRole)
         self.setStyleSheet("QComboBox { combobox-popup: 0; }")

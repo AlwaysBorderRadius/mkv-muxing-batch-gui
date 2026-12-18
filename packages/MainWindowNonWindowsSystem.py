@@ -1,10 +1,11 @@
-from PySide6.QtGui import Qt, QCloseEvent
+from PySide6.QtGui import QCloseEvent, Qt
 from PySide6.QtWidgets import QFrame, QVBoxLayout
 
 from packages.Startup import GlobalIcons
-from packages.Startup.InitializeScreenResolution import width_factor, height_factor
-from packages.Startup.Options import Options, save_options, get_names_list_of_presets
-from packages.Startup.Version import VERSION, RELEASE_SUFFIX
+from packages.Startup.I18n import tr
+from packages.Startup.InitializeScreenResolution import height_factor, width_factor
+from packages.Startup.Options import Options, get_names_list_of_presets, save_options
+from packages.Startup.Version import RELEASE_SUFFIX, VERSION
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.TabsManager import TabsManager
 from packages.Widgets.ChoosePresetDialog import ChoosePresetDialog
@@ -33,7 +34,9 @@ class MainWindowNonWindowsSystem(MyMainWindow):
         self.apply_saved_window_placement(
             int(width_factor * 1100), int(height_factor * 635)
         )
-        self.setWindowTitle("MKV Muxing Batch GUI v" + str(VERSION) + str(RELEASE_SUFFIX))
+        self.setWindowTitle(
+            tr("MKV Muxing Batch GUI v") + str(VERSION) + str(RELEASE_SUFFIX)
+        )
         self.setWindowIcon(GlobalIcons.AppIcon)
         self.tabs = TabsManager()
         self.tabs_frame = QFrame()

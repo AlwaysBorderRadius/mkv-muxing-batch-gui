@@ -1,5 +1,6 @@
 from PySide6.QtWidgets import QDoubleSpinBox
 
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Tabs.GlobalSetting import GlobalSetting
 
@@ -15,7 +16,9 @@ class ChapterDelayDoubleSpinBox(QDoubleSpinBox):
         self.setSingleStep(0.5)
         self.setMaximumWidth(screen_size.width() // 16)
         self.setToolTip(
-            "Chapter Delay in second(s)\nThe delay does not have any affect when mux with Fast Muxing"
+            tr(
+                "Chapter Delay in second(s)\nThe delay does not have any affect when mux with Fast Muxing"
+            )
         )
         self.editingFinished.connect(self.change_global_chapter_delay)
 

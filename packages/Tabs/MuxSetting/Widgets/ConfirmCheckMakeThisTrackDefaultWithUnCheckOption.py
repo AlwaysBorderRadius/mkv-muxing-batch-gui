@@ -1,8 +1,8 @@
-from PySide6 import QtGui, QtCore
-from PySide6.QtWidgets import QGridLayout, QLabel, QPushButton, QHBoxLayout
+from PySide6 import QtCore, QtGui
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton
 
-from packages.Startup import GlobalFiles
-from packages.Startup import GlobalIcons
+from packages.Startup import GlobalFiles, GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Widgets.MyDialog import MyDialog
 
 
@@ -10,14 +10,17 @@ class ConfirmCheckMakeThisTrackDefaultWithUnCheckOption(MyDialog):
     def __init__(self, track_type, parent=None):
         super().__init__(parent)
         self.track_type = track_type
-        self.yesButton = QPushButton("OK")
-        self.noButton = QPushButton("Cancel")
-        self.thirdButton = QPushButton("Uncheck this one")
-        self.setWindowTitle("Confirm Check")
+        self.yesButton = QPushButton(tr("OK"))
+        self.noButton = QPushButton(tr("Cancel"))
+        self.thirdButton = QPushButton(tr("Uncheck this one"))
+        self.setWindowTitle(tr("Confirm Check"))
         self.setWindowIcon(GlobalIcons.QuestionIcon)
         self.message = QLabel(
-            "<nobr>Are you sure?<br>This will <b>uncheck</b> set default and set forced options "
-            "from " + self.track_type + " tab"
+            tr(
+                "<nobr>Are you sure?<br>This will <b>uncheck</b> set default and "
+                "set forced options from the {track_type} tab",
+                track_type=tr(self.track_type),
+            )
         )
         self.messageIcon = QLabel()
 

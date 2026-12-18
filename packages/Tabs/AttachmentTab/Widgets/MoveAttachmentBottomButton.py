@@ -2,6 +2,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QPushButton
 
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
 from packages.Tabs.GlobalSetting import GlobalSetting
 
@@ -29,7 +30,7 @@ class MoveAttachmentBottomButton(QPushButton):
             self.selected_row_after_swap.emit(20000)
 
     def setup_tool_tip_hint(self):
-        self.setToolTip("Move Item To Bottom (Ctrl+PageDown)")
+        self.setToolTip(tr("Move Item To Bottom (Ctrl+PageDown)"))
         self.setToolTipDuration(3000)
 
     def setEnabled(self, new_state: bool):

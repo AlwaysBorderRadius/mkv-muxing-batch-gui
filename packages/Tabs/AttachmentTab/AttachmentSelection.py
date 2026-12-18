@@ -3,6 +3,7 @@ import os
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QGridLayout, QGroupBox, QHBoxLayout, QLabel, QVBoxLayout
 
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
 from packages.Tabs.AttachmentTab import FontAnalysis
 from packages.Tabs.AttachmentTab.Widgets.AllowDuplicateAttachmentsCheckBox import (
@@ -80,8 +81,8 @@ class AttachmentSelectionSetting(GlobalSetting):
 
     def __init__(self):
         super().__init__()
-        self.attachment_source_label = QLabel("Attachment Source Folder:")
-        self.attachment_total_size_label = QLabel("Total Attachment Size:")
+        self.attachment_source_label = QLabel(tr("Attachment Source Folder:"))
+        self.attachment_total_size_label = QLabel(tr("Total Attachment Size:"))
         self.attachment_total_size_value_label = AttachmentsTotalSizeValueLabel()
         self.attachment_source_lineEdit = AttachmentSourceLineEdit()
         self.attachment_clear_button = AttachmentClearButton()
@@ -101,7 +102,7 @@ class AttachmentSelectionSetting(GlobalSetting):
         self.attachment_main_groupBox = QGroupBox(self)
         self.attachment_main_layout = QGridLayout()
         self.folder_path = ""
-        self.drag_and_dropped_text = "[Drag & Drop Files]"
+        self.drag_and_dropped_text = tr("[Drag & Drop Files]")
         self.is_drag_and_drop = False
         self.files_names_list = []
         self.files_checked_list = []
@@ -132,7 +133,7 @@ class AttachmentSelectionSetting(GlobalSetting):
         self.setLayout(self.MainLayout)
 
     def setup_attachment_main_groupBox(self):
-        self.attachment_main_groupBox.setTitle("Attachments")
+        self.attachment_main_groupBox.setTitle(tr("Attachments"))
         self.attachment_main_groupBox.setCheckable(True)
         self.attachment_main_groupBox.setChecked(False)
         self.attachment_main_groupBox.setLayout(self.attachment_main_layout)
@@ -522,14 +523,14 @@ class AttachmentSelectionSetting(GlobalSetting):
         self.show_files_list()
         self.attachment_source_lineEdit.stop_check_path = False
         if duplicate_flag:
-            info_message = (
+            info_message = tr(
                 "One or more files have the same name with the old files will be "
                 "skipped:"
             )
             for file_name in duplicate_files_list:
                 info_message += "\n" + file_name
             warning_dialog = WarningDialog(
-                window_title="Duplicate files names",
+                window_title=tr("Duplicate files names"),
                 info_message=info_message,
                 parent=self.window(),
             )
@@ -541,7 +542,9 @@ class AttachmentSelectionSetting(GlobalSetting):
         self.attachment_source_lineEdit.setText(self.drag_and_dropped_text)
         self.update_is_drag_and_drop(True)
         self.attachment_refresh_files_button.setEnabled(False)
-        self.attachment_refresh_files_button.setToolTip("Disabled due to Drag/Drop mode")
+        self.attachment_refresh_files_button.setToolTip(
+            tr("Disabled due to Drag/Drop mode")
+        )
 
     def update_is_drag_and_drop(self, new_state):
         self.is_drag_and_drop = new_state

@@ -1,6 +1,7 @@
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QGridLayout, QLabel
 
+from packages.Startup.I18n import tr
 from packages.Tabs.MuxSetting.Widgets.CompletedJobsCounter import CompletedJobsCounter
 from packages.Tabs.MuxSetting.Widgets.JobDividingLine import JobDividingLine
 from packages.Tabs.MuxSetting.Widgets.JobQueueTable import JobQueueTable
@@ -17,7 +18,7 @@ class JobQueueLayout(QGridLayout):
     def __init__(self, parent=None):
         super().__init__(parent=parent)
         self.table = JobQueueTable()
-        self.total_progress_label = QLabel("Total Progress:")
+        self.total_progress_label = QLabel(tr("Total Progress:"))
         self.total_progress_progressBar = ProgressBar(value=0, show_percentage=True)
         self.job_dividing_line = JobDividingLine()
         self.completed_jobs_counter = CompletedJobsCounter()

@@ -1,15 +1,16 @@
-from PySide6 import QtGui, QtCore
-from PySide6.QtCore import Qt, QSize
+from PySide6 import QtCore, QtGui
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
-    QHBoxLayout,
+    QCheckBox,
+    QComboBox,
     QGridLayout,
+    QHBoxLayout,
     QLabel,
     QPushButton,
-    QComboBox,
-    QCheckBox,
 )
 
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Startup.Options import Options
 from packages.Widgets.MyDialog import MyDialog
@@ -19,10 +20,10 @@ class ChoosePresetDialog(MyDialog):
     def __init__(self, preset_list, favorite_preset_id, parent=None):
         super().__init__(parent)
         self.message = QLabel()
-        self.message.setText("Presets: ")
+        self.message.setText(tr("Presets: "))
         self.extra_message = QLabel()
-        self.choose_button = QPushButton("Choose Preset")
-        self.default_preset_button = QPushButton("Use Default")
+        self.choose_button = QPushButton(tr("Choose Preset"))
+        self.default_preset_button = QPushButton(tr("Use Default"))
         self.favorite_preset_id = favorite_preset_id
         self.buttonLayout = QHBoxLayout()
         # self.buttonLayout.addWidget(self.blank_preset_button)
@@ -39,7 +40,7 @@ class ChoosePresetDialog(MyDialog):
         self.preset_comboBox.setMaxVisibleItems(8)
         self.preset_comboBox.setStyleSheet("QComboBox { combobox-popup: 0; }")
 
-        self.remember_my_choice_checkbox = QCheckBox("Remember this choice")
+        self.remember_my_choice_checkbox = QCheckBox(tr("Remember this choice"))
 
         self.preset_layout = QHBoxLayout()
         self.preset_layout.addWidget(self.message)
@@ -119,7 +120,7 @@ class ChoosePresetDialog(MyDialog):
         self.extra_message.setFont(message_font)
 
     def reset_dialog_values(self):
-        self.setWindowTitle("Startup Preset")  # determine when use
+        self.setWindowTitle(tr("Startup Preset"))  # determine when use
         self.extra_message.setText("")  # determine when use
 
     def set_default_buttons(self):

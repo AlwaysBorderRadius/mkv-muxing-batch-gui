@@ -1,17 +1,18 @@
-from PySide6 import QtGui, QtCore
-from PySide6.QtCore import Qt, QSize
-from PySide6.QtGui import QPixmap, QFont
-from PySide6.QtWidgets import QLabel, QPushButton, QHBoxLayout, QVBoxLayout
+from PySide6 import QtCore, QtGui
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QFont, QPixmap
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
 from packages.Startup.GlobalFiles import (
-    AppIconPath,
     MKVMERGE_VERSION,
     MKVPROPEDIT_VERSION,
+    AppIconPath,
     Use_System_PG,
 )
 from packages.Startup.GlobalIcons import AboutIcon
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options, save_options
-from packages.Startup.PreDefined import GitHubRepoUrlTag, GPLV2UrlTag, GitHubIssuesUrlTag
+from packages.Startup.PreDefined import GitHubIssuesUrlTag, GitHubRepoUrlTag, GPLV2UrlTag
 from packages.Startup.Updater import (
     CombinedResult,
     CombinedUpdateCheck,
@@ -20,7 +21,7 @@ from packages.Startup.Updater import (
     should_notify,
     today_iso,
 )
-from packages.Startup.Version import VERSION, RELEASE_SUFFIX
+from packages.Startup.Version import RELEASE_SUFFIX, VERSION
 from packages.Tabs.SettingTab.Widgets.UpdateAvailableDialog import (
     UpdateAvailableDialog,
     build_update_items,
@@ -32,47 +33,57 @@ from packages.Widgets.WarningDialog import WarningDialog
 class AboutDialog(MyDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("About MKV Muxing Batch GUI")
+        self.setWindowTitle(tr("About MKV Muxing Batch GUI"))
         self.setWindowIcon(AboutIcon)
         self.app_icon_label = QLabel()
         self.app_icon_label.setPixmap(QPixmap(AppIconPath).scaledToHeight(175))
-        self.app_name_label = QLabel("MKV Muxing Batch GUI")
+        self.app_name_label = QLabel(tr("MKV Muxing Batch GUI"))
         self.app_current_version = QLabel(
-            "Version: " + str(VERSION) + str(RELEASE_SUFFIX)
+            tr("Version: ") + str(VERSION) + str(RELEASE_SUFFIX)
         )
         self.app_mkvmerge_current_version = QLabel(str(MKVMERGE_VERSION))
         self.app_mkvpropedit_current_version = QLabel(str(MKVPROPEDIT_VERSION))
-        self.app_link_github_label = QLabel("Check for updates on: " + GitHubRepoUrlTag)
+        self.app_link_github_label = QLabel(
+            tr("Check for updates on: ") + GitHubRepoUrlTag
+        )
         self.app_link_github_label.setOpenExternalLinks(True)
         self.app_licence_label = QLabel(
-            "MKV Muxing Batch GUI is released under the " + GPLV2UrlTag + "+ licence"
+            tr("MKV Muxing Batch GUI is released under the ")
+            + GPLV2UrlTag
+            + tr("+ licence")
         )
         self.app_licence_label.setOpenExternalLinks(True)
         self.app_warranty_label = QLabel()
         self.app_warranty_label.setText(
-            "it is provided as is with no warranty of any kind, including the \n"
-            "warranty of design and fitness for a particular purpose"
+            tr(
+                "it is provided as is with no warranty of any kind, including the \n"
+                "warranty of design and fitness for a particular purpose"
+            )
         )
         self.app_warranty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.app_bug_report_label = QLabel(
-            "You can report issues on the " + GitHubIssuesUrlTag
+            tr("You can report issues on the ") + GitHubIssuesUrlTag
         )
         self.app_bug_report_label.setOpenExternalLinks(True)
         self.app_bug_report_issue_link_label = QLabel(
-            "please visit the " + GitHubIssuesUrlTag
+            tr("please visit the ") + GitHubIssuesUrlTag
         )
         self.app_bug_report_issue_link_label.setOpenExternalLinks(True)
         # self.app_follow_me_label = QLabel("Contact me on:")
         self.app_bug_report_label.setOpenExternalLinks(True)
         # self.social_twitter_label = TwitterLabel()
         # self.social_telegram_label = TelegramLabel()
-        self.ok_button = QPushButton("OK")
-        self.check_updates_button = QPushButton("Check for updates")
-        self.check_updates_button.setToolTip(
-            "Check fork releases now via GitHub API"
-        )
+        self.ok_button = QPushButton(tr("OK"))
+        self.check_updates_button = QPushButton(tr("Check for updates"))
+        self.check_updates_button.setToolTip(tr("Check fork releases now via GitHub API"))
         self.update_status_label = QLabel("")
         self.update_tools_status_label = QLabel("")
+        self.update_tools_status_label.setToolTip(
+            tr(
+                "Version from the official latest-release.xml feed, "
+                "which may lag behind the downloads page"
+            )
+        )
         self.update_checker = CombinedUpdateCheck(parent=self)
         self.update_checker.done.connect(self.on_updates_done)
         self.buttons_layout = QHBoxLayout()
@@ -146,19 +157,19 @@ class AboutDialog(MyDialog):
 
     def tools_title(self) -> str:
         if Use_System_PG:
-            return "MKVToolNix (system)"
-        return "MKVToolNix (portable)"
+            return tr("MKVToolNix (system)")
+        return tr("MKVToolNix (portable)")
 
     def check_updates_now(self):
         include_tools = Options.Update_Check_Tools_Enabled
         tool_version = parse_mkvmerge_version(MKVMERGE_VERSION)
         if include_tools and not tool_version:
             include_tools = False
-            self.update_tools_status_label.setText("Tools check unavailable")
+            self.update_tools_status_label.setText(tr("Tools check unavailable"))
         self.check_updates_button.setEnabled(False)
-        self.update_status_label.setText("Checking...")
+        self.update_status_label.setText(tr("Checking..."))
         if include_tools:
-            self.update_tools_status_label.setText("Checking...")
+            self.update_tools_status_label.setText(tr("Checking..."))
         elif tool_version:
             self.update_tools_status_label.setText("")
         if not self.update_checker.start(
@@ -174,17 +185,22 @@ class AboutDialog(MyDialog):
         self.check_updates_button.setEnabled(True)
         current = get_current_version()
         if result.app_error:
-            self.update_status_label.setText("Check failed")
+            self.update_status_label.setText(tr("Check failed"))
         elif result.app_release and should_notify(
             result.app_release.tag_name, current, Options.Update_Skipped_Version
         ):
             self.update_status_label.setText(
-                f"New version available: {result.app_release.tag_name}"
+                tr(
+                    "New version available: {version}",
+                    version=result.app_release.tag_name,
+                )
             )
         elif result.app_release:
-            self.update_status_label.setText(f"You are up to date ({current})")
+            self.update_status_label.setText(
+                tr("You are up to date ({current})", current=current)
+            )
         else:
-            self.update_status_label.setText("Check failed")
+            self.update_status_label.setText(tr("Check failed"))
         needs_save = False
         if result.tools_info is not None:
             today = today_iso()
@@ -192,11 +208,14 @@ class AboutDialog(MyDialog):
                 Options.Update_Tools_Last_Check = today
                 needs_save = True
             self.update_tools_status_label.setText(
-                f"MKVToolNix v{result.tools_info.running} "
-                f"(latest v{result.tools_info.available})"
+                tr(
+                    "MKVToolNix v{running} (latest v{available})",
+                    running=result.tools_info.running,
+                    available=result.tools_info.available,
+                )
             )
         elif result.tools_error:
-            self.update_tools_status_label.setText("Tools check failed")
+            self.update_tools_status_label.setText(tr("Tools check failed"))
         failures = [
             message for message in (result.app_error, result.tools_error) if message
         ]
@@ -210,8 +229,8 @@ class AboutDialog(MyDialog):
         )
         if failures and not items:
             warning_dialog = WarningDialog(
-                window_title="Update check failed",
-                info_message="Could not check for updates:\n" + "\n".join(failures),
+                window_title=tr("Update check failed"),
+                info_message=tr("Could not check for updates:\n") + "\n".join(failures),
                 parent=self,
             )
             warning_dialog.execute()

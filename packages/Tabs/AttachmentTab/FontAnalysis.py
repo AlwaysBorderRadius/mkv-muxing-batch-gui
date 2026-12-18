@@ -910,13 +910,15 @@ def get_mkv_attachments_paths_for_analysis(video_path) -> list[Path]:
     return attachments
 
 
-def clean_old_embedded_assets():
-    """Delete extracted embedded assets older than TRIM_CACHE_MAX_AGE_DAYS.
+def clean_old_embedded_assets(max_age_days: int | None = None):
+    """Delete extracted embedded assets older than the retention.
 
     Called once at application startup (see main.py). They are cheap to
     re-extract and the MKV files are usually stable."""
+    if max_age_days is None:
+        max_age_days = _font_cache_max_age_days()
     try:
-        cutoff = time.time() - TRIM_CACHE_MAX_AGE_DAYS * 24 * 60 * 60
+        cutoff = time.time() - max_age_days * 24 * 60 * 60
         for entry in EmbeddedExtractedFolderPath.iterdir():
             try:
                 if entry.is_file() and entry.stat().st_mtime < cutoff:
@@ -1187,15 +1189,27 @@ def filter_and_trim_attachments(
     return files
 
 
-def cleanup_old_trimmed_fonts():
-    """Delete trimmed font files older than TRIM_CACHE_MAX_AGE_DAYS.
+def _font_cache_max_age_days() -> int:
+    """Persisted retention, fallback to hardcoded default before settings load."""
+    try:
+        from packages.Startup.Options import Options
+
+        return max(1, int(Options.Font_Cache_Max_Age_Days))
+    except Exception:
+        return TRIM_CACHE_MAX_AGE_DAYS
+
+
+def cleanup_old_trimmed_fonts(max_age_days: int | None = None):
+    """Delete trimmed font files older than the retention.
 
     Called once at application startup (see main.py). They are cheap to
     rebuild. Directory mtimes are not reliable (a new file inside bumps
     the dir mtime), so per-file mtimes decide; empty dirs are removed
     afterwards."""
+    if max_age_days is None:
+        max_age_days = _font_cache_max_age_days()
     try:
-        cutoff = time.time() - TRIM_CACHE_MAX_AGE_DAYS * 24 * 60 * 60
+        cutoff = time.time() - max_age_days * 24 * 60 * 60
         if not TrimmedFontsFolderPath.exists():
             return
         for entry in TrimmedFontsFolderPath.iterdir():
@@ -1224,12 +1238,14 @@ def cleanup_old_trimmed_fonts():
         logging.warning("Trimmed fonts startup cleanup failed: %s", error)
 
 
-def cleanup_old_font_caches() -> None:
-    """Delete font-analysis disk caches older than TRIM_CACHE_MAX_AGE_DAYS.
+def cleanup_old_font_caches(max_age_days: int | None = None) -> None:
+    """Delete font-analysis disk caches older than the retention.
 
     Called once at application startup (see main.py). Both callees scan
     their folder (iterdir + stat) and delete only entries whose own mtime
     is past the cutoff; in-memory entries pointing to deleted files are
     still safe because callers revalidate exists()/size before reuse."""
-    cleanup_old_trimmed_fonts()
-    clean_old_embedded_assets()
+    if max_age_days is None:
+        max_age_days = _font_cache_max_age_days()
+    cleanup_old_trimmed_fonts(max_age_days)
+    clean_old_embedded_assets(max_age_days)

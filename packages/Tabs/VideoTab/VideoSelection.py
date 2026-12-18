@@ -1,7 +1,9 @@
-from PySide6.QtCore import Signal, Qt
-from PySide6.QtWidgets import QLabel, QHBoxLayout, QGridLayout
 from pathlib import Path
 
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel
+
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
 from packages.Tabs.AttachmentTab import FontAnalysis
 from packages.Tabs.GlobalSetting import (
@@ -13,7 +15,9 @@ from packages.Tabs.GlobalSetting import (
     sort_names_like_windows,
 )
 from packages.Tabs.VideoTab.Widgets.LoadingVideosInfoDialog import LoadingVideosInfoDialog
-from packages.Widgets.RefreshFilesButton import RefreshFilesButton
+from packages.Tabs.VideoTab.Widgets.ModifyOldTracksWidgtes.ModifyOldTracksButton import (
+    ModifyOldTracksButton,
+)
 from packages.Tabs.VideoTab.Widgets.VideoClearButton import VideoClearButton
 from packages.Tabs.VideoTab.Widgets.VideoDefaultDurationFPSComboBox import (
     VideoDefaultDurationFPSComboBox,
@@ -22,14 +26,12 @@ from packages.Tabs.VideoTab.Widgets.VideoExtensionsCheckableComboBox import (
     VideoExtensionsCheckableComboBox,
 )
 from packages.Tabs.VideoTab.Widgets.VideoInfoButton import VideoInfoButton
-from packages.Tabs.VideoTab.Widgets.ModifyOldTracksWidgtes.ModifyOldTracksButton import (
-    ModifyOldTracksButton,
-)
 from packages.Tabs.VideoTab.Widgets.VideoSourceButton import VideoSourceButton
 from packages.Tabs.VideoTab.Widgets.VideoSourceLineEdit import VideoSourceLineEdit
 from packages.Tabs.VideoTab.Widgets.VideoTable import VideoTable
 from packages.Widgets.ErrorDialog import ErrorDialog
 from packages.Widgets.InvalidPathDialog import InvalidPathDialog
+from packages.Widgets.RefreshFilesButton import RefreshFilesButton
 
 # noinspection PyAttributeOutsideInit
 from packages.Widgets.WarningDialog import WarningDialog
@@ -54,6 +56,11 @@ def get_files_size_with_absolute_path_list(files_name_absolute_path: list[Path])
 
 
 def update_global_videos_tracks_info():
+    from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
+        prune_replace_store,
+    )
+
+    prune_replace_store()
     GlobalSetting.MUX_SETTING_AUDIO_TRACKS_LIST = refresh_tracks("audio")
     GlobalSetting.MUX_SETTING_SUBTITLE_TRACKS_LIST = refresh_tracks("subtitles")
     refresh_old_tracks_info("video")
@@ -90,7 +97,7 @@ class VideoSelectionSetting(GlobalSetting):
         self.side_buttons_layout = QHBoxLayout()
         self.main_layout = QGridLayout()
         self.folder_path = ""
-        self.drag_and_dropped_text = "[Drag & Drop Files]"
+        self.drag_and_dropped_text = tr("[Drag & Drop Files]")
         self.folders_paths = []
         self.files_names_list = []
         self.files_names_absolute_list = []
@@ -209,13 +216,13 @@ class VideoSelectionSetting(GlobalSetting):
                         self.files_names_checked_list = [True] * len(
                             new_files_absolute_path_list
                         )
-                        error_message = (
+                        error_message = tr(
                             "One or more files couldn't be recognised as video:"
                         )
                         for file_name_absolute in self.unsupported_files_list:
                             error_message += "\n" + Path(file_name_absolute).stem
                         error_dialog = ErrorDialog(
-                            window_title="Unrecognised files",
+                            window_title=tr("Unrecognised files"),
                             error_message=error_message,
                             parent=self.window(),
                         )
@@ -261,11 +268,13 @@ class VideoSelectionSetting(GlobalSetting):
                     self.files_names_checked_list = [True] * len(
                         new_files_absolute_path_list
                     )
-                    error_message = "One or more files couldn't be recognised as video:"
+                    error_message = tr(
+                        "One or more files couldn't be recognised as video:"
+                    )
                     for file_name_absolute in self.unsupported_files_list:
                         error_message += "\n" + Path(file_name_absolute).stem
                     error_dialog = ErrorDialog(
-                        window_title="Unrecognised files",
+                        window_title=tr("Unrecognised files"),
                         error_message=error_message,
                         parent=self.window(),
                     )
@@ -276,7 +285,7 @@ class VideoSelectionSetting(GlobalSetting):
 
     def disable_video_refresh_button_cause_drag_and_drop(self):
         self.video_refresh_files_button.setEnabled(False)
-        self.video_refresh_files_button.setToolTip("Disabled due to Drag/Drop mode")
+        self.video_refresh_files_button.setToolTip(tr("Disabled due to Drag/Drop mode"))
 
     def get_files_list(self, folder_path: Path) -> list[Path]:
         folder_path: list[Path] = [x for x in folder_path.iterdir() if x.is_file()]
@@ -394,13 +403,13 @@ class VideoSelectionSetting(GlobalSetting):
         self.show_files_list()
 
     def setup_video_source_label(self):
-        self.video_source_label.setText("Video Source Folder:")
+        self.video_source_label.setText(tr("Video Source Folder:"))
 
     def setup_video_extensions_label(self):
-        self.video_extensions_label.setText("Video Extension:")
+        self.video_extensions_label.setText(tr("Video Extension:"))
 
     def setup_video_default_duration_fps_label(self):
-        self.video_default_duration_fps_label.setText("Default Duration/FPS:")
+        self.video_default_duration_fps_label.setText(tr("Default Duration/FPS:"))
 
     def setup_main_layout(self):
         self.main_layout.addWidget(self.video_source_label, 0, 0)
@@ -558,12 +567,12 @@ class VideoSelectionSetting(GlobalSetting):
                         self.files_names_list.append(new_file_name.name)
                         if new_file_name.parent not in self.folders_paths:
                             self.folders_paths.append(new_file_name.parent)
-                error_message = "One or more files couldn't be recognised as video:"
+                error_message = tr("One or more files couldn't be recognised as video:")
                 for file_name_absolute in self.unsupported_files_list:
                     file_name_absolute = Path(file_name_absolute)
                     error_message += "\n" + file_name_absolute.name
                 error_dialog = ErrorDialog(
-                    window_title="Unrecognised files",
+                    window_title=tr("Unrecognised files"),
                     error_message=error_message,
                     parent=self.window(),
                 )
@@ -604,14 +613,14 @@ class VideoSelectionSetting(GlobalSetting):
         self.show_files_list()
         self.video_source_lineEdit.stop_check_path = False
         if duplicate_flag:
-            info_message = (
+            info_message = tr(
                 "One or more files have the same name with the old files will be "
                 "skipped:"
             )
             for file_name in duplicate_files_list:
                 info_message += "\n" + file_name
             warning_dialog = WarningDialog(
-                window_title="Duplicate files names",
+                window_title=tr("Duplicate files names"),
                 info_message=info_message,
                 parent=self.window(),
             )

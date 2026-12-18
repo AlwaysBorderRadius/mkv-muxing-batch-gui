@@ -1,3 +1,4 @@
+import logging
 import os
 import time
 from pathlib import Path
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
 )
 
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Startup.Options import Options
 from packages.Startup.SubtitleStartTimeSync import compute_start_time_sync_delays
@@ -21,10 +23,7 @@ from packages.Tabs.AttachmentTab.FontAnalysis import (
     filter_and_trim_attachments,
     get_episode_subtitle_paths,
 )
-import logging
-
 from packages.Tabs.GlobalSetting import GlobalSetting, get_readable_filesize
-from packages.Widgets.WarningDialog import WarningDialog
 from packages.Tabs.MuxSetting.Widgets.ConfirmUsingMkvpropedit import (
     ConfirmUsingMkvpropedit,
 )
@@ -33,6 +32,11 @@ from packages.Tabs.MuxSetting.Widgets.ProgreeBar import ProgressBar
 from packages.Tabs.MuxSetting.Widgets.SingleJobData import SingleJobData
 from packages.Tabs.MuxSetting.Widgets.StartMuxingWorker import StartMuxingWorker
 from packages.Tabs.MuxSetting.Widgets.StatusWidget import StatusWidget
+from packages.Tabs.SubtitleTab.Widgets.Compare.replace_store import (
+    get_replace_for_row,
+    resolve_replace_track_props,
+    row_will_skip_external,
+)
 from packages.Widgets.AudioInfoDialog import AudioInfoDialog
 from packages.Widgets.ChapterInfoDialog import ChapterInfoDialog
 from packages.Widgets.ErrorCell import ErrorCell
@@ -44,6 +48,7 @@ from packages.Widgets.OkDialog import OkDialog
 from packages.Widgets.SubtitleInfoDialog import SubtitleInfoDialog
 from packages.Widgets.TableWidget import TableWidget
 from packages.Widgets.WarningCell import WarningCell
+from packages.Widgets.WarningDialog import WarningDialog
 
 
 def generate_tool_tip_for_chapter_file(
@@ -54,23 +59,23 @@ def generate_tool_tip_for_chapter_file(
 ):
     if show_full_path:
         return (
-            "Chapter Full Path: "
+            tr("Chapter Full Path: ")
             + str(chapter_full_path)
-            + "\nChapter Name: "
+            + tr("\nChapter Name: ")
             + str(chapter_name)
-            + "\nChapter Delay: "
+            + tr("\nChapter Delay: ")
             + str(chapter_delay)
             + "s"
-            + "\nDouble click for more details"
+            + tr("\nDouble click for more details")
         )
     else:
         return (
-            "Chapter Name: "
+            tr("Chapter Name: ")
             + str(chapter_name)
-            + "\nChapter Delay: "
+            + tr("\nChapter Delay: ")
             + str(chapter_delay)
             + "s"
-            + "\nDouble click for more details"
+            + tr("\nDouble click for more details")
         )
 
 
@@ -87,43 +92,43 @@ def generate_tool_tip_for_audio_file(
 ):
     if show_full_path:
         return (
-            "Audio Full Path: "
+            tr("Audio Full Path: ")
             + str(audio_full_path)
-            + "\nAudio Name: "
+            + tr("\nAudio Name: ")
             + str(audio_name)
-            + "\nAudio Delay: "
+            + tr("\nAudio Delay: ")
             + str(audio_delay)
             + "s"
-            + "\nAudio Language: "
+            + tr("\nAudio Language: ")
             + str(audio_language)
-            + "\nAudio Track Name: "
+            + tr("\nAudio Track Name: ")
             + str(audio_track_name)
-            + "\nSet Default: "
+            + tr("\nSet Default: ")
             + str(audio_set_default)
-            + "\nSet Forced: "
+            + tr("\nSet Forced: ")
             + str(audio_set_forced)
-            + "\nOriginal Language: "
+            + tr("\nOriginal Language: ")
             + str(audio_set_original_language)
-            + "\nDouble click for more details"
+            + tr("\nDouble click for more details")
         )
     else:
         return (
-            "Audio Name: "
+            tr("Audio Name: ")
             + str(audio_name)
-            + "\nAudio Delay: "
+            + tr("\nAudio Delay: ")
             + str(audio_delay)
             + "s"
-            + "\nAudio Language: "
+            + tr("\nAudio Language: ")
             + str(audio_language)
-            + "\nAudio Track Name: "
+            + tr("\nAudio Track Name: ")
             + str(audio_track_name)
-            + "\nSet Default: "
+            + tr("\nSet Default: ")
             + str(audio_set_default)
-            + "\nSet Forced: "
+            + tr("\nSet Forced: ")
             + str(audio_set_forced)
-            + "\nOriginal Language: "
+            + tr("\nOriginal Language: ")
             + str(audio_set_original_language)
-            + "\nDouble click for more details"
+            + tr("\nDouble click for more details")
         )
 
 
@@ -139,39 +144,39 @@ def generate_tool_tip_for_subtitle_file(
 ):
     if show_full_path:
         return (
-            "Subtitle Full Path: "
+            tr("Subtitle Full Path: ")
             + str(subtitle_full_path)
-            + "\nSubtitle Name: "
+            + tr("\nSubtitle Name: ")
             + str(subtitle_name)
-            + "\nSubtitle Delay: "
+            + tr("\nSubtitle Delay: ")
             + str(subtitle_delay)
             + "s"
-            + "\nSubtitle Language: "
+            + tr("\nSubtitle Language: ")
             + str(subtitle_language)
-            + "\nSubtitle Track Name: "
+            + tr("\nSubtitle Track Name: ")
             + str(subtitle_track_name)
-            + "\nSet Default: "
+            + tr("\nSet Default: ")
             + str(subtitle_set_default)
-            + "\nSet Forced: "
+            + tr("\nSet Forced: ")
             + str(subtitle_set_forced)
-            + "\nDouble click for more details"
+            + tr("\nDouble click for more details")
         )
     else:
         return (
-            "Subtitle Name: "
+            tr("Subtitle Name: ")
             + str(subtitle_name)
-            + "\nSubtitle Delay: "
+            + tr("\nSubtitle Delay: ")
             + str(subtitle_delay)
             + "s"
-            + "\nSubtitle Language: "
+            + tr("\nSubtitle Language: ")
             + str(subtitle_language)
-            + "\nSubtitle Track Name: "
+            + tr("\nSubtitle Track Name: ")
             + str(subtitle_track_name)
-            + "\nSet Default: "
+            + tr("\nSet Default: ")
             + str(subtitle_set_default)
-            + "\nSet Forced: "
+            + tr("\nSet Forced: ")
             + str(subtitle_set_forced)
-            + "\nDouble click for more details"
+            + tr("\nDouble click for more details")
         )
 
 
@@ -238,9 +243,9 @@ def set_attachments_setting_for_job(new_job, new_row_id):
             except Exception as error:
                 logging.warning("Embedded font extraction failed: %s", error)
                 warnings.append(
-                    "Could not extract the embedded fonts of:\n"
+                    tr("Could not extract the embedded fonts of:\n")
                     + str(new_job.video_name_absolute)
-                    + "\nOnly the folder attachments will be filtered."
+                    + tr("\nOnly the folder attachments will be filtered.")
                 )
         try:
             new_job.attachments_absolute_path = filter_and_trim_attachments(
@@ -373,7 +378,9 @@ class EmbeddedAssetsWarmupWorker(QThread):
             try:
                 extract_embedded_assets(video_path)
             except Exception as error:
-                logging.warning("Embedded assets warmup failed for %s: %s", video_path, error)
+                logging.warning(
+                    "Embedded assets warmup failed for %s: %s", video_path, error
+                )
         self.finished_signal.emit()
 
 
@@ -432,35 +439,35 @@ class JobQueueTable(TableWidget):
         self.horizontal_header = self.horizontalHeader()
 
     def setup_columns(self):
-        column = QTableWidgetItem("Name")
+        column = QTableWidgetItem(tr("Name"))
         column.setTextAlignment(Qt.AlignmentFlag.AlignLeft)
         self.setHorizontalHeaderItem(self.column_ids["Name"], column)
 
-        column = QTableWidgetItem("Status")
+        column = QTableWidgetItem(tr("Status"))
         column.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setHorizontalHeaderItem(self.column_ids["Status"], column)
 
-        column = QTableWidgetItem("Audio")
+        column = QTableWidgetItem(tr("Audio"))
         column.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setHorizontalHeaderItem(self.column_ids["Audio"], column)
 
-        column = QTableWidgetItem("Subtitle")
+        column = QTableWidgetItem(tr("Subtitle"))
         column.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setHorizontalHeaderItem(self.column_ids["Subtitle"], column)
 
-        column = QTableWidgetItem("Chapter")
+        column = QTableWidgetItem(tr("Chapter"))
         column.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setHorizontalHeaderItem(self.column_ids["Chapter"], column)
 
-        column = QTableWidgetItem("Size Before")
+        column = QTableWidgetItem(tr("Size Before"))
         column.setTextAlignment(Qt.AlignmentFlag.AlignLeft)
         self.setHorizontalHeaderItem(self.column_ids["Size Before"], column)
 
-        column = QTableWidgetItem("Progress")
+        column = QTableWidgetItem(tr("Progress"))
         column.setTextAlignment(Qt.AlignmentFlag.AlignLeft)
         self.setHorizontalHeaderItem(self.column_ids["Progress"], column)
 
-        column = QTableWidgetItem("Size After")
+        column = QTableWidgetItem(tr("Size After"))
         column.setTextAlignment(Qt.AlignmentFlag.AlignLeft)
         self.setHorizontalHeaderItem(self.column_ids["Size After"], column)
 
@@ -524,7 +531,7 @@ class JobQueueTable(TableWidget):
             self.setCellWidget(
                 new_row_id,
                 self.column_ids["Chapter"],
-                WarningCell(tool_tip="No Chapter File"),
+                WarningCell(tool_tip=tr("No Chapter File")),
             )
 
     def set_row_value_subtitle(self, new_job, new_row_id):
@@ -532,6 +539,20 @@ class JobQueueTable(TableWidget):
         appended_tabs_order = []
         for i in GlobalSetting.SUBTITLE_FILES_LIST.keys():
             if len(GlobalSetting.SUBTITLE_FILES_LIST[i]) > new_row_id:
+                replace = (
+                    get_replace_for_row(new_job.video_name_absolute, i)
+                    if new_job.has_video
+                    else None
+                )
+                if replace is None and row_will_skip_external(
+                    new_job.video_name_absolute, i
+                ):
+                    # Tab went through the comparator but this row was not
+                    # marked: omit the external instead of adding a duplicate.
+                    new_job.subtitle_skipped_unmarked.append(
+                        GlobalSetting.SUBTITLE_FILES_LIST[i][new_row_id]
+                    )
+                    continue
                 appended_tabs_order.append(i)
                 new_job.subtitle_found = True
                 new_job.subtitle_name.append(
@@ -546,6 +567,33 @@ class JobQueueTable(TableWidget):
                 new_job.subtitle_set_default.append(GlobalSetting.SUBTITLE_SET_DEFAULT[i])
                 new_job.subtitle_set_forced.append(GlobalSetting.SUBTITLE_SET_FORCED[i])
                 new_job.subtitle_set_at_top.append(GlobalSetting.SUBTITLE_SET_ORDER[i])
+                new_job.subtitle_replace_old_tid.append(None)
+                new_job.subtitle_tab_index.append(i)
+
+                if replace is not None:
+                    position = len(new_job.subtitle_language) - 1
+                    props = resolve_replace_track_props(replace)
+                    new_job.subtitle_language[position] = props["language"]
+                    new_job.subtitle_track_name[position] = props["track_name"]
+                    new_job.subtitle_set_default[position] = props["default"]
+                    new_job.subtitle_set_forced[position] = props["forced"]
+                    new_job.subtitle_replace_old_tid[position] = replace["old_tid"]
+                    # Inherited old-track delay joins the base delay before
+                    # start-time sync so the sync target accounts for it
+                    # (sync-to-reference positions still align to the
+                    # reference, overriding this base by design).
+                    extra_delay = float(props.get("delay", 0.0) or 0.0)
+                    if abs(extra_delay) > 1e-9:
+                        try:
+                            new_job.subtitle_delay[position] = (
+                                float(new_job.subtitle_delay[position]) + extra_delay
+                            )
+                        except (IndexError, TypeError, ValueError):
+                            logging.getLogger(__name__).warning(
+                                "Could not inherit old-track delay for "
+                                "subtitle position %s",
+                                position,
+                            )
 
                 subtitles_count += 1
         if subtitles_count > 1:
@@ -556,37 +604,59 @@ class JobQueueTable(TableWidget):
             )
         if subtitles_count == 1:
             new_job.subtitle_found = True
+            tool_tip = generate_tool_tip_for_subtitle_file(
+                subtitle_full_path=new_job.subtitle_name_absolute[0],
+                subtitle_name=new_job.subtitle_name[0],
+                subtitle_delay=new_job.subtitle_delay[0],
+                subtitle_language=new_job.subtitle_language[0],
+                subtitle_track_name=new_job.subtitle_track_name[0],
+                subtitle_set_default=new_job.subtitle_set_default[0],
+                subtitle_set_forced=new_job.subtitle_set_forced[0],
+                show_full_path=False,
+            )
+            if new_job.subtitle_replace_old_tid[0]:
+                tool_tip += (
+                    tr("\nReplaces internal TID ")
+                    + str(new_job.subtitle_replace_old_tid[0])
+                    + tr(" in place")
+                )
+            if new_job.subtitle_skipped_unmarked:
+                tool_tip += tr("\nOmitted (not marked in Compare): ") + ", ".join(
+                    new_job.subtitle_skipped_unmarked
+                )
             self.setCellWidget(
                 new_row_id,
                 self.column_ids["Subtitle"],
-                InfoWithOptionsCell(
-                    tool_tip=generate_tool_tip_for_subtitle_file(
-                        subtitle_full_path=new_job.subtitle_name_absolute[0],
-                        subtitle_name=new_job.subtitle_name[0],
-                        subtitle_delay=new_job.subtitle_delay[0],
-                        subtitle_language=new_job.subtitle_language[0],
-                        subtitle_track_name=new_job.subtitle_track_name[0],
-                        subtitle_set_default=new_job.subtitle_set_default[0],
-                        subtitle_set_forced=new_job.subtitle_set_forced[0],
-                        show_full_path=False,
-                    )
-                ),
+                InfoWithOptionsCell(tool_tip=tool_tip),
             )
         elif subtitles_count == 0:
             new_job.subtitle_found = False
+            zero_tip = tr("No Subtitle File")
+            if new_job.subtitle_skipped_unmarked:
+                zero_tip = tr("No Subtitles (all omitted: not marked in Compare)")
             self.setCellWidget(
                 new_row_id,
                 self.column_ids["Subtitle"],
-                WarningCell(tool_tip="No Subtitle File"),
+                WarningCell(tool_tip=zero_tip),
             )
         else:
             new_job.subtitle_found = True
+            replaced = sorted(
+                {str(tid) for tid in new_job.subtitle_replace_old_tid if tid}
+            )
+            multi_tip = tr("Multiple Subtitles\nDouble click for more details")
+            if replaced:
+                multi_tip += tr("\nReplaces internal TIDs in place: ") + ", ".join(
+                    replaced
+                )
+            if new_job.subtitle_skipped_unmarked:
+                multi_tip += tr("\nOmitted (not marked in Compare): ") + ", ".join(
+                    new_job.subtitle_skipped_unmarked
+                )
             self.setCellWidget(
                 new_row_id,
                 self.column_ids["Subtitle"],
-                InfoWithOptionsCell(
-                    tool_tip="Multiple Subtitles\nDouble click for more details"
-                ),
+                InfoWithOptionsCell(tool_tip=multi_tip),
             )
 
     def apply_subtitle_start_time_sync(self, new_job, new_row_id, appended_tabs_order):
@@ -604,16 +674,19 @@ class JobQueueTable(TableWidget):
             return
         if len(reference_positions) > 1:
             self.subtitle_sync_warnings.append(
-                "Video: "
-                + str(new_job.video_name)
-                + " - more than one group is marked as start-time reference, only "
-                "the first one will be used"
+                tr(
+                    "Video: {video} - more than one group is marked as "
+                    "start-time reference, only the first one will be used",
+                    video=new_job.video_name,
+                )
             )
         reference_position = reference_positions[0] if reference_positions else None
         if reference_position is None:
             self.subtitle_sync_warnings.append(
-                'No start-time reference group is selected (check "Use as '
-                'Start-Time Reference" in the Subtitle tab)'
+                tr(
+                    'No start-time reference group is selected (check "Use as '
+                    'Start-Time Reference" in the Subtitle tab)'
+                )
             )
             return
         start_time_overrides = {}
@@ -632,7 +705,11 @@ class JobQueueTable(TableWidget):
         new_job.subtitle_delay = new_delays
         for warning in warnings:
             self.subtitle_sync_warnings.append(
-                "Video: " + str(new_job.video_name) + " - " + warning
+                tr(
+                    "Video: {video} - {warning}",
+                    video=new_job.video_name,
+                    warning=warning,
+                )
             )
 
     def set_row_value_audio(self, new_job, new_row_id):
@@ -680,7 +757,7 @@ class JobQueueTable(TableWidget):
             self.setCellWidget(
                 new_row_id,
                 self.column_ids["Audio"],
-                WarningCell(tool_tip="No Audio File"),
+                WarningCell(tool_tip=tr("No Audio File")),
             )
         else:
             new_job.audio_found = True
@@ -688,7 +765,7 @@ class JobQueueTable(TableWidget):
                 new_row_id,
                 self.column_ids["Audio"],
                 InfoWithOptionsCell(
-                    tool_tip="Multiple Audios\nDouble click for more details"
+                    tool_tip=tr("Multiple Audios\nDouble click for more details")
                 ),
             )
 
@@ -712,9 +789,7 @@ class JobQueueTable(TableWidget):
             # left blank so nothing ever mistakes it for a real source file
             # to read from or delete.
             new_job.has_video = False
-            if (
-                len(GlobalSetting.SUBTITLE_FILES_LIST.get(0, [])) > new_row_id
-            ):
+            if len(GlobalSetting.SUBTITLE_FILES_LIST.get(0, [])) > new_row_id:
                 new_job.video_name = GlobalSetting.SUBTITLE_FILES_LIST[0][new_row_id]
             else:
                 new_job.video_name = f"output_{new_row_id + 1}.mkv"
@@ -782,7 +857,12 @@ class JobQueueTable(TableWidget):
                 subtitles_default_value_track_name = []
                 subtitles_default_value_set_default = []
                 subtitles_default_value_set_forced = []
-                for i in GlobalSetting.SUBTITLE_FILES_LIST.keys():
+                included_tabs = list(
+                    getattr(self.data[row_index], "subtitle_tab_index", []) or []
+                )
+                if not included_tabs:
+                    included_tabs = list(GlobalSetting.SUBTITLE_FILES_LIST.keys())
+                for i in included_tabs:
                     if len(GlobalSetting.SUBTITLE_FILES_LIST[i]) > row_index:
                         subtitles_default_value_delay_list.append(
                             GlobalSetting.SUBTITLE_DELAY[i]
@@ -839,37 +919,50 @@ class JobQueueTable(TableWidget):
                         row_index, self.column_ids["Subtitle"]
                     )
                     if len(subtitle_info_dialog.current_subtitle_delay) == 1:
-                        current_cell_widget.update_tool_tip(
-                            tool_tip=generate_tool_tip_for_subtitle_file(
-                                subtitle_full_path=GlobalSetting.SUBTITLE_FILES_ABSOLUTE_PATH_LIST[
-                                    0
-                                ][
-                                    row_index
-                                ],
-                                subtitle_name=GlobalSetting.SUBTITLE_FILES_LIST[0][
-                                    row_index
-                                ],
-                                subtitle_delay=self.data[row_index].subtitle_delay[0],
-                                subtitle_language=self.data[row_index].subtitle_language[
-                                    0
-                                ],
-                                subtitle_track_name=self.data[
-                                    row_index
-                                ].subtitle_track_name[0],
-                                subtitle_set_default=self.data[
-                                    row_index
-                                ].subtitle_set_default[0],
-                                subtitle_set_forced=self.data[
-                                    row_index
-                                ].subtitle_set_forced[0],
-                                show_full_path=False,
-                            )
+                        tab_of_row = 0
+                        try:
+                            tab_of_row = self.data[row_index].subtitle_tab_index[0]
+                        except (IndexError, AttributeError):
+                            pass
+                        tool_tip = generate_tool_tip_for_subtitle_file(
+                            subtitle_full_path=GlobalSetting.SUBTITLE_FILES_ABSOLUTE_PATH_LIST[
+                                tab_of_row
+                            ][
+                                row_index
+                            ],
+                            subtitle_name=GlobalSetting.SUBTITLE_FILES_LIST[tab_of_row][
+                                row_index
+                            ],
+                            subtitle_delay=self.data[row_index].subtitle_delay[0],
+                            subtitle_language=self.data[row_index].subtitle_language[0],
+                            subtitle_track_name=self.data[row_index].subtitle_track_name[
+                                0
+                            ],
+                            subtitle_set_default=self.data[
+                                row_index
+                            ].subtitle_set_default[0],
+                            subtitle_set_forced=self.data[row_index].subtitle_set_forced[
+                                0
+                            ],
+                            show_full_path=False,
                         )
+                        replace_tid = None
+                        try:
+                            replace_tid = self.data[row_index].subtitle_replace_old_tid[0]
+                        except (IndexError, AttributeError):
+                            pass
+                        if replace_tid:
+                            tool_tip += (
+                                tr("\nReplaces internal TID ")
+                                + str(replace_tid)
+                                + tr(" in place")
+                            )
+                        current_cell_widget.update_tool_tip(tool_tip=tool_tip)
 
             else:
                 warning_dialog = WarningDialog(
-                    window_title="Subtitle Info",
-                    info_message="No subtitle found!",
+                    window_title=tr("Subtitle Info"),
+                    info_message=tr("No subtitle found!"),
                     parent=self,
                 )
                 warning_dialog.execute()
@@ -970,7 +1063,9 @@ class JobQueueTable(TableWidget):
 
             else:
                 warning_dialog = WarningDialog(
-                    window_title="Audio Info", info_message="No audio found!", parent=self
+                    window_title=tr("Audio Info"),
+                    info_message=tr("No audio found!"),
+                    parent=self,
                 )
                 warning_dialog.execute()
         elif column_index == self.column_ids["Chapter"]:
@@ -1000,21 +1095,21 @@ class JobQueueTable(TableWidget):
                     )
             else:
                 warning_dialog = WarningDialog(
-                    window_title="Chapter Info",
-                    info_message="No chapter found!",
+                    window_title=tr("Chapter Info"),
+                    info_message=tr("No chapter found!"),
                     parent=self,
                 )
                 warning_dialog.execute()
         elif column_index == self.column_ids["Status"]:
             if self.data[row_index].error_occurred:
                 message = self.data[row_index].muxing_message
-                message += "you can review log file for more details"
+                message += tr("you can review log file for more details")
                 error_muxing_dialog = ErrorMuxingDialog(
-                    window_title="Muxing Error", info_message=message, parent=self
+                    window_title=tr("Muxing Error"), info_message=message, parent=self
                 )
                 error_muxing_dialog.execute()
             elif self.data[row_index].done:
-                Ok_dialog = OkDialog(window_title="Muxing Done", parent=self)
+                Ok_dialog = OkDialog(window_title=tr("Muxing Done"), parent=self)
                 Ok_dialog.execute()
 
     def show_necessary_columns(self):
@@ -1072,7 +1167,7 @@ class JobQueueTable(TableWidget):
         if not video_paths:
             return True
         progress = QProgressDialog(
-            "Extracting embedded fonts…", "Cancel", 0, len(video_paths), self
+            tr("Extracting embedded fonts…"), tr("Cancel"), 0, len(video_paths), self
         )
         progress.setWindowModality(Qt.WindowModality.WindowModal)
         progress.setMinimumDuration(500)
@@ -1082,7 +1177,9 @@ class JobQueueTable(TableWidget):
             lambda index, total, path: (
                 progress.setMaximum(total),
                 progress.setValue(index),
-                progress.setLabelText(f"Extracting embedded fonts…\n{path}"),
+                progress.setLabelText(
+                    tr("Extracting embedded fonts…\n{path}", path=path)
+                ),
             )
         )
         worker.finished_signal.connect(progress.close)
@@ -1130,7 +1227,7 @@ class JobQueueTable(TableWidget):
                     seen.add(warning)
                     unique_warnings.append(warning)
             warning_dialog = WarningDialog(
-                window_title="Embedded Fonts",
+                window_title=tr("Embedded Fonts"),
                 info_message="\n\n".join(unique_warnings),
                 parent=self,
             )
@@ -1246,7 +1343,7 @@ class JobQueueTable(TableWidget):
             return
         if not self.data[job_index].is_crc_calculating_required:
             return
-        self.update_status_job_widget(job_index, "CRC: " + str(progress))
+        self.update_status_job_widget(job_index, tr("CRC: {progress}", progress=progress))
 
     def get_output_file_name_absolute(self, job_index):
         if self.data[job_index].used_mkvpropedit:
@@ -1280,9 +1377,7 @@ class JobQueueTable(TableWidget):
                 self.total_progress // self.number_of_jobs
             )
         try:
-            progress_cell = self.cellWidget(
-                params.index, self.column_ids["Progress"]
-            )
+            progress_cell = self.cellWidget(params.index, self.column_ids["Progress"])
             if progress_cell is not None:
                 progress_cell.setValue(new_progress)
         except (AttributeError, RuntimeError) as error:
@@ -1304,9 +1399,7 @@ class JobQueueTable(TableWidget):
                 return
             cell.update_progress(new_progress=new_progress)
         except (AttributeError, RuntimeError) as error:
-            logging.debug(
-                "Skipping late status update for job %s: %s", job_index, error
-            )
+            logging.debug("Skipping late status update for job %s: %s", job_index, error)
 
     def delete_source_file_if_overwritten_enabled(self, job_index):
         if (
@@ -1419,7 +1512,9 @@ class JobQueueTable(TableWidget):
         status_cell = self.cellWidget(row_index, self.column_ids["Status"])
         if status_cell is not None:
             status_cell.deleteLater()
-        self.setCellWidget(row_index, self.column_ids["Status"], OkCell(tool_tip="Done"))
+        self.setCellWidget(
+            row_index, self.column_ids["Status"], OkCell(tool_tip=tr("Done"))
+        )
 
     def set_job_status_bad(self, row_index):
         if row_index == self.current_status_job_index:
@@ -1436,7 +1531,7 @@ class JobQueueTable(TableWidget):
         self.setCellWidget(
             row_index,
             self.column_ids["Status"],
-            ErrorCell(tool_tip="Error Happened\nDouble click for " "more details"),
+            ErrorCell(tool_tip=tr("Error Happened\nDouble click for " "more details")),
         )
 
     # noinspection PyAttributeOutsideInit

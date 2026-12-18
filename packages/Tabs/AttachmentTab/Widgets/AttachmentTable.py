@@ -2,11 +2,12 @@ import sys
 
 import PySide6
 from PySide6.QtCore import Signal
-from PySide6.QtGui import Qt, QColor
+from PySide6.QtGui import QColor, Qt
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidgetItem
 
-from packages.Startup.Options import Options
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
+from packages.Startup.Options import Options
 from packages.Tabs.GlobalSetting import GlobalSetting, sort_names_like_windows
 from packages.Widgets.TableWidget import TableWidget
 
@@ -83,8 +84,8 @@ class AttachmentTable(TableWidget):
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
 
     def setup_columns(self):
-        self.set_column_name(column_index=self.column_ids["Name"], name="Name")
-        self.set_column_name(column_index=self.column_ids["Size"], name="Size")
+        self.set_column_name(column_index=self.column_ids["Name"], name=tr("Name"))
+        self.set_column_name(column_index=self.column_ids["Size"], name=tr("Size"))
 
     def set_column_name(self, column_index, name, alignment=Qt.AlignmentFlag.AlignLeft):
         column = QTableWidgetItem(name)

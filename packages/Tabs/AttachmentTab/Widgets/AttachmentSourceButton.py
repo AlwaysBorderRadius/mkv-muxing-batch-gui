@@ -1,9 +1,10 @@
 from pathlib import Path
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QPushButton, QFileDialog
+from PySide6.QtWidgets import QFileDialog, QPushButton
 
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 
 
@@ -19,7 +20,7 @@ class AttachmentSourceButton(QPushButton):
     def open_select_folder_dialog(self):
         temp_folder_path = QFileDialog.getExistingDirectory(
             self,
-            caption="Choose Attachment Folder",
+            caption=tr("Choose Attachment Folder"),
             dir=GlobalSetting.LAST_DIRECTORY_PATH,
         )
         new_folder_path = temp_folder_path

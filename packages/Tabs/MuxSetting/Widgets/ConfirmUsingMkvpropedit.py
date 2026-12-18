@@ -1,13 +1,14 @@
-from PySide6 import QtGui, QtCore
+from PySide6 import QtCore, QtGui
 from PySide6.QtWidgets import (
-    QGridLayout,
-    QLabel,
     QApplication,
-    QStyle,
-    QPushButton,
+    QGridLayout,
     QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QStyle,
 )
 
+from packages.Startup.I18n import tr
 from packages.Widgets.MyDialog import MyDialog
 
 
@@ -35,13 +36,15 @@ def get_pixmap_from_critical_icon():
 class ConfirmUsingMkvpropedit(MyDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.fast_muxing_button = QPushButton("Fast Muxing")
-        self.cancel_button = QPushButton("Cancel")
-        self.usual_muxing_button = QPushButton("Usual Muxing")
-        self.setWindowTitle("We can make it faster")
+        self.fast_muxing_button = QPushButton(tr("Fast Muxing"))
+        self.cancel_button = QPushButton(tr("Cancel"))
+        self.usual_muxing_button = QPushButton(tr("Usual Muxing"))
+        self.setWindowTitle(tr("We can make it faster"))
         self.message = QLabel(
-            "<nobr>We can fast your muxing by editing the source files directly <br>This will "
-            "<b>overwrite</b> your video files and can't be undone"
+            tr(
+                "<nobr>We can fast your muxing by editing the source files directly <br>This will "
+                "<b>overwrite</b> your video files and can't be undone"
+            )
         )
         self.messageIcon = QLabel()
 

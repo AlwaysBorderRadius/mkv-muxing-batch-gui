@@ -1,19 +1,19 @@
 from PySide6 import QtGui
 from PySide6.QtGui import Qt
 from PySide6.QtWidgets import (
-    QGridLayout,
-    QLabel,
-    QPushButton,
-    QHBoxLayout,
-    QDoubleSpinBox,
-    QComboBox,
-    QLineEdit,
     QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
     QFormLayout,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
 )
 
-from packages.Startup import GlobalFiles
-from packages.Startup import GlobalIcons
+from packages.Startup import GlobalFiles, GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
 from packages.Widgets.InfoCellDialogTabComboBox import InfoCellDialogTabComboBox
 from packages.Widgets.MyDialog import MyDialog
@@ -41,14 +41,14 @@ class AudioInfoDialog(MyDialog):
         parent=None,
     ):
         super().__init__(parent)
-        self.window_title = "Audio Info"
+        self.window_title = tr("Audio Info")
         self.state = "no"
         self.audios_count = len(audios_delay)
 
         self.messageIcon = QLabel()
-        self.audio_tab_comboBox = InfoCellDialogTabComboBox(hint="Audios Groups")
+        self.audio_tab_comboBox = InfoCellDialogTabComboBox(hint=tr("Audios Groups"))
         for i in range(self.audios_count):
-            self.audio_tab_comboBox.addItem("Audio #" + str(i + 1))
+            self.audio_tab_comboBox.addItem(tr("Audio #{number}", number=i + 1))
         self.audio_tab_comboBox.setCurrentIndex(0)
         self.audio_tab_comboBox.currentIndexChanged.connect(
             self.update_current_audio_index
@@ -76,7 +76,7 @@ class AudioInfoDialog(MyDialog):
         self.audio_set_default_disabled = audio_set_default_disabled
         self.audio_set_forced_disabled = audio_set_forced_disabled
 
-        self.audio_name_label = QLabel("Audio Name:")
+        self.audio_name_label = QLabel(tr("Audio Name:"))
         self.audio_name_value = QLabel(
             str(self.current_audio_name[self.current_audio_index])
         )
@@ -89,33 +89,33 @@ class AudioInfoDialog(MyDialog):
                 .width(),
             )
         self.audio_name_value.setFixedWidth(width_to_be_fixed + 10)
-        self.audio_delay_label = QLabel("Audio Delay:")
+        self.audio_delay_label = QLabel(tr("Audio Delay:"))
         self.audio_delay_spin = QDoubleSpinBox()
         self.setup_audio_delay_spin()
 
-        self.audio_language_label = QLabel("Audio Language:")
+        self.audio_language_label = QLabel(tr("Audio Language:"))
         self.audio_language_comboBox = QComboBox()
         self.setup_audio_language_comboBox()
 
-        self.audio_track_name_label = QLabel("Audio Track Name:")
+        self.audio_track_name_label = QLabel(tr("Audio Track Name:"))
         self.audio_track_name_lineEdit = QLineEdit()
         self.setup_audio_track_name_lineEdit()
 
-        self.audio_set_forced_label = QLabel("Audio Forced State:")
+        self.audio_set_forced_label = QLabel(tr("Audio Forced State:"))
         self.audio_set_forced_checkBox = QCheckBox()
         self.setup_audio_set_forced_checkBox()
 
-        self.audio_set_default_label = QLabel("Audio Default State:")
+        self.audio_set_default_label = QLabel(tr("Audio Default State:"))
         self.audio_set_default_checkBox = QCheckBox()
         self.setup_audio_set_default_checkBox()
 
-        self.audio_set_original_language_label = QLabel("Original Language:")
+        self.audio_set_original_language_label = QLabel(tr("Original Language:"))
         self.audio_set_original_language_checkBox = QCheckBox()
         self.setup_audio_set_original_language_checkBox()
 
-        self.yes_button = QPushButton("OK")
-        self.no_button = QPushButton("Cancel")
-        self.reset_button = QPushButton("Reset To Default")
+        self.yes_button = QPushButton(tr("OK"))
+        self.no_button = QPushButton(tr("Cancel"))
+        self.reset_button = QPushButton(tr("Reset To Default"))
 
         self.buttons_layout = QHBoxLayout()
         self.audio_delay_layout = QHBoxLayout()
@@ -267,19 +267,19 @@ class AudioInfoDialog(MyDialog):
         )
 
     def setup_audio_set_default_checkBox(self):
-        self.audio_set_default_checkBox.setText("Set Default")
+        self.audio_set_default_checkBox.setText(tr("Set Default"))
         self.audio_set_default_checkBox.setChecked(
             bool(self.current_audio_set_default[self.current_audio_index])
         )
 
     def setup_audio_set_forced_checkBox(self):
-        self.audio_set_forced_checkBox.setText("Set Forced")
+        self.audio_set_forced_checkBox.setText(tr("Set Forced"))
         self.audio_set_forced_checkBox.setChecked(
             bool(self.current_audio_set_forced[self.current_audio_index])
         )
 
     def setup_audio_set_original_language_checkBox(self):
-        self.audio_set_original_language_checkBox.setText("Original Language")
+        self.audio_set_original_language_checkBox.setText(tr("Original Language"))
         self.audio_set_original_language_checkBox.setChecked(
             bool(self.current_audio_set_original_language[self.current_audio_index])
         )
@@ -364,35 +364,41 @@ class AudioInfoDialog(MyDialog):
     def setup_tool_tip_hint_audio_set_default(self):
         if self.audio_set_default_checkBox.isEnabled():
             self.audio_set_default_checkBox.setToolTip(
-                "<nobr>set this audio to be the default audio track " "when play"
+                tr("<nobr>set this audio to be the default audio track " "when play")
             )
             self.audio_set_default_checkBox.setToolTipDuration(12000)
         else:
             self.audio_set_default_checkBox.setToolTip(
-                "<nobr>set this audio to be the default audio track when play<br><b>Disabled</b> because "
-                "option "
-                "<b>make this audio default</b> is enabled on mux setting tab "
+                tr(
+                    "<nobr>set this audio to be the default audio track when play<br><b>Disabled</b> because "
+                    "option "
+                    "<b>make this audio default</b> is enabled on mux setting tab "
+                )
             )
             self.audio_set_default_checkBox.setToolTipDuration(12000)
 
     def setup_tool_tip_hint_audio_set_forced(self):
         if self.audio_set_forced_checkBox.isEnabled():
             self.audio_set_forced_checkBox.setToolTip(
-                "<nobr>set this audio to be the forced audio track when " "play"
+                tr("<nobr>set this audio to be the forced audio track when " "play")
             )
             self.audio_set_forced_checkBox.setToolTipDuration(12000)
         else:
             self.audio_set_forced_checkBox.setToolTip(
-                "<nobr>set this audio to be the forced audio track when play<br><b>Disabled</b> because "
-                "option "
-                "<b>make this audio default and forced</b> is enabled on mux setting tab "
+                tr(
+                    "<nobr>set this audio to be the forced audio track when play<br><b>Disabled</b> because "
+                    "option "
+                    "<b>make this audio default and forced</b> is enabled on mux setting tab "
+                )
             )
             self.audio_set_forced_checkBox.setToolTipDuration(12000)
 
     def setup_tool_tip_hint_audio_set_original_language(self):
         self.audio_set_original_language_checkBox.setToolTip(
-            "<nobr>mark this audio track as being in the content's original "
-            "language<br>(not a translation/dub)"
+            tr(
+                "<nobr>mark this audio track as being in the content's original "
+                "language<br>(not a translation/dub)"
+            )
         )
         self.audio_set_original_language_checkBox.setToolTipDuration(12000)
 

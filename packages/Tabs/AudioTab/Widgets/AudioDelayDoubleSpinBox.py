@@ -1,5 +1,6 @@
 from PySide6.QtWidgets import QDoubleSpinBox
 
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Tabs.GlobalSetting import GlobalSetting
 
@@ -15,7 +16,7 @@ class AudioDelayDoubleSpinBox(QDoubleSpinBox):
         self.setMaximum(9999.0)
         self.setSingleStep(0.5)
         self.setMaximumWidth(screen_size.width() // 16)
-        self.setToolTip("Audio Delay in second(s)")
+        self.setToolTip(tr("Audio Delay in second(s)"))
         self.editingFinished.connect(self.change_global_audio_delay)
 
     def change_global_audio_delay(self):

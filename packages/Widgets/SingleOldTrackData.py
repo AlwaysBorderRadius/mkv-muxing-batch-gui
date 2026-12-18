@@ -7,6 +7,7 @@ class SingleOldTrackData(SingleTrackData):
         super().__init__()
         self.is_enabled: bool | int = False
         self.order = -1
+        self.delay: float = 0.0
 
     def __eq__(self, other: typ.Any):
         if not isinstance(other, SingleOldTrackData):
@@ -21,4 +22,5 @@ class SingleOldTrackData(SingleTrackData):
             and self.language_code == other.language_code
             and self.id == other.id
             and self.order == other.order
+            and self.delay == other.delay
         )

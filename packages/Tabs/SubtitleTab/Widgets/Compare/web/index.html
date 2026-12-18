@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Batch subtitle comparator</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- ============ VIEWER (single screen; preloaded from the muxer) ============ -->
+<section id="screen-viewer" class="screen">
+  <div id="batch-bar" class="batchbar"></div>
+  <div id="free-bar" class="freebar" hidden>
+    <label for="v-free-a" title="Left column source (A)" data-i18n-title="Left column source (A)" data-i18n="Source A:">Source A:</label>
+    <select id="v-free-a" title="Choose embedded track or external batch for A" data-i18n-title="Choose embedded track or external batch for A"></select>
+    <button id="v-free-swap" type="button" title="Swap sources A and B" data-i18n-title="Swap sources A and B">⇄</button>
+    <label for="v-free-b" title="Right column source (B)" data-i18n-title="Right column source (B)" data-i18n="Source B:">Source B:</label>
+    <select id="v-free-b" title="Choose embedded track or external batch for B" data-i18n-title="Choose embedded track or external batch for B"></select>
+  </div>
+  <div class="vbar">
+    <button id="v-prev-ep" title="Previous episode" data-i18n-title="Previous episode">◀</button>
+    <select id="v-ep" title="Choose an episode or click Compare batch / Compare all" data-i18n-title="Choose an episode or click Compare batch / Compare all"></select>
+    <button id="v-next-ep" title="Next episode" data-i18n-title="Next episode">▶</button>
+    <button id="v-reload" title="Reload current episode" data-i18n-title="Reload current episode">↻ <span data-i18n="Reload">Reload</span></button>
+    <button id="v-compare-tab" title="Compare the episodes in the active batch" data-i18n-title="Compare the episodes in the active batch" data-i18n="Compare batch">Compare batch</button>
+    <button id="v-compare-all" title="Compare the episodes in every batch" data-i18n-title="Compare the episodes in every batch" data-i18n="Compare all">Compare all</button>
+    <label title="Read only subtitle blocks instead of the whole file (much faster; falls back to mkvextract if it fails). Changing this re-compares with the same marks." data-i18n-title="Read only subtitle blocks instead of the whole file (much faster; falls back to mkvextract if it fails). Changing this re-compares with the same marks."><input type="checkbox" id="opt-fast" checked> <span data-i18n="Fast extraction">Fast extraction</span></label>
+  </div>
+  <div class="replacebar" id="v-replacebar">
+    <label><input type="checkbox" id="v-replace"> <span data-i18n="Replace this episode">Replace this episode</span></label>
+    <button id="v-replace-pick" title="Choose episodes to replace across all batches" data-i18n-title="Choose episodes to replace across all batches" data-i18n="Choose substitutions…">Choose substitutions…</button>
+    <button id="v-apply" class="primary" title="Write result.json and close" data-i18n-title="Write result.json and close" data-i18n="Apply substitution">Apply substitution</button>
+    <span class="vprogress" id="v-replace-count"></span>
+  </div>
+  <div id="tools-warn" class="warn" hidden></div>
+  <fieldset class="opts">
+    <legend data-i18n="Comparison options">Comparison options</legend>
+    <label title="Ignore format tags and styles when deciding whether two lines are equal" data-i18n-title="Ignore format tags and styles when deciding whether two lines are equal"><input type="checkbox" id="opt-fmt" checked> <span data-i18n="Ignore formatting">Ignore formatting</span></label>
+    <label title="Treat spaces and line breaks as equal" data-i18n-title="Treat spaces and line breaks as equal"><input type="checkbox" id="opt-ws"> <span data-i18n="Ignore spaces/breaks">Ignore spaces/breaks</span></label>
+    <label title="Do not mark a difference when only the line number (#) changes" data-i18n-title="Do not mark a difference when only the line number (#) changes"><input type="checkbox" id="opt-num" checked> <span data-i18n="Ignore numbering">Ignore numbering</span></label>
+    <label title="Maximum time difference to consider two lines equal" data-i18n-title="Maximum time difference to consider two lines equal"><span data-i18n="Tolerance (ms):">Tolerance (ms):</span> <input type="number" id="opt-tol" value="500" min="0" max="10000" step="100"></label>
+    <label title="Show {...} codes as-is and include them in highlighting" data-i18n-title="Show {...} codes as-is and include them in highlighting"><input type="checkbox" id="opt-codes"> <span data-i18n="Show ASS codes">Show ASS codes</span></label>
+    <label title="If a file lists subtitles out of time order, reorders them for comparison (without modifying the file) and pairs gaps with identical start and end. Off = classic behavior" data-i18n-title="If a file lists subtitles out of time order, reorders them for comparison (without modifying the file) and pairs gaps with identical start and end. Off = classic behavior"><input type="checkbox" id="opt-xpair"> <span data-i18n="Sort by time when comparing">Sort by time when comparing</span></label>
+  </fieldset>
+  <div id="v-loadbar" class="loadbar" hidden>
+    <span id="v-loadlabel"></span>
+    <div class="loadtrack"><div id="v-loadfill"></div></div>
+  </div>
+  <div class="vtable" id="v-table">
+    <div class="vhead vhead-sticky">
+      <div class="hcell">
+        <div class="vtitle" id="v-title-a">Internal MKV track</div>
+        <div class="vsrc" id="v-src-a"></div>
+      </div>
+      <div class="hcell">
+        <div class="vtitle" id="v-title-b">External MKV track</div>
+        <div class="vsrc" id="v-src-b"></div>
+      </div>
+    </div>
+    <div id="v-rows"></div>
+  </div>
+  <div id="v-legend" class="legend legend-center" data-i18n="Green=modified text · Orange=shifted in time · Red=only on one side · Orange background=only line number">Green=modified text · Orange=shifted in time · Red=only on one side · Orange background=only line number</div>
+  <div class="vbot">
+    <button id="v-prev-diff">▲ <span data-i18n="Previous difference">Previous difference</span></button>
+    <button id="v-next-diff">▼ <span data-i18n="Next difference">Next difference</span></button>
+    <span id="v-pos"></span>
+    <span class="spacer"></span>
+    <label title="Show all lines" data-i18n-title="Show all lines"><input type="radio" name="vf" value="all"> <span data-i18n="All">All</span></label>
+    <label title="Show only changed lines" data-i18n-title="Show only changed lines"><input type="radio" name="vf" value="diff" checked> <span data-i18n="Differences">Differences</span></label>
+    <label title="Hide resync and number-only; show only text changes" data-i18n-title="Hide resync and number-only; show only text changes"><input type="radio" name="vf" value="text"> <span data-i18n="Text only">Text only</span></label>
+  </div>
+  <div id="v-info" class="vinfo vinfo-bottom"></div>
+  <div id="v-pick-overlay" class="pick-overlay" hidden>
+    <div class="pick-dialog" role="dialog" aria-label="Choose episodes to replace" data-i18n-aria="Choose episodes to replace">
+      <h3 data-i18n="Choose episodes to replace">Choose episodes to replace</h3>
+      <div id="v-pick-tabs" class="pick-tabs"></div>
+      <div id="v-pick-list" class="pick-list"></div>
+      <div class="pick-foot">
+        <button id="v-pick-all" title="Mark all compared episodes with changes" data-i18n-title="Mark all compared episodes with changes" data-i18n="All">All</button>
+        <button id="v-pick-none" title="Unmark all" data-i18n-title="Unmark all" data-i18n="None">None</button>
+        <span class="spacer"></span>
+        <button id="v-pick-cancel" data-i18n="Cancel">Cancel</button>
+        <button id="v-pick-ok" class="primary" title="Apply the selection across all batches" data-i18n-title="Apply the selection across all batches" data-i18n="Accept">Accept</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script src="app.js"></script>
+</body>
+</html>

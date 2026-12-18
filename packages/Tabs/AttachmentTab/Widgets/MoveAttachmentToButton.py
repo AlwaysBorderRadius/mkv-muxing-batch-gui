@@ -1,6 +1,7 @@
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QPushButton
 
+from packages.Startup.I18n import tr
 from packages.Tabs.AttachmentTab.Widgets.MoveAttachmentToDialog import (
     MoveAttachmentToDialog,
 )
@@ -16,7 +17,7 @@ class MoveAttachmentToButton(QPushButton):
         super().__init__()
         self.current_index = -1
         self.max_index = -1
-        self.setText("Move To")
+        self.setText(tr("Move To"))
         self.hint_when_enabled = ""
         self.setup_tool_tip_hint()
         self.clicked.connect(self.clicked_button)
@@ -35,7 +36,7 @@ class MoveAttachmentToButton(QPushButton):
                 self.selected_row_after_swap.emit(new_index)
 
     def setup_tool_tip_hint(self):
-        self.setToolTip("Move To")
+        self.setToolTip(tr("Move To"))
         self.setToolTipDuration(3000)
 
     def setEnabled(self, new_state: bool):

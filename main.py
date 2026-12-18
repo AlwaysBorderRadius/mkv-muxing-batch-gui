@@ -1,13 +1,16 @@
 # -*- coding: utf-8 -*-
+# ruff: noqa: I001  # import order matters: MainApplication creates QApplication first
 # import faulthandler
 import logging
 import signal
 import sys
 from traceback import format_exception
+
 import psutil
 from packages.Startup.MainApplication import MainApplication
 from packages.Startup import GlobalFiles
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication
 from packages.Widgets.WarningDialog import WarningDialog
@@ -35,9 +38,12 @@ def setup_application_font():
         app.setFont(font)
     except Exception:
         warning_dialog = WarningDialog(
-            window_title="Missing Fonts",
-            info_message="Can't find 'OpenSans' font at "
-            "../Resources/Fonts/OpenSans.ttf\n" + "application will use default font",
+            window_title=tr("Missing Fonts"),
+            info_message=tr(
+                "Can't find 'OpenSans' font at "
+                "../Resources/Fonts/OpenSans.ttf\n"
+                "application will use default font"
+            ),
         )
         warning_dialog.execute()
 
@@ -118,9 +124,29 @@ def cleanup_font_caches_at_startup() -> None:
         logging.warning("Font cache startup cleanup failed: %s", error)
 
 
+def cleanup_compare_cache_at_startup() -> None:
+    try:
+        from packages.Tabs.SubtitleTab.Widgets.Compare.session_builder import (
+            cleanup_compare_cache,
+        )
+
+        try:
+            from packages.Startup.Options import Options
+
+            max_age = int(Options.Compare_Cache_Max_Age_Days)
+        except Exception:
+            max_age = 7
+        n, _mb = cleanup_compare_cache(max_age)
+        if n:
+            logging.info("Compare cache startup cleanup: %d files", n)
+    except Exception as error:
+        logging.warning("Compare cache startup cleanup failed: %s", error)
+
+
 if __name__ == "__main__":
     setup_logger()
     cleanup_font_caches_at_startup()
+    cleanup_compare_cache_at_startup()
     create_application()
     setup_application_font()
     create_window()

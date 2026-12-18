@@ -1,6 +1,7 @@
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QCheckBox
 
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 
 
@@ -11,13 +12,15 @@ class SubtitleSetAsReferenceCheckBox(QCheckBox):
         super().__init__()
         self.tab_index = tab_index
         self.hint_when_enabled = ""
-        self.setText("Use as Start-Time Reference")
+        self.setText(tr("Use as Start-Time Reference"))
         self.setToolTip(
-            "<nobr>Mark this subtitle group as the start-time reference.<br>The "
-            'groups checked with "Sync Start Time To Reference" will start at the '
-            "same time as this group's file (for the SAME row / video).<br>Only one "
-            "group can be the reference.<br>Requires at least 2 subtitle groups.<br>"
-            'Use "Review Start Lines" to see/change the detected first dialogue line.'
+            tr(
+                "<nobr>Mark this subtitle group as the start-time reference.<br>The "
+                'groups checked with "Sync Start Time To Reference" will start at the '
+                "same time as this group's file (for the SAME row / video).<br>Only one "
+                "group can be the reference.<br>Requires at least 2 subtitle groups.<br>"
+                'Use "Review Start Lines" to see/change the detected first dialogue line.'
+            )
         )
         self.stateChanged.connect(self.change_global_subtitle_set_as_reference)
 

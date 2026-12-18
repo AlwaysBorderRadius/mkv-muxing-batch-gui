@@ -1,19 +1,20 @@
-from PySide6 import QtGui, QtCore
-from PySide6.QtWidgets import QHBoxLayout, QGridLayout, QLabel, QPushButton, QLineEdit
+from PySide6 import QtCore, QtGui
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton
 
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Widgets.MyDialog import MyDialog
 
 
 class RenamePresetDialog(MyDialog):
     def __init__(self, parent=None, old_name="Preset"):
         super().__init__(parent)
-        self.setWindowTitle("Rename Preset")
+        self.setWindowTitle(tr("Rename Preset"))
         self.setWindowIcon(GlobalIcons.RenameIcon)
         self.message = QLabel()
-        self.message.setText("Rename Preset To: ")
-        self.yes_button = QPushButton("OK")
-        self.no_button = QPushButton("Cancel")
+        self.message.setText(tr("Rename Preset To: "))
+        self.yes_button = QPushButton(tr("OK"))
+        self.no_button = QPushButton(tr("Cancel"))
         self.new_name = old_name
         self.buttonLayout = QHBoxLayout()
         self.buttonLayout.addWidget(self.no_button)

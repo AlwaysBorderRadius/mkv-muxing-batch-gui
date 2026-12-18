@@ -1,19 +1,19 @@
 from PySide6 import QtGui
 from PySide6.QtGui import Qt
 from PySide6.QtWidgets import (
-    QGridLayout,
-    QLabel,
-    QPushButton,
-    QHBoxLayout,
-    QDoubleSpinBox,
-    QComboBox,
-    QLineEdit,
     QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
     QFormLayout,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
 )
 
-from packages.Startup import GlobalFiles
-from packages.Startup import GlobalIcons
+from packages.Startup import GlobalFiles, GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Startup.Options import Options
 from packages.Widgets.InfoCellDialogTabComboBox import InfoCellDialogTabComboBox
 from packages.Widgets.MyDialog import MyDialog
@@ -39,14 +39,16 @@ class SubtitleInfoDialog(MyDialog):
         parent=None,
     ):
         super().__init__(parent)
-        self.window_title = "Subtitle Info"
+        self.window_title = tr("Subtitle Info")
         self.state = "no"
         self.subtitles_count = len(subtitles_delay)
 
         self.messageIcon = QLabel()
-        self.subtitle_tab_comboBox = InfoCellDialogTabComboBox(hint="Subtitles Groups")
+        self.subtitle_tab_comboBox = InfoCellDialogTabComboBox(
+            hint=tr("Subtitles Groups")
+        )
         for i in range(self.subtitles_count):
-            self.subtitle_tab_comboBox.addItem("Subtitle #" + str(i + 1))
+            self.subtitle_tab_comboBox.addItem(tr("Subtitle #{number}", number=i + 1))
         self.subtitle_tab_comboBox.setCurrentIndex(0)
         self.subtitle_tab_comboBox.currentIndexChanged.connect(
             self.update_current_subtitle_index
@@ -70,7 +72,7 @@ class SubtitleInfoDialog(MyDialog):
         self.subtitle_set_default_disabled = subtitle_set_default_disabled
         self.subtitle_set_forced_disabled = subtitle_set_forced_disabled
 
-        self.subtitle_name_label = QLabel("Subtitle Name:")
+        self.subtitle_name_label = QLabel(tr("Subtitle Name:"))
         self.subtitle_name_value = QLabel(
             str(self.current_subtitle_name[self.current_subtitle_index])
         )
@@ -83,29 +85,29 @@ class SubtitleInfoDialog(MyDialog):
                 .width(),
             )
         self.subtitle_name_value.setFixedWidth(width_to_be_fixed + 10)
-        self.subtitle_delay_label = QLabel("Subtitle Delay:")
+        self.subtitle_delay_label = QLabel(tr("Subtitle Delay:"))
         self.subtitle_delay_spin = QDoubleSpinBox()
         self.setup_subtitle_delay_spin()
 
-        self.subtitle_language_label = QLabel("Subtitle Language:")
+        self.subtitle_language_label = QLabel(tr("Subtitle Language:"))
         self.subtitle_language_comboBox = QComboBox()
         self.setup_subtitle_language_comboBox()
 
-        self.subtitle_track_name_label = QLabel("Subtitle Track Name:")
+        self.subtitle_track_name_label = QLabel(tr("Subtitle Track Name:"))
         self.subtitle_track_name_lineEdit = QLineEdit()
         self.setup_subtitle_track_name_lineEdit()
 
-        self.subtitle_set_forced_label = QLabel("Subtitle Forced State:")
+        self.subtitle_set_forced_label = QLabel(tr("Subtitle Forced State:"))
         self.subtitle_set_forced_checkBox = QCheckBox()
         self.setup_subtitle_set_forced_checkBox()
 
-        self.subtitle_set_default_label = QLabel("Subtitle Default State:")
+        self.subtitle_set_default_label = QLabel(tr("Subtitle Default State:"))
         self.subtitle_set_default_checkBox = QCheckBox()
         self.setup_subtitle_set_default_checkBox()
 
-        self.yes_button = QPushButton("OK")
-        self.no_button = QPushButton("Cancel")
-        self.reset_button = QPushButton("Reset To Default")
+        self.yes_button = QPushButton(tr("OK"))
+        self.no_button = QPushButton(tr("Cancel"))
+        self.reset_button = QPushButton(tr("Reset To Default"))
 
         self.buttons_layout = QHBoxLayout()
         self.subtitle_delay_layout = QHBoxLayout()
@@ -226,14 +228,20 @@ class SubtitleInfoDialog(MyDialog):
             self.current_subtitle_track_name[self.current_subtitle_index]
         )
 
+    def set_subtitle_language_combo_value(self, language) -> None:
+        text = str(language or "")
+        idx = self.subtitle_language_comboBox.findText(text)
+        if idx < 0 and text:
+            self.subtitle_language_comboBox.addItem(text)
+            idx = self.subtitle_language_comboBox.findText(text)
+        self.subtitle_language_comboBox.setCurrentIndex(idx if idx >= 0 else -1)
+
     def setup_subtitle_language_comboBox(self):
         self.subtitle_language_comboBox.addItems(
             Options.CurrentPreset.Default_Favorite_Subtitle_Languages
         )
-        self.subtitle_language_comboBox.setCurrentIndex(
-            Options.CurrentPreset.Default_Favorite_Subtitle_Languages.index(
-                self.current_subtitle_language[self.current_subtitle_index]
-            )
+        self.set_subtitle_language_combo_value(
+            self.current_subtitle_language[self.current_subtitle_index]
         )
         self.subtitle_language_comboBox.setMaxVisibleItems(8)
         self.subtitle_language_comboBox.setStyleSheet("QComboBox { combobox-popup: 0; }")
@@ -249,13 +257,13 @@ class SubtitleInfoDialog(MyDialog):
         )
 
     def setup_subtitle_set_default_checkBox(self):
-        self.subtitle_set_default_checkBox.setText("Set Default")
+        self.subtitle_set_default_checkBox.setText(tr("Set Default"))
         self.subtitle_set_default_checkBox.setChecked(
             bool(self.current_subtitle_set_default[self.current_subtitle_index])
         )
 
     def setup_subtitle_set_forced_checkBox(self):
-        self.subtitle_set_forced_checkBox.setText("Set Forced")
+        self.subtitle_set_forced_checkBox.setText(tr("Set Forced"))
         self.subtitle_set_forced_checkBox.setChecked(
             bool(self.current_subtitle_set_forced[self.current_subtitle_index])
         )
@@ -312,10 +320,8 @@ class SubtitleInfoDialog(MyDialog):
             self.default_subtitle_set_forced[self.current_subtitle_index]
         )
 
-        self.subtitle_language_comboBox.setCurrentIndex(
-            Options.CurrentPreset.Default_Favorite_Subtitle_Languages.index(
-                self.current_subtitle_language[self.current_subtitle_index]
-            )
+        self.set_subtitle_language_combo_value(
+            self.current_subtitle_language[self.current_subtitle_index]
         )
         self.subtitle_delay_spin.setValue(
             float(self.current_subtitle_delay[self.current_subtitle_index])
@@ -339,28 +345,35 @@ class SubtitleInfoDialog(MyDialog):
     def setup_tool_tip_hint_subtitle_set_default(self):
         if self.subtitle_set_default_checkBox.isEnabled():
             self.subtitle_set_default_checkBox.setToolTip(
-                "<nobr>set this subtitle to be the default subtitle track " "when play"
+                tr(
+                    "<nobr>set this subtitle to be the default subtitle track "
+                    "when play"
+                )
             )
             self.subtitle_set_default_checkBox.setToolTipDuration(12000)
         else:
             self.subtitle_set_default_checkBox.setToolTip(
-                "<nobr>set this subtitle to be the default subtitle track when play<br><b>Disabled</b> because "
-                "option "
-                "<b>make this subtitle default</b> is enabled on mux setting tab "
+                tr(
+                    "<nobr>set this subtitle to be the default subtitle track when play<br><b>Disabled</b> because "
+                    "option "
+                    "<b>make this subtitle default</b> is enabled on mux setting tab "
+                )
             )
             self.subtitle_set_default_checkBox.setToolTipDuration(12000)
 
     def setup_tool_tip_hint_subtitle_set_forced(self):
         if self.subtitle_set_forced_checkBox.isEnabled():
             self.subtitle_set_forced_checkBox.setToolTip(
-                "<nobr>set this subtitle to be the forced subtitle track when " "play"
+                tr("<nobr>set this subtitle to be the forced subtitle track when " "play")
             )
             self.subtitle_set_forced_checkBox.setToolTipDuration(12000)
         else:
             self.subtitle_set_forced_checkBox.setToolTip(
-                "<nobr>set this subtitle to be the forced subtitle track when play<br><b>Disabled</b> because "
-                "option "
-                "<b>make this subtitle default and forced</b> is enabled on mux setting tab "
+                tr(
+                    "<nobr>set this subtitle to be the forced subtitle track when play<br><b>Disabled</b> because "
+                    "option "
+                    "<b>make this subtitle default and forced</b> is enabled on mux setting tab "
+                )
             )
             self.subtitle_set_forced_checkBox.setToolTipDuration(12000)
 
@@ -375,10 +388,8 @@ class SubtitleInfoDialog(MyDialog):
         self.subtitle_set_forced_checkBox.setChecked(
             bool(self.current_subtitle_set_forced[self.current_subtitle_index])
         )
-        self.subtitle_language_comboBox.setCurrentIndex(
-            Options.CurrentPreset.Default_Favorite_Subtitle_Languages.index(
-                self.current_subtitle_language[self.current_subtitle_index]
-            )
+        self.set_subtitle_language_combo_value(
+            self.current_subtitle_language[self.current_subtitle_index]
         )
         self.subtitle_track_name_lineEdit.setText(
             self.current_subtitle_track_name[self.current_subtitle_index]

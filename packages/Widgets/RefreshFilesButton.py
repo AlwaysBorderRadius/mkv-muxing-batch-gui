@@ -2,6 +2,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QPushButton
 
 from packages.Startup import GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 
 
@@ -11,7 +12,7 @@ class RefreshFilesButton(QPushButton):
     def __init__(self):
         super().__init__()
         self.setIcon(GlobalIcons.RefreshIcon)
-        self.hint_when_enabled = "Refresh Files"
+        self.hint_when_enabled = tr("Refresh Files")
         self.current_path = ""
         self.clicked.connect(self.refresh_files)
 
@@ -31,7 +32,7 @@ class RefreshFilesButton(QPushButton):
             else:
                 self.setToolTip("<nobr>" + GlobalSetting.DISABLE_TOOLTIP)
         else:
-            self.hint_when_enabled = "Refresh Files"
+            self.hint_when_enabled = tr("Refresh Files")
             self.setToolTip(self.hint_when_enabled)
 
     def update_current_path(self, new_path):

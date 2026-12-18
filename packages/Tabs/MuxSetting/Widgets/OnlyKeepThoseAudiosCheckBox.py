@@ -1,5 +1,6 @@
 from PySide6.QtWidgets import QCheckBox, QSizePolicy
 
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 
 
@@ -7,7 +8,7 @@ class OnlyKeepThoseAudiosCheckBox(QCheckBox):
     def __init__(self):
         super().__init__()
         self.hint_when_enabled = ""
-        self.setText("Only Keep Those Audios :")
+        self.setText(tr("Only Keep Those Audios :"))
         self.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Preferred)
 
     def setEnabled(self, new_state: bool):

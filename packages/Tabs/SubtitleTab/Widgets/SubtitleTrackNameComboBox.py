@@ -1,6 +1,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox
 
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
 from packages.Startup.Options import Options
 from packages.Tabs.GlobalSetting import GlobalSetting
@@ -15,9 +16,9 @@ class SubtitleTrackNameComboBox(QComboBox):
         self.setMinimumWidth(screen_size.width() // 10)
         self.setMaximumWidth(screen_size.width() // 8)
         self.lineEdit().setClearButtonEnabled(True)
-        self.lineEdit().setPlaceholderText("Subtitle Track Name")
+        self.lineEdit().setPlaceholderText(tr("Subtitle Track Name"))
         self.setMaxVisibleItems(8)
-        self.setToolTip("Subtitle Track Name")
+        self.setToolTip(tr("Subtitle Track Name"))
         self.refresh_favorites()
         self.currentTextChanged.connect(self.change_global_subtitle_track_name)
 

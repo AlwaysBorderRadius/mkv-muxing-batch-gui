@@ -11,6 +11,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
 
 from packages.Startup import GlobalFiles
+from packages.Startup.FileTitle import FILE_TITLE_KEEP
+from packages.Startup.I18n import tr
 from packages.Startup.PreDefined import (
     display_or_raw,
     effective_track_language,
@@ -165,6 +167,7 @@ def refresh_old_tracks_info_as_bulk(tracks_info: list[list[SingleOldTrackData]])
             single_old_track_data.is_default = track.is_default
             single_old_track_data.is_forced = track.is_forced
             single_old_track_data.is_enabled = track.is_enabled
+            single_old_track_data.delay = getattr(track, "delay", 0.0)
             track_dict[track_id][video_id] = single_old_track_data
 
     for order_id, track_id in enumerate(track_dict.keys()):
@@ -181,21 +184,12 @@ def refresh_old_tracks_info_as_bulk(tracks_info: list[list[SingleOldTrackData]])
             ):
                 temp_old_track_data.language = "[Old]"
                 temp_old_track_data.language_code = "[Old]"
-            if (
-                temp_old_track_data.is_enabled
-                != other_track.is_enabled
-            ):
+            if temp_old_track_data.is_enabled != other_track.is_enabled:
                 temp_old_track_data.is_enabled = False
-            if (
-                temp_old_track_data.is_default
-                != other_track.is_default
-            ):
+            if temp_old_track_data.is_default != other_track.is_default:
                 # None -> partially checked: mixed across videos, keep visible
                 temp_old_track_data.is_default = None
-            if (
-                temp_old_track_data.is_forced
-                != other_track.is_forced
-            ):
+            if temp_old_track_data.is_forced != other_track.is_forced:
                 # None -> partially checked: mixed across videos, keep visible
                 temp_old_track_data.is_forced = None
         tracks_bulk_data[track_id] = temp_old_track_data
@@ -235,9 +229,7 @@ def refresh_old_tracks_info(track_type):
                     display, fallback_raw=raw_code
                 )
                 new_track.codec = str(track.get("codec") or "")
-                new_track.channels = str(
-                    track["properties"].get("audio_channels") or ""
-                )
+                new_track.channels = str(track["properties"].get("audio_channels") or "")
                 name = str(
                     get_attribute(
                         data=track["properties"],
@@ -339,6 +331,9 @@ class GlobalSetting(QWidget):
     SUBTITLE_SET_AS_REFERENCE = defaultdict(bool)
     SUBTITLE_SYNC_TO_REFERENCE = defaultdict(bool)
     SUBTITLE_SYNC_START_OVERRIDES = defaultdict(dict)
+    SUBTITLE_COMPARE_INTERNAL_TID = defaultdict(lambda: None)
+    SUBTITLE_COMPARE_INTERNAL_LABEL = defaultdict(str)
+    SUBTITLE_REPLACE_DECISIONS: dict[str, dict] = {}
 
     AUDIO_ENABLED = False
     AUDIO_TAB_ENABLED = defaultdict(bool)
@@ -397,6 +392,8 @@ class GlobalSetting(QWidget):
     MUX_SETTING_KEEP_LOG_FILE = False
     MUX_SETTING_ADD_CRC = False
     MUX_SETTING_REMOVE_OLD_CRC = False
+    MUX_SETTING_FILE_TITLE_SOURCE = FILE_TITLE_KEEP
+    MUX_SETTING_FILE_TITLE_CUSTOM_TEXT = ""
 
     DESTINATION_FOLDER_PATH = ""
     OVERWRITE_SOURCE_FILES = False
@@ -411,7 +408,34 @@ class GlobalSetting(QWidget):
     JOB_QUEUE_FINISHED = False
     MUXING_ON = False
     LogFilePath = ""
-    DISABLE_TOOLTIP = "<b>[Disabled]</b> because job queue has unfinished job(s)"
+    DISABLE_TOOLTIP = tr("<b>[Disabled]</b> because job queue has unfinished job(s)")
 
     def __init__(self):
         super().__init__()
+
+
+def old_tracks_delay_active() -> bool:
+    """True when an enabled old subtitle/audio track has a delay set."""
+    checks = (
+        (
+            GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_MODIFIED_ACTIVATED,
+            GlobalSetting.VIDEO_OLD_TRACKS_SUBTITLES_BULK_SETTING,
+        ),
+        (
+            GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_MODIFIED_ACTIVATED,
+            GlobalSetting.VIDEO_OLD_TRACKS_AUDIOS_BULK_SETTING,
+        ),
+    )
+    for active, bulk in checks:
+        if not active:
+            continue
+        for track in (bulk or {}).values():
+            if not getattr(track, "is_enabled", False):
+                continue
+            try:
+                delay = float(getattr(track, "delay", 0.0) or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if abs(delay) > 1e-9:
+                return True
+    return False

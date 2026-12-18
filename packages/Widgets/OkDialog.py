@@ -1,13 +1,14 @@
+import logging
+import subprocess
 import sys
 import webbrowser
-import subprocess
-import logging
-from PySide6 import QtGui, QtCore
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGridLayout, QLabel, QPushButton, QHBoxLayout
 
-from packages.Startup import GlobalFiles
-from packages.Startup import GlobalIcons
+from PySide6 import QtCore, QtGui
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton
+
+from packages.Startup import GlobalFiles, GlobalIcons
+from packages.Startup.I18n import tr
 from packages.Widgets.MyDialog import MyDialog
 
 
@@ -31,8 +32,8 @@ class OkDialog(MyDialog):
         self.mux_good_photo_label = QLabel()
         self.mux_good_photo_label.setPixmap(QtGui.QPixmap(GlobalFiles.GoodJobIconPath))
         self.messageIcon = QLabel()
-        self.yes_button = QPushButton("OK")
-        self.show_log_file_button = QPushButton("Open log file")
+        self.yes_button = QPushButton(tr("OK"))
+        self.show_log_file_button = QPushButton(tr("Open log file"))
 
         self.buttons_layout = QHBoxLayout()
         self.buttons_layout.addWidget(self.yes_button)

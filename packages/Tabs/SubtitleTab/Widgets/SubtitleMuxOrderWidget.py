@@ -1,5 +1,6 @@
-from PySide6.QtWidgets import QCheckBox, QWidget, QHBoxLayout
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QWidget
 
+from packages.Startup.I18n import tr
 from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.SubtitleTab.Widgets.SubtitleMuxAfterTracksComboBox import (
     SubtitleMuxAfterTracksComboBox,
@@ -10,7 +11,7 @@ class SubtitleMuxOrderWidget(QWidget):
     def __init__(self, tab_index):
         super().__init__()
         self.tab_index = tab_index
-        self.hint_when_enabled = (
+        self.hint_when_enabled = tr(
             "<nobr>Define Where the <b>new</b> subtitle track will be among old subtitle tracks<"
             "br>The Default behavior is new subtitles added after the last track<br>"
             "Only check it if you really know what you are doing <br><b>*</b>["
@@ -21,7 +22,7 @@ class SubtitleMuxOrderWidget(QWidget):
         self.mini_layout = QHBoxLayout()
         self.tracks_combobox = SubtitleMuxAfterTracksComboBox()
         self.check_box = QCheckBox()
-        self.check_box.setText("Mux After:")
+        self.check_box.setText(tr("Mux After:"))
         self.setup_contents_margin()
         self.setup_mini_layout()
         self.setLayout(self.mini_layout)

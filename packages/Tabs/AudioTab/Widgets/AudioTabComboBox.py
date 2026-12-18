@@ -1,9 +1,10 @@
-from PySide6.QtCore import Signal, Qt, QSize, QEvent
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import QComboBox, QStyledItemDelegate
 
 from packages.Startup import GlobalIcons
-from packages.Startup.Options import Options
+from packages.Startup.I18n import tr
 from packages.Startup.InitializeScreenResolution import screen_size
+from packages.Startup.Options import Options
 from packages.Startup.SetupThems import get_dark_palette, get_light_palette
 from packages.Tabs.GlobalSetting import GlobalSetting
 
@@ -19,17 +20,18 @@ class AlignDelegate(QStyledItemDelegate):
 class AudioTabComboBox(QComboBox):
     create_new_tab_signal = Signal()
     current_tab_changed_signal = Signal(int)
+    NEW_TAB_MARKER = "__new__"
 
     def __init__(self):
         super().__init__()
-        self.hint_when_enabled = "Audios Groups"
+        self.hint_when_enabled = tr("Audios Groups")
         self.name = "Audio"
-        self.hint_when_enabled = "Clear Files"
+        self.hint_when_enabled = tr("Clear Files")
         self.closeOnLineEditClick = False
         # delegate = AlignDelegate(self)
         # self.setItemDelegate(delegate)
         self.addItem(self.name + " #1")
-        self.addItem(GlobalIcons.PlusIcon, "New")
+        self.addItem(GlobalIcons.PlusIcon, tr("New"), self.NEW_TAB_MARKER)
         self.setIconSize(QSize(13, 13))
         self.setEditable(True)
         self.setStyleSheet("QComboBox::pane {border-radius: 5px;}")
@@ -82,11 +84,11 @@ class AudioTabComboBox(QComboBox):
         super().setToolTip(new_tool_tip)
 
     def check_selected(self, new_selected):
-        if self.itemText(new_selected).find("New") != -1:
+        if self.itemData(new_selected) == self.NEW_TAB_MARKER:
             self.create_new_tab_signal.emit()
             self.removeItem(self.count() - 1)
             self.addItem(self.name + " #" + str(self.count() + 1))
-            self.addItem(GlobalIcons.PlusIcon, "New")
+            self.addItem(GlobalIcons.PlusIcon, tr("New"), self.NEW_TAB_MARKER)
             self.setCurrentIndex(self.count() - 2)
 
         else:
@@ -136,12 +138,12 @@ class AudioTabComboBox(QComboBox):
             self.setItemText(i, self.name + " #" + str(i + 1))
 
     def hide_new_tab_option(self):
-        if self.itemText(self.count() - 1).find("New") != -1:
+        if self.count() and self.itemData(self.count() - 1) == self.NEW_TAB_MARKER:
             self.removeItem(self.count() - 1)
 
     def show_new_tab_option(self):
-        if self.itemText(self.count() - 1).find("New") == -1:
-            self.addItem(GlobalIcons.PlusIcon, "New")
+        if not self.count() or self.itemData(self.count() - 1) != self.NEW_TAB_MARKER:
+            self.addItem(GlobalIcons.PlusIcon, tr("New"), self.NEW_TAB_MARKER)
 
     def update_theme_mode_state(self):
         if Options.Dark_Mode:
