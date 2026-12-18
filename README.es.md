@@ -62,7 +62,6 @@ _Una vista previa de la aplicación en acción:_
 ### Opciones de vídeo
 
 - Ver el media info de cada fichero para vigilar las pistas de vídeo
-- Reordenar los vídeos arrastrando sus filas en la tabla (también con `Ctrl + Flecha Arriba / Ctrl + Flecha Abajo`)
 - Cambiar la duración/FPS por defecto del vídeo [úsalo con cautela]
 
 ### Opciones de subtítulos
@@ -108,7 +107,7 @@ _Una vista previa de la aplicación en acción:_
 - Descartar audios antiguos
 - Quedarse solo con audios de ciertos idiomas o IDs de pista
 - Marcar una pista antigua de subtítulo/audio como default/forced
-- Modificar pistas existentes **(cada pista por separado)**: nombre, borrar, default, forced e idioma; se puede cambiar su orden con los botones de flecha arriba/abajo de la tabla
+- Modificar pistas existentes **(cada pista por separado)**: nombre, borrar, default, forced e idioma; se puede cambiar su orden con `Ctrl + Flecha Arriba / Ctrl + Flecha Abajo`
 
 ### Opciones de muxado
 
@@ -132,7 +131,7 @@ _Una vista previa de la aplicación en acción:_
 >3. Si activas [quedarse solo con este idioma/pista] con un idioma/pista que no existe en el fuente, el vídeo de salida quedará solo con ese idioma/pista (aunque toque descartar todo lo demás).
 >4. Al usar `Modify Old Tracks` en la pestaña de vídeo, estas opciones quedan **desactivadas/limitadas**: hacer default, quedarse solo con un idioma/pista, muxear en posición concreta.
 >5. Al muxear subtítulo/audio en la misma posición para el mismo tipo de pista, se respeta el orden del resto de subtítulos/audios nuevos.
->6. En cada pestaña/diálogo puedes reordenar pistas con `Ctrl + Flecha Arriba / Ctrl + Flecha Abajo`, excepto en: pestaña de adjuntos, de muxado y en `Modificar pistas antiguas` (usa los botones de flecha).
+>6. En cada pestaña/diálogo puedes reordenar pistas con `Ctrl + Flecha Arriba / Ctrl + Flecha Abajo`, excepto en: pestaña de adjuntos y de muxado.
 
 ## 📁Extensiones soportadas
 

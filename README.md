@@ -61,7 +61,6 @@ _A preview of the application in action:_
 ### Video Options
 
 - View media info of each file to monitor the video tracks
-- Reorder videos by dragging their rows in the table (also with `Ctrl + Up Arrow / Ctrl + Down Arrow`)
 - Change default video duration/FPS [use this feature cautiously]
 
 ### Subtitle Options
@@ -108,7 +107,7 @@ _A preview of the application in action:_
 - Keep audios with specific language(s) or track id(s) while discarding any other audio
 - Set an old subtitle track to be default/forced
 - Set an old audio track to be default/forced
-- Modify existing tracks **(each track separately)** like: track name,delete,set default,set forced and language, even you can change their order with the up/down arrow buttons in the table
+- Modify existing tracks **(each track separately)** like: track name,delete,set default,set forced and language, even you can change their order with shortcuts `Ctrl + Up Arrow / Ctrl + Down Arrow`
 
 ### Muxing Options
 
@@ -132,7 +131,7 @@ _A preview of the application in action:_
 >3. When the option [keep this subtitle/audio only] is activated with language/track that does not exist in the source video, then the option will lead to output video with only chosen language/track (even if it means to discard all subtitle/audio from the source).
 >4. When using `Modify Old Tracks` in video tab, the following options: (make this subtitle/audio default, keep this subtitle/audio only, mux new subtitle/audio in desired position) will be **disabled/limited**.
 >5. When using `mux subtitle/audio` at same position for the same track type, they will be added respecting to the order of all other new subtitles/audio.
->6. In every tab/dialog you can reorder tracks using shortcuts `Ctrl + Up Arrow / Ctrl + Down Arrow` except for: (Attachment/Muxing Tab) and `Modify Old Tracks` (use the arrow buttons).
+>6. In every tab/dialog you can reorder tracks using shortcuts `Ctrl + Up Arrow / Ctrl + Down Arrow` except for: (Attachment/Muxing Tab).
 
 ## 📁Supported Extensions
 

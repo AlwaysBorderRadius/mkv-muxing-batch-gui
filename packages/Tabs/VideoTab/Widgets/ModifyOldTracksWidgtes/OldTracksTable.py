@@ -1,5 +1,5 @@
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QFontMetrics
+from PySide6.QtGui import QColor, QFontMetrics, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -53,6 +53,8 @@ class OldTracksTable(TableWidget):
         self._user_resized: set[int] = set()
         self._auto_sizing = False
         self.horizontal_header = None
+        self.move_row_up_shortcut = None
+        self.move_row_down_shortcut = None
         self.need_column_width_set = True
         self.is_there_different_track_setting = False
         self.is_there_deleted_tracks = False
@@ -64,6 +66,7 @@ class OldTracksTable(TableWidget):
         self.disable_table_bold_column()
         self.create_horizontal_header()
         self.setup_horizontal_header()
+        self.setup_shortcuts()
         self.setup_columns()
         self.setColumnHidden(self.column_ids.Delay, not self.allow_delay)
         self.setup_tracks()
@@ -73,10 +76,17 @@ class OldTracksTable(TableWidget):
     def create_horizontal_header(self):
         self.horizontal_header = self.horizontalHeader()
 
+    def setup_shortcuts(self):
+        self.move_row_up_shortcut = QShortcut(QKeySequence("Ctrl+Up"), self)
+        self.move_row_down_shortcut = QShortcut(QKeySequence("Ctrl+Down"), self)
+
     def connect_signals(self):
         self.horizontalHeader().sectionResized.connect(self.mark_user_resized)
         self.itemChanged.connect(self.item_changed)
         self.currentCellChanged.connect(self.update_selected_track)
+        if GlobalSetting.JOB_QUEUE_EMPTY:
+            self.move_row_up_shortcut.activated.connect(self.move_row_up)
+            self.move_row_down_shortcut.activated.connect(self.move_row_down)
 
     def mark_user_resized(self, logical_index: int, old_size: int, new_size: int) -> None:
         # Manual header drags are remembered for the session so later
