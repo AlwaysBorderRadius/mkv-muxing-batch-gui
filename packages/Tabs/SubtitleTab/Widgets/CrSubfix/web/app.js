@@ -82,7 +82,15 @@ const state = {
     baseUrl: "",
     allowPaygoFallback: false,
     allowPaygoSource: "settings",
+    favorites: [],
   },
+  models: [],
+  modelsSource: "idle",
+  modelsFetchedAt: 0,
+  modelsPartial: false,
+  modelsLoading: false,
+  modelsError: "",
+  modelSearch: "",
   correction: { status: "idle", progress: {} },
   mux: { status: "idle", pct: 0 },
   corrSeq: 0,
@@ -264,20 +272,28 @@ function keySourceLabel(provider) {
   return t("Key: saved");
 }
 
+function originLabel(origin) {
+  if (origin === "go") return t("Go");
+  if (origin === "paygo") return t("Paygo");
+  if (origin === "zen") return t("Zen");
+  if (origin === "local") return t("Local");
+  return String(origin || "");
+}
+
+function buildBadges(origins) {
+  const wrap = document.createElement("span");
+  wrap.className = "model-badges";
+  for (const origin of origins || []) {
+    const badge = document.createElement("span");
+    badge.className = `badge badge-${origin}`;
+    badge.textContent = originLabel(origin);
+    wrap.appendChild(badge);
+  }
+  return wrap;
+}
+
 function fillProvider() {
   const provider = state.provider || {};
-  const select = el("model-select");
-  select.innerHTML = "";
-  const models = Array.isArray(provider.models) ? provider.models.slice() : [];
-  const current = provider.model || "";
-  if (current && !models.includes(current)) models.unshift(current);
-  for (const model of models) {
-    const option = document.createElement("option");
-    option.value = model;
-    option.textContent = model;
-    select.appendChild(option);
-  }
-  if (current) select.value = current;
   const paygoEnv = provider.allowPaygoSource === "env";
   const paygoHint = t("Controlled by CRSUBFIX_ALLOW_PAYGO_FALLBACK environment variable.");
   el("allow-paygo").checked = !!provider.allowPaygoFallback;
@@ -306,6 +322,297 @@ function fillProvider() {
     note.textContent = t("No API key");
     note.title = t("Set OPENCODE_API_KEY or sign in with OpenCode to correct subtitles.");
   }
+  renderModelList();
+  updateProviderSummary();
+}
+
+function updateProviderSummary() {
+  const provider = state.provider || {};
+  const modelId = provider.model || "";
+  const found = (state.models || []).find(model => model.id === modelId);
+  const modelName = found ? found.name : modelId;
+  let keyText = t("no key");
+  if (provider.hasKey) {
+    keyText = provider.keySource === "env" ? t("key (environment)") : t("key ok");
+  }
+  let paygoText = provider.allowPaygoFallback ? t("paygo on") : t("paygo off");
+  if (provider.allowPaygoSource === "env") paygoText += " " + t("(environment)");
+  const summary = t("{model} · {key} · {paygo}", {
+    model: modelName || t("Model and API"),
+    key: keyText,
+    paygo: paygoText,
+  });
+  const toggle = el("provider-toggle");
+  if (toggle) {
+    toggle.textContent = summary + " \u25be";
+    toggle.title = summary + " — " + t("Open model and API settings");
+  }
+}
+
+function modelMatchesSearch(model, search) {
+  if (!search) return true;
+  const name = String(model.name || "").toLowerCase();
+  const id = String(model.id || "").toLowerCase();
+  const origins = (model.origins || []).map(originLabel).join(" ").toLowerCase();
+  return name.includes(search) || id.includes(search) || origins.includes(search);
+}
+
+function sortModelsForDisplay(a, b) {
+  return String(a.name || a.id).localeCompare(String(b.name || b.id), undefined, {
+    sensitivity: "base",
+  }) || String(a.id).localeCompare(String(b.id));
+}
+
+function createModelRow(model, favorites) {
+  const row = document.createElement("div");
+  const selected = model.id === (state.provider.model || "");
+  row.className = "model-row" + (selected ? " selected" : "");
+  row.dataset.modelId = model.id;
+  row.setAttribute("role", "option");
+  row.setAttribute("aria-selected", selected ? "true" : "false");
+  const isFav = favorites.has(model.id);
+  const favBtn = document.createElement("button");
+  favBtn.type = "button";
+  favBtn.className = "fav-btn" + (isFav ? " active" : "");
+  favBtn.textContent = isFav ? "\u2605" : "\u2606";
+  favBtn.title = t(isFav ? "Remove from favorites" : "Add to favorites");
+  favBtn.setAttribute("aria-label", favBtn.title);
+  favBtn.addEventListener("click", event => {
+    event.stopPropagation();
+    toggleFavorite(model.id);
+  });
+  const name = document.createElement("span");
+  name.className = "model-name";
+  name.textContent = model.name || model.id;
+  const id = document.createElement("span");
+  id.className = "model-id";
+  id.textContent = model.id;
+  row.appendChild(favBtn);
+  row.appendChild(name);
+  row.appendChild(id);
+  row.appendChild(buildBadges(model.origins));
+  row.addEventListener("click", () => selectModel(model.id));
+  return row;
+}
+
+function appendModelGroup(container, label, models, favorites) {
+  if (!models.length) return;
+  const title = document.createElement("div");
+  title.className = "model-group-label";
+  title.textContent = label;
+  container.appendChild(title);
+  for (const model of models) container.appendChild(createModelRow(model, favorites));
+}
+
+function renderModelList() {
+  const container = el("model-list");
+  if (!container) return;
+  container.innerHTML = "";
+  const models = Array.isArray(state.models) ? state.models : [];
+  const favorites = new Set(
+    Array.isArray(state.provider.favorites) ? state.provider.favorites : []);
+  const search = String(state.modelSearch || "").trim().toLowerCase();
+  const filtered = models.filter(model => modelMatchesSearch(model, search));
+  const favList = filtered.filter(model => favorites.has(model.id)).sort(sortModelsForDisplay);
+  const rest = filtered.filter(model => !favorites.has(model.id)).sort(sortModelsForDisplay);
+  if (!models.length) {
+    const empty = document.createElement("div");
+    empty.className = "model-empty";
+    empty.textContent = t(state.modelsLoading ? "Loading models…" : "No models available.");
+    container.appendChild(empty);
+  } else if (!filtered.length) {
+    const empty = document.createElement("div");
+    empty.className = "model-empty";
+    empty.textContent = t("No models match the search.");
+    container.appendChild(empty);
+  } else {
+    appendModelGroup(container, t("Favorites"), favList, favorites);
+    appendModelGroup(container, t("All models"), rest, favorites);
+  }
+  renderModelSelected();
+  renderModelStatus();
+}
+
+function renderModelSelected() {
+  const box = el("model-selected");
+  if (!box) return;
+  box.innerHTML = "";
+  const id = state.provider.model || "";
+  const model = (state.models || []).find(item => item.id === id);
+  const name = document.createElement("span");
+  name.className = "model-name";
+  name.textContent = model ? model.name : id;
+  const idSpan = document.createElement("span");
+  idSpan.className = "model-id";
+  idSpan.textContent = id;
+  box.appendChild(name);
+  box.appendChild(idSpan);
+  box.appendChild(buildBadges((model && model.origins) || []));
+  const origins = (model && model.origins) || [];
+  const hasGo = origins.includes("go");
+  const hasPaygo = origins.includes("paygo");
+  const hasZen = origins.includes("zen");
+  let note = "";
+  if (!hasGo && hasPaygo) {
+    note = state.provider && state.provider.allowPaygoFallback
+      ? t("This model is not in the Go catalog. Pay-as-you-go is allowed: it will use the pay-as-you-go endpoint if Go returns HTTP 403.")
+      : t('This model is not in the Go catalog. Enable "Allow pay-as-you-go" to use it via the pay-as-you-go endpoint.');
+  } else if (!hasGo && !hasPaygo && hasZen) {
+    note = t("This free Zen model is intended for OpenCode and may return HTTP 403 with an API key.");
+  }
+  const noteEl = el("model-note");
+  if (note) {
+    noteEl.textContent = note;
+    noteEl.hidden = false;
+  } else {
+    noteEl.textContent = "";
+    noteEl.hidden = true;
+  }
+}
+
+function renderModelStatus() {
+  const statusEl = el("model-list-status");
+  if (!statusEl) return;
+  if (state.modelsLoading) {
+    statusEl.textContent = t("Loading models…");
+    return;
+  }
+  if (state.modelsError) {
+    statusEl.textContent = t("Could not load the model list; using local models.");
+    return;
+  }
+  const count = (state.models || []).length;
+  let text = "";
+  if (state.modelsSource === "api") {
+    text = t("API list · {count} models", { count });
+  } else if (state.modelsSource === "cache") {
+    text = t("Cached list · {count} models", { count });
+  } else if (state.modelsSource === "builtin") {
+    text = t("Local list (offline) · {count} models", { count });
+  }
+  if (state.modelsPartial && text) text += " " + t("(partial)");
+  statusEl.textContent = text;
+}
+
+function setProviderPanel(open) {
+  const panel = el("provider-panel");
+  if (!panel) return;
+  panel.hidden = !open;
+  el("provider-toggle").setAttribute("aria-expanded", String(!!open));
+  if (open) {
+    renderModelList();
+    if (!state.modelsLoading) {
+      const searchInput = el("model-search");
+      if (searchInput && !searchInput.disabled) searchInput.focus();
+    }
+  }
+}
+
+async function fetchModels(force = false) {
+  if (state.modelsLoading) return;
+  state.modelsLoading = true;
+  renderModelList();
+  updateActionButtons();
+  try {
+    let res;
+    try {
+      res = await api().ui_list_models(!!force);
+    } catch (e) {
+      state.modelsError = String(e);
+      if (!(state.models || []).length) {
+        state.models = (state.provider.models || []).map(id => ({
+          id, name: id, origins: ["local"],
+        }));
+      }
+      state.modelsSource = "builtin";
+      return;
+    }
+    if (!res) return;
+    state.modelsError = res.error || "";
+    if (Array.isArray(res.models) && res.models.length) {
+      state.models = res.models;
+    } else if (!(state.models || []).length) {
+      state.models = (state.provider.models || []).map(id => ({
+        id, name: id, origins: ["local"],
+      }));
+    }
+    state.modelsSource = res.source || "builtin";
+    state.modelsFetchedAt = res.fetched_at || 0;
+    state.modelsPartial = !!res.partial;
+    if (Array.isArray(res.favorites)) state.provider.favorites = res.favorites;
+  } finally {
+    state.modelsLoading = false;
+    renderModelList();
+    updateProviderSummary();
+    updateActionButtons();
+  }
+}
+
+async function selectModel(modelId) {
+  if (!modelId || state.providerBusy) return;
+  if (modelId === (state.provider.model || "")) {
+    renderModelList();
+    return;
+  }
+  state.providerBusy = true;
+  updateActionButtons();
+  try {
+    let res;
+    try {
+      res = await api().ui_set_model(modelId);
+    } catch (e) {
+      showWarnings([String(e)]);
+      fillProvider();
+      return;
+    }
+    if (res && res.error) {
+      showWarnings([res.error]);
+      fillProvider();
+      return;
+    }
+    if (res && res.provider) state.provider = res.provider;
+    showWarnings([]);
+    fillProvider();
+    if (state.episode && state.episode.corrected) {
+      showNotice(t("Model changed. Press Correct to re-run with {model} using the new model.", {
+        model: modelId,
+      }));
+    }
+  } finally {
+    state.providerBusy = false;
+    updateActionButtons();
+  }
+}
+
+async function toggleFavorite(modelId) {
+  if (!modelId || state.providerBusy) return;
+  const favorites = new Set(state.provider.favorites || []);
+  const add = !favorites.has(modelId);
+  state.providerBusy = true;
+  updateActionButtons();
+  try {
+    let res;
+    try {
+      res = await api().ui_set_favorite(modelId, add);
+    } catch (e) {
+      showWarnings([String(e)]);
+      fillProvider();
+      return;
+    }
+    if (res && res.error) {
+      showWarnings([res.error]);
+      fillProvider();
+      return;
+    }
+    if (res && Array.isArray(res.favorites)) state.provider.favorites = res.favorites;
+    if (res && res.provider) state.provider = res.provider;
+    showWarnings([]);
+    renderModelList();
+    updateProviderSummary();
+  } finally {
+    state.providerBusy = false;
+    updateActionButtons();
+  }
 }
 
 function updateActionButtons() {
@@ -320,7 +627,9 @@ function updateActionButtons() {
   const paygoEnv = !!state.provider && state.provider.allowPaygoSource === "env";
   el("correct").disabled = !hasEpisode || !hasKey || busy;
   el("cancel-correct").hidden = !runningCorr;
-  el("model-select").disabled = busy;
+  el("provider-panel").classList.toggle("busy", busy);
+  el("model-search").disabled = busy;
+  el("models-refresh").disabled = busy || state.modelsLoading;
   el("allow-paygo").disabled = busy || paygoEnv;
   el("api-key-input").disabled = busy;
   el("api-key-save").disabled = busy;
@@ -1128,9 +1437,6 @@ function renderEpisode(resetScroll) {
     const models = (cs.models && cs.models.length ? cs.models : [cs.model])
       .filter(Boolean);
     if (models.length) parts.push(t("model: {model}", { model: models.join(", ") }));
-    if (cs.cost_usd !== undefined && cs.cost_usd !== null) {
-      parts.push(t("est. ${cost}", { cost: Number(cs.cost_usd).toFixed(4) }));
-    }
     statsText += " | " + parts.join(" · ");
     statsText += " | " + t("Result = ES-ES Fixed (corrected)");
   }
@@ -1433,40 +1739,6 @@ async function onMuxClick() {
   pollMux(idx, seq);
 }
 
-async function onModelChange() {
-  const value = el("model-select").value || "";
-  if (!value) return;
-  state.providerBusy = true;
-  updateActionButtons();
-  try {
-    let res;
-    try {
-      res = await api().ui_set_model(value);
-    } catch (e) {
-      showWarnings([String(e)]);
-      fillProvider();
-      return;
-    }
-    if (res && res.error) {
-      showWarnings([res.error]);
-      fillProvider();
-      return;
-    }
-    if (res && res.provider) {
-      state.provider = res.provider;
-      fillProvider();
-    }
-    if (state.episode && state.episode.corrected) {
-      showNotice(t("Model changed. Press Correct to re-run with {model} using the new model.", {
-        model: value,
-      }));
-    }
-  } finally {
-    state.providerBusy = false;
-    updateActionButtons();
-  }
-}
-
 async function onSourceChange() {
   const selection = readSelection();
   const selSeq = ++state.selSeq;
@@ -1517,13 +1789,19 @@ async function boot() {
       baseUrl: "",
       allowPaygoFallback: false,
       allowPaygoSource: "settings",
+      favorites: [],
     },
     (st && st.provider) || {});
+  state.models = (state.provider.models || []).map(id => ({
+    id, name: id, origins: ["local"],
+  }));
+  state.modelsSource = "builtin";
   applySettings((st && st.settings) || defaultSettings());
   fillProvider();
   fillSources();
   fillEpisodes();
   updateActionButtons();
+  fetchModels(false);
   if (!state.episodes.length) {
     renderError(t("No episodes loaded."));
     return;
@@ -1553,7 +1831,28 @@ document.addEventListener("DOMContentLoaded", () => {
   el("correct").addEventListener("click", onCorrectClick);
   el("cancel-correct").addEventListener("click", onCancelCorrect);
   el("mux").addEventListener("click", onMuxClick);
-  el("model-select").addEventListener("change", onModelChange);
+  el("provider-toggle").addEventListener("click", () => {
+    setProviderPanel(el("provider-panel").hidden);
+  });
+  el("provider-close").addEventListener("click", () => setProviderPanel(false));
+  el("model-search").addEventListener("input", event => {
+    state.modelSearch = event.target.value || "";
+    renderModelList();
+  });
+  el("models-refresh").addEventListener("click", () => {
+    if (!state.modelsLoading) fetchModels(true);
+  });
+  document.addEventListener("mousedown", event => {
+    const panel = el("provider-panel");
+    if (!panel || panel.hidden) return;
+    if (panel.contains(event.target) || el("provider-toggle").contains(event.target)) return;
+    setProviderPanel(false);
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !el("provider-panel").hidden) {
+      setProviderPanel(false);
+    }
+  });
   el("allow-paygo").addEventListener("change", onPaygoChange);
   el("api-key-save").addEventListener("click", saveApiKey);
   el("api-key-clear").addEventListener("click", clearApiKey);

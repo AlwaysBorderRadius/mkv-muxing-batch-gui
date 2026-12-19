@@ -84,9 +84,11 @@ from core.provider import (
     ProviderCancelled,
     ProviderError,
     clear_provider_api_key,
+    get_models_catalog,
     load_provider_settings,
     resolve_provider_config,
     set_provider_api_key,
+    set_provider_favorite,
     set_provider_model,
     set_provider_paygo_fallback,
 )
@@ -494,6 +496,7 @@ class Api:
             "baseUrl": config.get("baseUrl") or "",
             "allowPaygoFallback": bool(config.get("allowPaygoFallback")),
             "allowPaygoSource": config.get("allowPaygoSource") or "settings",
+            "favorites": list(config.get("favorites") or []),
         }
 
     def _public_correction(self, idx: int) -> dict:
@@ -599,6 +602,54 @@ class Api:
         if bool(load_provider_settings().get("allowPaygoFallback")) != value:
             return {"error": tr("Could not save provider settings.")}
         return {"ok": True, "provider": self._provider_summary()}
+
+    def ui_list_models(self, force: bool = False) -> dict:
+        try:
+            data = get_models_catalog(force=bool(force))
+        except Exception as exc:  # noqa: BLE001 - report catalog failures
+            _cache_log.warning("Could not load model catalog", exc_info=True)
+            config = resolve_provider_config()
+            fallback_ids: list[str] = []
+            for model_id in [
+                str(config.get("model") or ""),
+                *[str(item or "") for item in (config.get("models") or [])],
+                *[str(item or "") for item in (config.get("favorites") or [])],
+            ]:
+                model_id = model_id.strip()[:100]
+                if model_id and model_id not in fallback_ids:
+                    fallback_ids.append(model_id)
+            return {
+                "models": [
+                    {"id": model_id, "name": model_id, "origins": ["local"]}
+                    for model_id in fallback_ids
+                ],
+                "favorites": list(config.get("favorites") or []),
+                "source": "builtin",
+                "fetched_at": 0,
+                "partial": True,
+                "error": tr(
+                    "Could not load the model list: {error}", error=exc
+                ),
+            }
+        data["favorites"] = list(
+            load_provider_settings().get("favorites") or []
+        )
+        return data
+
+    def ui_set_favorite(self, model: str, favorite: bool) -> dict:
+        clean = str(model or "").strip()[:100]
+        if not clean or any(not 33 <= ord(ch) <= 126 for ch in clean):
+            return {"error": tr("Invalid model")}
+        value = bool(favorite)
+        set_provider_favorite(clean, value)
+        favorites = list(load_provider_settings().get("favorites") or [])
+        if (clean in favorites) != value:
+            return {"error": tr("Could not save provider settings.")}
+        return {
+            "ok": True,
+            "favorites": favorites,
+            "provider": self._provider_summary(),
+        }
 
     def ui_set_selection(self, selection: dict, seq: int | None = None) -> dict:
         if not isinstance(selection, dict):
@@ -1191,7 +1242,6 @@ class Api:
                 "reasons": reasons_sorted,
                 "model": config["model"],
                 "models": list(usage.get("models") or []),
-                "cost_usd": round(float(usage.get("cost_usd") or 0.0), 6),
                 "prompt_tokens": int(usage.get("prompt_tokens") or 0),
                 "completion_tokens": int(usage.get("completion_tokens") or 0),
                 "calls": int(usage.get("calls") or 0),

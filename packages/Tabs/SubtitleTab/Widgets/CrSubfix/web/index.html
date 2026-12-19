@@ -9,92 +9,125 @@
 <body>
 <div class="app">
   <div class="topbar">
-    <div class="brand" data-i18n="ES-ES correction - 4 lanes">ES-ES correction - 4 lanes</div>
-    <button id="prev-ep" title="Previous episode" data-i18n-title="Previous episode">&#9664;</button>
-    <select id="ep" title="Choose an episode" data-i18n-title="Choose an episode"></select>
-    <button id="next-ep" title="Next episode" data-i18n-title="Next episode">&#9654;</button>
-    <button id="reload" title="Reload current episode" data-i18n-title="Reload current episode">&#8635; <span data-i18n="Reload">Reload</span></button>
-    <button id="correct" title="Correct the ES-ES track using EN and LATAM witnesses (OpenCode API)" data-i18n-title="Correct the ES-ES track using EN and LATAM witnesses (OpenCode API)"><span data-i18n="Correct">Correct</span></button>
-    <button id="cancel-correct" hidden title="Cancel running correction" data-i18n-title="Cancel running correction"><span data-i18n="Cancel">Cancel</span></button>
-    <button id="mux" disabled title="Append the corrected track to a copy of the MKV with mkvmerge" data-i18n-title="Append the corrected track to a copy of the MKV with mkvmerge"><span data-i18n="Mux…">Mux…</span></button>
-    <label title="OpenCode model used for correction (manual, no automatic model fallback)" data-i18n-title="OpenCode model used for correction (manual, no automatic model fallback)">
-      <span data-i18n="Model:">Model:</span>
-      <select id="model-select"></select>
-    </label>
-    <label title="Allow falling back to pay-as-you-go endpoint when Go endpoint returns HTTP 403 (same API key, may use account balance)" data-i18n-title="Allow falling back to pay-as-you-go endpoint when Go endpoint returns HTTP 403 (same API key, may use account balance)">
-      <input type="checkbox" id="allow-paygo"> <span data-i18n="Allow pay-as-you-go">Allow pay-as-you-go</span>
-      <span id="paygo-source" class="key-status"></span>
-    </label>
-    <span class="ctl-group key-group" title="OpenCode API key (saved locally in CrSubfixProvider.json; never shown or logged)" data-i18n-title="OpenCode API key (saved locally in CrSubfixProvider.json; never shown or logged)">
-      <span class="ctl-label" data-i18n="API key">API key</span>
-      <input type="password" id="api-key-input" autocomplete="off" spellcheck="false" placeholder="Paste API key" data-i18n-placeholder="Paste API key">
-      <button id="api-key-save" type="button" title="Save API key" data-i18n-title="Save API key"><span data-i18n="Save key">Save key</span></button>
-      <button id="api-key-clear" type="button" title="Delete saved API key" data-i18n-title="Delete saved API key" hidden><span data-i18n="Clear">Clear</span></button>
-      <span id="key-status" class="key-status"></span>
-    </span>
-    <span id="provider-note" class="provider-note" hidden></span>
-    <label title="Switch between compact table and timeline" data-i18n-title="Switch between compact table and timeline">
-      <span data-i18n="View:">View:</span>
-      <select id="view-mode">
-        <option value="compact" data-i18n="Compact table">Compact table</option>
-        <option value="timeline" data-i18n="Timeline">Timeline</option>
-      </select>
-    </label>
-    <label id="compress-wrap" title="Hide long silent gaps in timeline" data-i18n-title="Hide long silent gaps in timeline" hidden>
-      <input type="checkbox" id="compress-gaps" checked> <span data-i18n="Compress gaps">Compress gaps</span>
-    </label>
-    <label title="Place lane selectors in a sticky header column or as floating pills" data-i18n-title="Place lane selectors in a sticky header column or as floating pills">
-      <span data-i18n="Header:">Header:</span>
-      <select id="header-mode">
-        <option value="fixed" data-i18n="Fixed column">Fixed column</option>
-        <option value="floating" data-i18n="Floating">Floating</option>
-      </select>
-    </label>
-    <label title="Cell height: grow up to the line limit or stay fixed at that height" data-i18n-title="Cell height: grow up to the line limit or stay fixed at that height">
-      <span data-i18n="Height:">Height:</span>
-      <select id="height-mode">
-        <option value="max" data-i18n="Max">Max</option>
-        <option value="fixed" data-i18n="Fixed">Fixed</option>
-      </select>
-    </label>
-    <label title="Maximum or fixed number of text lines per cell" data-i18n-title="Maximum or fixed number of text lines per cell">
-      <span data-i18n="Lines:">Lines:</span>
-      <select id="cue-lines">
-        <option value="2">2</option>
-        <option value="3">3</option>
-        <option value="4">4</option>
-        <option value="5">5</option>
-        <option value="0" data-i18n="No limit">No limit</option>
-      </select>
-    </label>
-    <label title="Allow compact table cells to grow wider so long text needs fewer lines" data-i18n-title="Allow compact table cells to grow wider so long text needs fewer lines">
-      <input type="checkbox" id="expand-compact"> <span data-i18n="Widen compact cells">Widen compact cells</span>
-    </label>
+    <div class="toolbar-row toolbar-work">
+      <div class="brand" data-i18n="ES-ES correction - 4 lanes">ES-ES correction - 4 lanes</div>
+      <div class="tb-group nav-group">
+        <button id="prev-ep" title="Previous episode" data-i18n-title="Previous episode">&#9664;</button>
+        <select id="ep" title="Choose an episode" data-i18n-title="Choose an episode"></select>
+        <button id="next-ep" title="Next episode" data-i18n-title="Next episode">&#9654;</button>
+        <button id="reload" title="Reload current episode" data-i18n-title="Reload current episode">&#8635; <span data-i18n="Reload">Reload</span></button>
+      </div>
+      <span class="tb-sep"></span>
+      <div class="tb-group action-group">
+        <button id="correct" title="Correct the ES-ES track using EN and LATAM witnesses (OpenCode API)" data-i18n-title="Correct the ES-ES track using EN and LATAM witnesses (OpenCode API)"><span data-i18n="Correct">Correct</span></button>
+        <button id="cancel-correct" hidden title="Cancel running correction" data-i18n-title="Cancel running correction"><span data-i18n="Cancel">Cancel</span></button>
+        <button id="mux" disabled title="Append the corrected track to a copy of the MKV with mkvmerge" data-i18n-title="Append the corrected track to a copy of the MKV with mkvmerge"><span data-i18n="Mux…">Mux…</span></button>
+      </div>
+      <span class="spacer"></span>
+      <button id="provider-toggle" class="provider-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" title="Open model and API settings" data-i18n-title="Open model and API settings">Model and API &#9662;</button>
+    </div>
 
-    <span class="ctl-group" title="Text size inside cue cards" data-i18n-title="Text size inside cue cards">
-      <span class="ctl-label" data-i18n="Text">Text</span>
-      <button id="text-minus" type="button" title="Decrease text size" data-i18n-title="Decrease text size">A−</button>
-      <span id="text-size-label" class="ctl-value">12.5</span>
-      <button id="text-plus" type="button" title="Increase text size" data-i18n-title="Increase text size">A+</button>
-    </span>
-    <span class="ctl-group" title="Time size inside cue cards" data-i18n-title="Time size inside cue cards">
-      <span class="ctl-label" data-i18n="Time">Time</span>
-      <button id="time-minus" type="button" title="Decrease time size" data-i18n-title="Decrease time size">−</button>
-      <span id="time-size-label" class="ctl-value">10</span>
-      <button id="time-plus" type="button" title="Increase time size" data-i18n-title="Increase time size">+</button>
-    </span>
-    <label title="Show visual guides for the lines compared in each group" data-i18n-title="Show visual guides for the lines compared in each group">
-      <span data-i18n="Guides:">Guides:</span>
-      <select id="guide-mode">
-        <option value="none" data-i18n="None">None</option>
-        <option value="arrows" data-i18n="Arrows">Arrows</option>
-        <option value="bars" data-i18n="Bars">Bars</option>
-      </select>
-    </label>
-    <span class="spacer"></span>
-    <label title="Show only rows where Result differs from ES" data-i18n-title="Show only rows where Result differs from ES"><input type="checkbox" id="only-changed"> <span data-i18n="Only changed">Only changed</span></label>
-    <label title="Show raw ASS codes instead of plain text" data-i18n-title="Show raw ASS codes instead of plain text"><input type="checkbox" id="show-tags"> <span data-i18n="Show ASS tags">Show ASS tags</span></label>
-    <label title="Preview ES original in the Result lane" data-i18n-title="Preview ES original in the Result lane"><input type="checkbox" id="res-original"> <span data-i18n="Result = ES original">Result = ES original</span></label>
+    <div class="toolbar-row toolbar-view">
+      <label title="Switch between compact table and timeline" data-i18n-title="Switch between compact table and timeline">
+        <select id="view-mode">
+          <option value="compact" data-i18n="Compact table">Compact table</option>
+          <option value="timeline" data-i18n="Timeline">Timeline</option>
+        </select>
+      </label>
+      <label id="compress-wrap" title="Hide long silent gaps in timeline" data-i18n-title="Hide long silent gaps in timeline" hidden>
+        <input type="checkbox" id="compress-gaps" checked> <span data-i18n="Compress gaps">Compress gaps</span>
+      </label>
+      <label title="Place lane selectors in a sticky header column or as floating pills" data-i18n-title="Place lane selectors in a sticky header column or as floating pills">
+        <span data-i18n="Header:">Header:</span>
+        <select id="header-mode">
+          <option value="fixed" data-i18n="Fixed column">Fixed column</option>
+          <option value="floating" data-i18n="Floating">Floating</option>
+        </select>
+      </label>
+      <label title="Cell height: grow up to the line limit or stay fixed at that height" data-i18n-title="Cell height: grow up to the line limit or stay fixed at that height">
+        <span data-i18n="Height:">Height:</span>
+        <select id="height-mode">
+          <option value="max" data-i18n="Max">Max</option>
+          <option value="fixed" data-i18n="Fixed">Fixed</option>
+        </select>
+      </label>
+      <label title="Maximum or fixed number of text lines per cell" data-i18n-title="Maximum or fixed number of text lines per cell">
+        <span data-i18n="Lines:">Lines:</span>
+        <select id="cue-lines">
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+          <option value="5">5</option>
+          <option value="0" data-i18n="No limit">No limit</option>
+        </select>
+      </label>
+      <label title="Allow compact table cells to grow wider so long text needs fewer lines" data-i18n-title="Allow compact table cells to grow wider so long text needs fewer lines">
+        <input type="checkbox" id="expand-compact"> <span data-i18n="Widen compact cells">Widen compact cells</span>
+      </label>
+      <span class="tb-sep"></span>
+      <span class="ctl-group" title="Text size inside cue cards" data-i18n-title="Text size inside cue cards">
+        <span class="ctl-label" data-i18n="Text">Text</span>
+        <button id="text-minus" type="button" title="Decrease text size" data-i18n-title="Decrease text size">A−</button>
+        <span id="text-size-label" class="ctl-value">12.5</span>
+        <button id="text-plus" type="button" title="Increase text size" data-i18n-title="Increase text size">A+</button>
+      </span>
+      <span class="ctl-group" title="Time size inside cue cards" data-i18n-title="Time size inside cue cards">
+        <span class="ctl-label" data-i18n="Time">Time</span>
+        <button id="time-minus" type="button" title="Decrease time size" data-i18n-title="Decrease time size">−</button>
+        <span id="time-size-label" class="ctl-value">10</span>
+        <button id="time-plus" type="button" title="Increase time size" data-i18n-title="Increase time size">+</button>
+      </span>
+      <span class="tb-sep"></span>
+      <label title="Show visual guides for the lines compared in each group" data-i18n-title="Show visual guides for the lines compared in each group">
+        <span data-i18n="Guides:">Guides:</span>
+        <select id="guide-mode">
+          <option value="none" data-i18n="None">None</option>
+          <option value="arrows" data-i18n="Arrows">Arrows</option>
+          <option value="bars" data-i18n="Bars">Bars</option>
+        </select>
+      </label>
+      <span class="spacer"></span>
+      <label title="Show only rows where Result differs from ES" data-i18n-title="Show only rows where Result differs from ES"><input type="checkbox" id="only-changed"> <span data-i18n="Only changed">Only changed</span></label>
+      <label title="Show raw ASS codes instead of plain text" data-i18n-title="Show raw ASS codes instead of plain text"><input type="checkbox" id="show-tags"> <span data-i18n="Show ASS tags">Show ASS tags</span></label>
+      <label title="Preview ES original in the Result lane" data-i18n-title="Preview ES original in the Result lane"><input type="checkbox" id="res-original"> <span data-i18n="Result = ES original">Result = ES original</span></label>
+    </div>
+
+    <div id="provider-panel" class="provider-panel" hidden role="dialog" aria-label="Model and API" data-i18n-aria="Model and API">
+      <div class="pp-head">
+        <strong data-i18n="Model and API">Model and API</strong>
+        <button id="provider-close" type="button" class="pp-close" title="Close" data-i18n-title="Close" aria-label="Close" data-i18n-aria="Close">&times;</button>
+      </div>
+      <div class="pp-section">
+        <label class="pp-label" for="model-search" data-i18n="Model">Model</label>
+        <input type="search" id="model-search" class="model-search" placeholder="Search model…" data-i18n-placeholder="Search model…" autocomplete="off" spellcheck="false">
+        <div id="model-list" class="model-list" role="listbox" aria-label="Models" data-i18n-aria="Models"></div>
+        <div id="model-selected" class="model-selected"></div>
+        <div id="model-note" class="model-note" hidden></div>
+        <div class="model-status-row">
+          <span id="model-list-status" class="model-status"></span>
+          <button id="models-refresh" type="button" title="Refresh model list from the API" data-i18n-title="Refresh model list from the API"><span data-i18n="Refresh models">Refresh models</span></button>
+        </div>
+        <p class="pp-hint" data-i18n="Favorites are pinned at the top; model selection is always manual.">Favorites are pinned at the top; model selection is always manual.</p>
+      </div>
+      <div class="pp-section">
+        <div class="pp-section-title" data-i18n="API key">API key</div>
+        <div class="key-row">
+          <input type="password" id="api-key-input" autocomplete="off" spellcheck="false" placeholder="Paste API key" data-i18n-placeholder="Paste API key">
+          <button id="api-key-save" type="button" title="Save API key" data-i18n-title="Save API key"><span data-i18n="Save key">Save key</span></button>
+          <button id="api-key-clear" type="button" title="Delete saved API key" data-i18n-title="Delete saved API key" hidden><span data-i18n="Clear">Clear</span></button>
+        </div>
+        <div class="key-meta">
+          <span id="key-status" class="key-status"></span>
+          <span id="provider-note" class="provider-note" hidden></span>
+        </div>
+      </div>
+      <div class="pp-section pp-paygo">
+        <label title="Allow falling back to pay-as-you-go endpoint when Go endpoint returns HTTP 403 (same API key, may use account balance)" data-i18n-title="Allow falling back to pay-as-you-go endpoint when Go endpoint returns HTTP 403 (same API key, may use account balance)">
+          <input type="checkbox" id="allow-paygo"> <span data-i18n="Allow pay-as-you-go">Allow pay-as-you-go</span>
+          <span id="paygo-source" class="key-status"></span>
+        </label>
+      </div>
+    </div>
   </div>
 
   <div id="loadbar" class="loadbar" hidden>

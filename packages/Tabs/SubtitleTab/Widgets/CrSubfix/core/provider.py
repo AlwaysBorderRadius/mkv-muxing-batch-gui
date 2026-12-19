@@ -34,6 +34,12 @@ GO_BASE_URL = "https://opencode.ai/inference/go"
 PAYGO_BASE_URL = "https://opencode.ai/inference"
 DEFAULT_BASE_URL = GO_BASE_URL
 DEFAULT_MODEL = "deepseek-v4.1-flash"
+DEFAULT_FAVORITES = (
+    "deepseek-v4.1-flash",
+    "muse-ember-1.1",
+    "gpt-6-luna",
+    "claude-haiku-5-5",
+)
 MODEL_CHOICES = (
     "deepseek-v4.1-flash",
     "muse-ember-1.1",
@@ -43,6 +49,8 @@ MODEL_CHOICES = (
     "muse-spark-1.3",
 )
 USER_AGENT = "mpv-desuka-crsubfix/1.0 (MKV Muxing Batch GUI)"
+MODELS_CACHE_FILE = "CrSubfixModelsCache.json"
+MODELS_CACHE_TTL_S = 600.0
 
 # USD per 1M tokens: (input, output, cached input read).
 MODEL_PRICES: dict[str, tuple[float, float, float]] = {
@@ -152,6 +160,19 @@ def _parse_bool(value: object, default: bool = False) -> bool:
     return default
 
 
+def _clean_favorites(raw: object) -> list[str]:
+    if not isinstance(raw, list):
+        return list(DEFAULT_FAVORITES)
+    favorites: list[str] = []
+    for item in raw:
+        value = str(item or "").strip()[:100]
+        if value and _is_valid_model(value) and value not in favorites:
+            favorites.append(value)
+        if len(favorites) >= 100:
+            break
+    return favorites
+
+
 def _sanitize_provider_settings(raw: object) -> dict:
     data = raw if isinstance(raw, dict) else {}
     raw_model = str(data.get("model") or "").strip()[:100]
@@ -165,11 +186,13 @@ def _sanitize_provider_settings(raw: object) -> dict:
         _log.warning("Ignoring invalid saved API key characters")
         api_key = ""
     allow_paygo = _parse_bool(data.get("allowPaygoFallback", False))
+    favorites = _clean_favorites(data.get("favorites"))
     return {
         "model": model,
         "baseUrl": base_url,
         "apiKey": api_key,
         "allowPaygoFallback": allow_paygo,
+        "favorites": favorites,
     }
 
 
@@ -229,6 +252,22 @@ def clear_provider_api_key() -> dict:
 
 def set_provider_paygo_fallback(enabled: bool) -> dict:
     return _update_provider_settings(allowPaygoFallback=bool(enabled))
+
+
+def set_provider_favorite(model: str, favorite: bool) -> dict:
+    clean = str(model or "").strip()[:100]
+    if not clean or not _is_valid_model(clean):
+        return load_provider_settings()
+    with _settings_lock:
+        settings = load_provider_settings()
+        favorites = list(settings.get("favorites") or [])
+        if favorite:
+            if clean not in favorites:
+                favorites.append(clean)
+        else:
+            favorites = [item for item in favorites if item != clean]
+        settings["favorites"] = favorites[:100]
+        return save_provider_settings(settings)
 
 
 def _env_truthy(name: str) -> bool | None:
@@ -339,6 +378,273 @@ def resolve_provider_config(
         "hasSavedKey": bool(settings.get("apiKey")),
         "allowPaygoFallback": allow_paygo,
         "allowPaygoSource": allow_paygo_source,
+        "favorites": list(settings.get("favorites") or []),
+    }
+
+
+def models_cache_path() -> str:
+    return os.path.join(_appdata_dir(), MODELS_CACHE_FILE)
+
+
+def _derive_model_catalog_urls(base_url: str) -> tuple[str, str]:
+    base = str(base_url or DEFAULT_BASE_URL).rstrip("/")
+    if base.endswith("/go"):
+        return base + "/v1/models", base[: -len("/go")] + "/v1/models"
+    return base + "/go/v1/models", base + "/v1/models"
+
+
+def _fetch_models_url(url: str, timeout: float = 10.0) -> list[dict]:
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+    )
+    with urllib.request.urlopen(
+        request, timeout=timeout, context=_SSL_CONTEXT
+    ) as response:
+        raw_body = response.read().decode("utf-8", "replace")
+    data = json.loads(raw_body)
+    items = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        raise ProviderError("unexpected model list response")
+    return items
+
+
+def _model_cost(item: dict) -> tuple[float, float] | None:
+    cost = item.get("cost") if isinstance(item.get("cost"), dict) else {}
+    text_cost = cost.get("text") if isinstance(cost.get("text"), dict) else None
+    if not text_cost:
+        return None
+    try:
+        input_price = float((text_cost.get("input") or {}).get("price"))
+        output_price = float((text_cost.get("output") or {}).get("price"))
+    except (TypeError, ValueError, AttributeError):
+        return None
+    return input_price, output_price
+
+
+def _catalog_entry(item: object, origin: str) -> dict | None:
+    if not isinstance(item, dict):
+        return None
+    item_type = str(item.get("type") or "chat").lower()
+    if item_type and item_type != "chat":
+        return None
+    model_id = str(item.get("id") or "").strip()[:100]
+    if not model_id or not _is_valid_model(model_id):
+        return None
+    name = str(item.get("name") or model_id).strip()[:120] or model_id
+    cost = _model_cost(item)
+    free = model_id.lower().endswith("-free") or (
+        cost is not None and cost[0] == 0 and cost[1] == 0
+    )
+    origins = [origin]
+    if free and origin == "paygo":
+        origins = ["zen"]
+    elif free and origin == "go":
+        origins.append("zen")
+    return {"id": model_id, "name": name, "origins": origins}
+
+
+_ORIGIN_ORDER = {"go": 0, "paygo": 1, "zen": 2, "local": 3}
+
+
+def _merge_catalog(
+    merged: dict[str, dict], items: list[dict], origin: str
+) -> None:
+    for item in items:
+        entry = _catalog_entry(item, origin)
+        if entry is None:
+            continue
+        model_id = entry["id"]
+        existing = merged.get(model_id)
+        if existing is None:
+            merged[model_id] = entry
+            continue
+        if existing["name"] == model_id and entry["name"] != model_id:
+            existing["name"] = entry["name"]
+        origins = set(existing["origins"]) | set(entry["origins"])
+        existing["origins"] = sorted(
+            origins, key=lambda value: _ORIGIN_ORDER.get(value, 9)
+        )
+
+
+def _load_models_cache(base_url: str) -> dict | None:
+    path = models_cache_path()
+    try:
+        with open(path, "r", encoding="utf-8") as cache_file:
+            data = json.load(cache_file)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("baseUrl") != base_url:
+        return None
+    raw_models = data.get("models")
+    if not isinstance(raw_models, list):
+        return None
+    models: list[dict] = []
+    for item in raw_models:
+        if not isinstance(item, dict):
+            continue
+        model_id = str(item.get("id") or "").strip()[:100]
+        if not model_id or not _is_valid_model(model_id):
+            continue
+        name = str(item.get("name") or model_id).strip()[:120] or model_id
+        raw_origins = item.get("origins")
+        origins = []
+        if isinstance(raw_origins, list):
+            for origin in raw_origins:
+                value = str(origin or "").strip().lower()
+                if value in _ORIGIN_ORDER and value not in origins:
+                    origins.append(value)
+        if not origins:
+            origins = ["local"]
+        models.append(
+            {"id": model_id, "name": name, "origins": origins}
+        )
+    if not models:
+        return None
+    try:
+        fetched_at = float(data.get("fetchedAt") or 0.0)
+    except (TypeError, ValueError):
+        fetched_at = 0.0
+    return {
+        "models": models,
+        "fetched_at": fetched_at,
+        "partial": data.get("partial") is True,
+    }
+
+
+def _save_models_cache(
+    base_url: str, models: list[dict], partial: bool = False
+) -> None:
+    path = models_cache_path()
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.part"
+    with _settings_lock:
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(tmp, "w", encoding="utf-8") as cache_file:
+                json.dump(
+                    {
+                        "baseUrl": base_url,
+                        "fetchedAt": time.time(),
+                        "models": models,
+                        "partial": bool(partial),
+                    },
+                    cache_file,
+                    ensure_ascii=False,
+                )
+            os.replace(tmp, path)
+        except OSError:
+            _log.warning("Could not save model catalog cache", exc_info=True)
+            try:
+                if os.path.isfile(tmp):
+                    os.remove(tmp)
+            except OSError:
+                _log.warning("Could not remove model catalog temp file", exc_info=True)
+
+
+def fallback_catalog_ids(config: dict | None = None) -> list[str]:
+    config = config if isinstance(config, dict) else resolve_provider_config()
+    ids: list[str] = []
+    candidates = [
+        str(config.get("model") or ""),
+        *[str(item or "") for item in (config.get("models") or [])],
+        *[str(item or "") for item in (config.get("favorites") or [])],
+    ]
+    for model_id in candidates:
+        model_id = model_id.strip()[:100]
+        if model_id and _is_valid_model(model_id) and model_id not in ids:
+            ids.append(model_id)
+    return ids
+
+
+def _builtin_catalog(config: dict | None = None) -> list[dict]:
+    return [
+        {"id": model_id, "name": model_id, "origins": ["local"]}
+        for model_id in fallback_catalog_ids(config)
+    ]
+
+
+def get_models_catalog(force: bool = False, timeout: float = 10.0) -> dict:
+    """Return chat models merged from the Go and pay-as-you-go catalogs."""
+    config = resolve_provider_config()
+    base_url = str(config.get("baseUrl") or DEFAULT_BASE_URL)
+    favorites = list(config.get("favorites") or [])
+    cache = _load_models_cache(base_url)
+    now = time.time()
+    if not force and cache is not None:
+        age = now - float(cache.get("fetched_at") or 0.0)
+        if 0 <= age < MODELS_CACHE_TTL_S:
+            return {
+                "models": cache["models"],
+                "favorites": favorites,
+                "source": "cache",
+                "fetched_at": round(float(cache["fetched_at"]), 3),
+                "partial": bool(cache.get("partial")),
+            }
+    go_url, pago_url = _derive_model_catalog_urls(base_url)
+    merged: dict[str, dict] = {}
+    loaded_any = False
+    failed_origins: set[str] = set()
+    for origin, url in (("go", go_url), ("paygo", pago_url)):
+        try:
+            items = _fetch_models_url(url, timeout=timeout)
+        except Exception as exc:  # noqa: BLE001 - catalog endpoint fallback
+            _log.warning("Could not fetch %s model catalog: %s", origin, exc)
+            failed_origins.add(origin)
+            continue
+        loaded_any = True
+        _merge_catalog(merged, items, origin)
+    if loaded_any and merged:
+        if failed_origins and cache is not None:
+            # Keep cached models for the endpoint that just failed.
+            for cached_entry in cache.get("models") or []:
+                origins = list(cached_entry.get("origins") or [])
+                origin_set = set(origins)
+                belongs = bool(origin_set & failed_origins)
+                if not belongs and "paygo" in failed_origins:
+                    # Free paygo catalog models are normalized to "zen" only.
+                    belongs = "zen" in origin_set and "go" not in origin_set
+                if not belongs:
+                    continue
+                model_id = str(cached_entry.get("id") or "")
+                existing = merged.get(model_id)
+                if existing is None:
+                    merged[model_id] = {
+                        "id": model_id,
+                        "name": str(cached_entry.get("name") or model_id),
+                        "origins": origins,
+                    }
+                else:
+                    merged_origins = set(existing["origins"]) | set(origins)
+                    existing["origins"] = sorted(
+                        merged_origins,
+                        key=lambda value: _ORIGIN_ORDER.get(value, 9),
+                    )
+        models = sorted(
+            merged.values(),
+            key=lambda entry: (entry["name"].lower(), entry["id"].lower()),
+        )
+        _save_models_cache(base_url, models, partial=bool(failed_origins))
+        return {
+            "models": models,
+            "favorites": favorites,
+            "source": "api",
+            "fetched_at": round(time.time(), 3),
+            "partial": bool(failed_origins),
+        }
+    if cache is not None and cache.get("models"):
+        return {
+            "models": cache["models"],
+            "favorites": favorites,
+            "source": "cache",
+            "fetched_at": round(float(cache.get("fetched_at") or 0.0), 3),
+            "partial": True,
+        }
+    return {
+        "models": _builtin_catalog(config),
+        "favorites": favorites,
+        "source": "builtin",
+        "fetched_at": 0,
+        "partial": True,
     }
 
 
