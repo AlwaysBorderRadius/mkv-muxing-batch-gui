@@ -1,9 +1,15 @@
-/* Read-only 4-lane ES-ES timeline viewer. Sources and videos come from session.json. */
+/* Read-only 4-lane ES-ES viewer: compact table (default) and timeline mode. */
 const api = () => window.pywebview.api;
 const LANES = ["en", "lat", "es", "result"];
-const LANE_LABELS = { en: "EN", lat: "LAT", es: "ES", result: "RESULT" };
-const PX_PER_MS = 0.06; // 60 px per second
-const COMPRESS_GAP_MS = 800;
+const PX_PER_MS = 0.06; // timeline: 60 px per second
+const SNAP_MS = 220; // compact table: merge nearby cue boundaries
+const MIN_COMPACT_COL_PX = 44;
+const MIN_CUE_WIDTH_PX = 104;
+const MAX_CUE_WIDTH_PX = 360;
+const GROUP_GAP_PX = 12;
+const TIMELINE_GAP_THRESHOLD_MS = 1500;
+const TIMELINE_GAP_KEEP_MS = 500;
+const CONTENT_EXTRA_X = 14; // 12 px padding + 2 px panel border
 
 const I18N = { lang: "en", strings: {} };
 function t(key, params) {
@@ -179,22 +185,223 @@ function showProgress(p) {
   }
 }
 
-function cueTitle(cue, rowChanged, reason) {
+function cueTitle(cue, changed, reason) {
   const parts = [];
   if (cue.style) parts.push(cue.style);
   if (cue.name) parts.push(cue.name);
   parts.push(`${fmtTime(cue.start_ms)} - ${fmtTime(cue.end_ms)}`);
   let title = parts.join(" | ");
-  if (rowChanged) {
+  title += `\n${cue.text || ""}`;
+  if (changed) {
     title += `\n${t("Changed from ES")}${reason ? `: ${reason}` : ""}`;
   }
   return title;
 }
 
-/* Flatten grouped rows into 4 lane cue lists with timeline coordinates.
- * onlyChanged compresses consecutive changed groups so there are no huge gaps.
- */
-function buildLaneCues(episode, onlyChanged, showOriginal) {
+/* ---------- text measurements for the compact table ---------- */
+let _measureCtx = null;
+function measureCtx() {
+  if (_measureCtx) return _measureCtx;
+  try {
+    const canvas = document.createElement("canvas");
+    _measureCtx = canvas.getContext("2d");
+  } catch (e) {
+    _measureCtx = null;
+  }
+  return _measureCtx;
+}
+
+function measureMaxLine(text, font) {
+  const lines = String(text || "").split("\n");
+  const ctx = measureCtx();
+  if (ctx) {
+    ctx.font = font;
+    let max = 0;
+    for (const line of lines) {
+      max = Math.max(max, ctx.measureText(line).width);
+    }
+    return max;
+  }
+  let chars = 0;
+  for (const line of lines) chars = Math.max(chars, line.length);
+  return chars * 6.2;
+}
+
+function compactNeed(cue, showTags) {
+  const text = showTags ? (cue.raw || "") : (cue.text || "");
+  const timeText = `${fmtCueTime(cue.start_ms)} → ${fmtCueTime(cue.end_ms)}`;
+  const wText = measureMaxLine(
+    text, '12.5px "Segoe UI Variable", "Segoe UI", system-ui, sans-serif');
+  const wTime = measureMaxLine(
+    timeText, '10px Consolas, "Cascadia Mono", monospace');
+  return Math.max(
+    MIN_CUE_WIDTH_PX,
+    Math.min(MAX_CUE_WIDTH_PX, Math.max(wText, wTime) + 24),
+  );
+}
+
+/* ---------- compact table layout ---------- */
+function clusterBoundaries(rawTimes, tolerance) {
+  const clusters = [];
+  for (const t of rawTimes) {
+    const last = clusters[clusters.length - 1];
+    if (last && t - last.last <= tolerance) {
+      last.sum += t;
+      last.count += 1;
+      last.last = t;
+      last.values.push(t);
+    } else {
+      clusters.push({ sum: t, count: 1, last: t, values: [t] });
+    }
+  }
+  const times = clusters.map(c => c.sum / c.count);
+  const map = new Map();
+  clusters.forEach((c, idx) => {
+    for (const value of c.values) map.set(value, idx);
+  });
+  return { times, map };
+}
+
+function buildCompactGroup(row, showOriginal, showTags) {
+  const groupLanes = { en: [], lat: [], es: [], result: [] };
+  const timeSet = new Set();
+  for (const lane of LANES) {
+    const sourceLane = lane === "result" && showOriginal ? "es" : lane;
+    const cues = (row.cells && row.cells[sourceLane]) || [];
+    for (const cue of cues) {
+      const ls = Number(cue.start_ms) || 0;
+      let le = Number(cue.end_ms) || ls;
+      if (le <= ls) le = ls + 100;
+      groupLanes[lane].push({
+        ...cue,
+        changed: !!row.changed,
+        reason: row.reason || null,
+        _ls: ls,
+        _le: le,
+      });
+      timeSet.add(ls);
+      timeSet.add(le);
+    }
+  }
+  if (!timeSet.size) return null;
+  const rawTimes = Array.from(timeSet).sort((a, b) => a - b);
+  let snapped = clusterBoundaries(rawTimes, SNAP_MS);
+  let collapsed = false;
+  for (const lane of LANES) {
+    for (const cue of groupLanes[lane]) {
+      if (snapped.map.get(cue._ls) === snapped.map.get(cue._le)) {
+        collapsed = true;
+        break;
+      }
+    }
+    if (collapsed) break;
+  }
+  if (collapsed) snapped = clusterBoundaries(rawTimes, 0);
+
+  const columns = Math.max(1, snapped.times.length - 1);
+  const allCues = [];
+  for (const lane of LANES) {
+    for (const cue of groupLanes[lane]) {
+      let startCol = snapped.map.get(cue._ls);
+      let endCol = snapped.map.get(cue._le);
+      if (startCol === undefined) startCol = 0;
+      if (endCol === undefined) endCol = columns;
+      if (endCol <= startCol) endCol = Math.min(columns, startCol + 1);
+      cue._localStart = startCol;
+      cue._localEnd = endCol;
+      cue._need = compactNeed(cue, showTags);
+      allCues.push(cue);
+    }
+  }
+
+  const widths = new Array(columns).fill(MIN_COMPACT_COL_PX);
+  // Interval covering greedy: process spans by right edge and dump the
+  // deficit into their rightmost column. Shared right edges then satisfy
+  // other spans without over-widening earlier columns.
+  const ordered = allCues.slice().sort(
+    (a, b) => a._localEnd - b._localEnd || b._need - a._need);
+  for (const cue of ordered) {
+    let current = 0;
+    for (let k = cue._localStart; k < cue._localEnd; k++) {
+      current += widths[k] || 0;
+    }
+    if (current + 0.5 < cue._need) {
+      const target = Math.min(columns - 1, cue._localEnd - 1);
+      widths[target] = (widths[target] || 0) + (cue._need - current);
+    }
+  }
+  return { widths, lanes: groupLanes };
+}
+
+function buildCompactLayout(episode, showOriginal, onlyChanged, showTags) {
+  const lanes = { en: [], lat: [], es: [], result: [] };
+  const widths = [];
+  const rows = episode.rows || [];
+  for (const row of rows) {
+    if (onlyChanged && !row.changed) continue;
+    const group = buildCompactGroup(row, showOriginal, showTags);
+    if (!group) continue;
+    if (widths.length) widths.push(GROUP_GAP_PX);
+    const offset = widths.length;
+    for (const width of group.widths) widths.push(width);
+    for (const lane of LANES) {
+      for (const cue of group.lanes[lane]) {
+        lanes[lane].push({
+          ...cue,
+          _startCol: offset + cue._localStart,
+          _endCol: offset + cue._localEnd,
+        });
+      }
+    }
+  }
+  if (!widths.length) return null;
+  const template = widths.map(w => `${w.toFixed(3)}px`).join(" ");
+  const totalWidth = widths.reduce((sum, w) => sum + w, 0);
+  return { lanes, template, totalWidth };
+}
+
+/* ---------- timeline layout ---------- */
+function compressTimelineGaps(lanes) {
+  const intervals = [];
+  for (const lane of LANES) {
+    for (const cue of lanes[lane]) intervals.push([cue._ls, cue._le]);
+  }
+  if (!intervals.length) return;
+  intervals.sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const [start, end] of intervals) {
+    const last = merged[merged.length - 1];
+    if (!last || start > last[1]) merged.push([start, end]);
+    else last[1] = Math.max(last[1], end);
+  }
+  const gaps = [];
+  if (merged.length && merged[0][0] > TIMELINE_GAP_THRESHOLD_MS) {
+    gaps.push([0, merged[0][0]]);
+  }
+  for (let i = 1; i < merged.length; i++) {
+    const gs = merged[i - 1][1];
+    const ge = merged[i][0];
+    if (ge - gs > TIMELINE_GAP_THRESHOLD_MS) gaps.push([gs, ge]);
+  }
+  if (!gaps.length) return;
+  const mapTime = (time) => {
+    let shift = 0;
+    for (const [gs, ge] of gaps) {
+      if (time <= gs) break;
+      if (time >= ge) shift += (ge - gs - TIMELINE_GAP_KEEP_MS);
+      else shift += (time - gs) - TIMELINE_GAP_KEEP_MS * ((time - gs) / (ge - gs));
+    }
+    return time - shift;
+  };
+  for (const lane of LANES) {
+    for (const cue of lanes[lane]) {
+      cue._ls = mapTime(cue._ls);
+      cue._le = mapTime(cue._le);
+    }
+  }
+}
+
+function buildTimelineLayout(episode, showOriginal, onlyChanged, compressGaps) {
   const lanes = { en: [], lat: [], es: [], result: [] };
   const rows = episode.rows || [];
   for (const row of rows) {
@@ -203,92 +410,86 @@ function buildLaneCues(episode, onlyChanged, showOriginal) {
       const sourceLane = lane === "result" && showOriginal ? "es" : lane;
       const cues = (row.cells && row.cells[sourceLane]) || [];
       for (const cue of cues) {
+        const start = Number(cue.start_ms) || 0;
+        let end = Number(cue.end_ms) || start;
+        if (end <= start) end = start + 100;
         lanes[lane].push({
           ...cue,
           changed: !!row.changed,
           reason: row.reason || null,
+          _ls: start,
+          _le: end,
         });
       }
     }
   }
-  if (!onlyChanged) {
-    for (const lane of LANES) {
-      for (const cue of lanes[lane]) {
-        const start = Number(cue.start_ms) || 0;
-        let end = Number(cue.end_ms) || start;
-        if (end <= start) end = start + 100;
-        cue._ls = start;
-        cue._le = end;
-      }
-    }
-    return lanes;
-  }
+  if (compressGaps) compressTimelineGaps(lanes);
 
-  // Compressed mode: place each changed row right after the previous one,
-  // preserving relative timing between cues inside the row.
-  for (const lane of LANES) lanes[lane].length = 0;
-  let offset = 0;
-  for (const row of rows) {
-    if (!row.changed) continue;
-    const rowStart = Number(row.start_ms) || 0;
-    const rowEnd = Number(row.end_ms) || rowStart;
-    const duration = Math.max(0, rowEnd - rowStart);
-    const shift = offset - rowStart;
-    for (const lane of LANES) {
-      const sourceLane = lane === "result" && showOriginal ? "es" : lane;
-      const cues = (row.cells && row.cells[sourceLane]) || [];
-      for (const cue of cues) {
-        const start = Number(cue.start_ms) || rowStart;
-        let end = Number(cue.end_ms) || start;
-        if (end <= start) end = start + 100;
-        const ls = Math.max(offset, start + shift);
-        const le = Math.max(ls, end + shift);
-        lanes[lane].push({
-          ...cue,
-          changed: true,
-          reason: row.reason || null,
-          _ls: ls,
-          _le: le,
-        });
-      }
-    }
-    offset += duration + COMPRESS_GAP_MS;
-  }
-  return lanes;
-}
-
-function renderTimeline(lanes) {
-  const boundaries = new Set([0]);
+  const boundarySet = new Set([0]);
   for (const lane of LANES) {
     for (const cue of lanes[lane]) {
-      boundaries.add(cue._ls);
-      boundaries.add(cue._le);
+      boundarySet.add(cue._ls);
+      boundarySet.add(cue._le);
     }
   }
-  const times = Array.from(boundaries).sort((a, b) => a - b);
-  const colWidths = [];
+  const times = Array.from(boundarySet).sort((a, b) => a - b);
+  const widths = [];
   for (let i = 0; i < times.length - 1; i++) {
-    colWidths.push(Math.max(0.01, (times[i + 1] - times[i]) * PX_PER_MS));
+    widths.push(Math.max(0.01, (times[i + 1] - times[i]) * PX_PER_MS));
   }
-  const template = colWidths.map(w => `${w.toFixed(3)}px`).join(" ");
-  const totalWidth = colWidths.reduce((sum, w) => sum + w, 0);
+  if (!widths.length) return null;
   const indexByTime = new Map();
-  times.forEach((ms, idx) => indexByTime.set(ms, idx + 1));
-  el("timeline-content").style.width = `${Math.max(1, totalWidth)}px`;
+  times.forEach((ms, idx) => indexByTime.set(ms, idx));
+  for (const lane of LANES) {
+    for (const cue of lanes[lane]) {
+      cue._startCol = indexByTime.get(cue._ls) || 0;
+      cue._endCol = Math.max(cue._startCol + 1, indexByTime.get(cue._le) || 0);
+    }
+  }
+  const template = widths.map(w => `${w.toFixed(3)}px`).join(" ");
+  const totalWidth = widths.reduce((sum, w) => sum + w, 0);
+  return { lanes, template, totalWidth };
+}
 
+/* ---------- shared grid renderer ---------- */
+function appendCueBox(grid, cue, lane, showTags) {
+  const div = document.createElement("div");
+  div.className = "cue";
+  const changed = lane === "result" && !!cue.changed;
+  if (changed) div.classList.add("changed");
+  div.style.gridColumn = `${cue._startCol + 1} / ${cue._endCol + 1}`;
+  div.style.gridRow = String((cue._row || 0) + 1);
+  div.title = cueTitle(cue, changed, cue.reason);
+  const textDiv = document.createElement("div");
+  textDiv.className = "cue-text";
+  textDiv.textContent = showTags ? (cue.raw || "") : (cue.text || "");
+  const timeDiv = document.createElement("div");
+  timeDiv.className = "cue-time";
+  timeDiv.textContent = `${fmtCueTime(cue.start_ms)} → ${fmtCueTime(cue.end_ms)}`;
+  div.appendChild(textDiv);
+  div.appendChild(timeDiv);
+  grid.appendChild(div);
+}
+
+function renderGrids(lanes, template, totalWidth, mode) {
+  const content = el("timeline-content");
+  content.dataset.mode = mode;
+  content.style.width = `${Math.max(1, totalWidth + CONTENT_EXTRA_X)}px`;
+  const showTags = el("show-tags").checked;
   for (const lane of LANES) {
     const grid = el(`grid-${lane}`);
     grid.innerHTML = "";
     grid.style.gridTemplateColumns = template;
-    const cues = lanes[lane].slice().sort((a, b) => a._ls - b._ls || b._le - a._le);
+    const cues = lanes[lane].slice()
+      .sort((a, b) => a._startCol - b._startCol || b._endCol - a._endCol);
     const rowEnds = [];
     for (const cue of cues) {
-      let row = rowEnds.findIndex(end => cue._ls >= end);
+      let row = rowEnds.findIndex(end => cue._startCol >= end);
       if (row < 0) {
         row = rowEnds.length;
-        rowEnds.push(cue._le);
+        rowEnds.push(cue._endCol);
       } else {
-        rowEnds[row] = cue._le;
+        rowEnds[row] = cue._endCol;
       }
       cue._row = row;
     }
@@ -299,28 +500,16 @@ function renderTimeline(lanes) {
       grid.appendChild(placeholder);
       continue;
     }
-    for (const cue of cues) {
-      const startCol = indexByTime.get(cue._ls);
-      const endCol = indexByTime.get(cue._le);
-      const div = document.createElement("div");
-      div.className = "cue";
-      const changed = lane === "result" && cue.changed;
-      if (changed) div.classList.add("changed");
-      div.style.gridColumn = `${startCol} / ${endCol}`;
-      div.style.gridRow = String((cue._row || 0) + 1);
-      div.title = cueTitle(cue, changed, cue.reason);
-      const textDiv = document.createElement("div");
-      textDiv.className = "cue-text";
-      textDiv.textContent = el("show-tags").checked
-        ? (cue.raw || "") : (cue.text || "");
-      const timeDiv = document.createElement("div");
-      timeDiv.className = "cue-time";
-      timeDiv.textContent = `${fmtCueTime(cue.start_ms)} → ${fmtCueTime(cue.end_ms)}`;
-      div.appendChild(textDiv);
-      div.appendChild(timeDiv);
-      grid.appendChild(div);
-    }
+    for (const cue of cues) appendCueBox(grid, cue, lane, showTags);
   }
+}
+
+function getViewMode() {
+  return el("view-mode").value || "compact";
+}
+
+function updateModeControls() {
+  el("compress-wrap").hidden = getViewMode() !== "timeline";
 }
 
 function renderEpisode(resetScroll) {
@@ -328,6 +517,7 @@ function renderEpisode(resetScroll) {
   if (!episode) return;
   const showOriginal = el("res-original").checked;
   const onlyChanged = el("only-changed").checked;
+  const mode = getViewMode();
   const stats = episode.stats || { rows: 0, changed: 0 };
   let statsText = t("{changed} changed of {total} rows", {
     changed: stats.changed || 0,
@@ -344,9 +534,13 @@ function renderEpisode(resetScroll) {
   el("stats").textContent = statsText;
   showWarnings(episode.warnings || []);
 
-  const lanes = buildLaneCues(episode, onlyChanged, showOriginal);
-  const totalCues = LANES.reduce((sum, lane) => sum + lanes[lane].length, 0);
-  if (!totalCues) {
+  const layout = mode === "compact"
+    ? buildCompactLayout(episode, showOriginal, onlyChanged, el("show-tags").checked)
+    : buildTimelineLayout(
+      episode, showOriginal, onlyChanged, el("compress-gaps").checked);
+  const totalCues = layout
+    ? LANES.reduce((sum, lane) => sum + layout.lanes[lane].length, 0) : 0;
+  if (!layout || !totalCues) {
     hideTimeline();
     el("empty").hidden = false;
     el("empty").textContent = (episode.rows || []).length
@@ -355,7 +549,7 @@ function renderEpisode(resetScroll) {
   }
   const scrollEl = el("timeline");
   const prevScroll = scrollEl.scrollLeft;
-  renderTimeline(lanes);
+  renderGrids(layout.lanes, layout.template, layout.totalWidth, mode);
   el("empty").hidden = true;
   scrollEl.hidden = false;
   if (resetScroll) scrollEl.scrollLeft = 0;
@@ -444,6 +638,7 @@ async function onSourceChange() {
 
 async function boot() {
   await initI18n();
+  updateModeControls();
   let st;
   try {
     st = await api().ui_state();
@@ -487,6 +682,13 @@ document.addEventListener("DOMContentLoaded", () => {
     const idx = Number(e.target.value);
     if (Number.isFinite(idx)) loadEpisode(idx, false);
   });
+  el("view-mode").addEventListener("change", () => {
+    updateModeControls();
+    if (state.episode) renderEpisode(true);
+  });
+  el("compress-gaps").addEventListener("change", () => {
+    if (state.episode) renderEpisode(true);
+  });
   el("only-changed").addEventListener("change", () => {
     if (state.episode) renderEpisode(true);
   });
@@ -497,12 +699,11 @@ document.addEventListener("DOMContentLoaded", () => {
     if (state.episode) renderEpisode(false);
   });
 
-  // With no vertical overflow, translate the wheel to horizontal scrolling.
   const timeline = el("timeline");
   timeline.addEventListener("wheel", e => {
-    if (timeline.scrollHeight <= timeline.clientHeight + 1
-        && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-      timeline.scrollLeft += e.deltaY;
+    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (delta !== 0) {
+      timeline.scrollLeft += delta;
       e.preventDefault();
     }
   }, { passive: false });

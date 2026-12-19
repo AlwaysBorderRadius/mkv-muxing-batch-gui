@@ -14,6 +14,16 @@
     <select id="ep" title="Choose an episode" data-i18n-title="Choose an episode"></select>
     <button id="next-ep" title="Next episode" data-i18n-title="Next episode">&#9654;</button>
     <button id="reload" title="Reload current episode" data-i18n-title="Reload current episode">&#8635; <span data-i18n="Reload">Reload</span></button>
+    <label title="Switch between compact table and timeline" data-i18n-title="Switch between compact table and timeline">
+      <span data-i18n="View:">View:</span>
+      <select id="view-mode">
+        <option value="compact" data-i18n="Compact table">Compact table</option>
+        <option value="timeline" data-i18n="Timeline">Timeline</option>
+      </select>
+    </label>
+    <label id="compress-wrap" title="Hide long silent gaps in timeline" data-i18n-title="Hide long silent gaps in timeline" hidden>
+      <input type="checkbox" id="compress-gaps" checked> <span data-i18n="Compress gaps">Compress gaps</span>
+    </label>
     <span class="spacer"></span>
     <label title="Show only rows where Result differs from ES" data-i18n-title="Show only rows where Result differs from ES"><input type="checkbox" id="only-changed"> <span data-i18n="Only changed">Only changed</span></label>
     <label title="Show raw ASS codes instead of plain text" data-i18n-title="Show raw ASS codes instead of plain text"><input type="checkbox" id="show-tags"> <span data-i18n="Show ASS tags">Show ASS tags</span></label>
