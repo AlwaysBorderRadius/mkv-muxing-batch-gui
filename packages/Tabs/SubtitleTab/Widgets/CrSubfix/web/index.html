@@ -23,7 +23,6 @@
         <button id="cancel-correct" hidden title="Cancel running correction" data-i18n-title="Cancel running correction"><span data-i18n="Cancel">Cancel</span></button>
         <button id="mux" disabled title="Append the corrected track to a copy of the MKV with mkvmerge" data-i18n-title="Append the corrected track to a copy of the MKV with mkvmerge"><span data-i18n="Mux…">Mux…</span></button>
       </div>
-      <label title="Show optional reference lane (never sent to the model)" data-i18n-title="Show optional reference lane (never sent to the model)"><input type="checkbox" id="show-ref"> <span>REF</span></label>
       <span class="spacer"></span>
       <button id="provider-toggle" class="provider-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" title="Open model and API settings" data-i18n-title="Open model and API settings">Model and API &#9662;</button>
     </div>
@@ -177,28 +176,33 @@
         </div>
         <div id="grid-es" class="lane-grid"></div>
       </section>
-      <section class="panel panel-result" data-lane="result">
-        <div class="panel-head">
-          <span class="lane-chip">RESULT</span>
-          <select id="sel-result" title="Result preview source (optional)" data-i18n-title="Result preview source (optional)"></select>
-        </div>
-        <div id="grid-result" class="lane-grid"></div>
-      </section>
-      <section id="panel-ref" class="panel panel-ref" data-lane="ref" hidden>
-        <div class="panel-head">
-          <span class="lane-chip">REF</span>
-          <select id="sel-ref" title="Reference subtitle source (not sent to the model)" data-i18n-title="Reference subtitle source (not sent to the model)"></select>
-          <select id="ref-compare" class="ref-compare" title="Compare reference against this lane" data-i18n-title="Compare reference against this lane">
-            <option value="es" data-i18n="vs ES">vs ES</option>
-            <option value="result" data-i18n="vs Result" selected>vs Result</option>
-          </select>
-        </div>
-        <div id="grid-ref" class="lane-grid"></div>
-      </section>
+      <div id="result-panels" class="lane-group"></div>
+      <div id="add-row-slot" class="add-row-slot" hidden>
+        <button id="add-row-btn" class="add-row-btn" type="button" title="Add result or reference row" data-i18n-title="Add result or reference row" aria-label="Add result or reference row" data-i18n-aria="Add result or reference row">+</button>
+      </div>
+      <div id="ref-panels" class="lane-group"></div>
     </div>
   </div>
 </div>
 <div id="stack-popover" class="stack-popover" hidden></div>
+<div id="add-row-modal" class="modal-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="add-row-title">
+    <div class="modal-head">
+      <strong id="add-row-title" data-i18n="Add row">Add row</strong>
+      <button id="add-row-close" type="button" class="modal-close" title="Close" data-i18n-title="Close" aria-label="Close" data-i18n-aria="Close">&times;</button>
+    </div>
+    <div class="modal-actions">
+      <button id="add-result-option" type="button" class="modal-choice">
+        <span class="choice-title" data-i18n="Another result">Another result</span>
+        <span class="choice-desc" data-i18n="New Result row with its own model and reasoning effort">New Result row with its own model and reasoning effort</span>
+      </button>
+      <button id="add-ref-option" type="button" class="modal-choice">
+        <span class="choice-title" data-i18n="Reference">Reference</span>
+        <span class="choice-desc" data-i18n="Reference row: file, embedded track or generated result">Reference row: file, embedded track or generated result</span>
+      </button>
+    </div>
+  </div>
+</div>
 <script src="app.js"></script>
 </body>
 </html>

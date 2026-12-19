@@ -787,8 +787,21 @@ def correct_cues(
                 pending = {future for future, _ in futures}
                 while pending:
                     if cancel and cancel():
-                        for future in pending:
+                        pending_now = set(pending)
+                        for future in pending_now:
                             future.cancel()
+                        # Wait for in-flight workers so no HTTP call outlives the
+                        # cancellation and a retry cannot overlap with it.
+                        for future in pending_now:
+                            if future.cancelled():
+                                continue
+                            try:
+                                future.result()
+                            except Exception:  # noqa: BLE001 - cancellation cleanup
+                                _log.debug(
+                                    "cr-subfix cancelled worker finished",
+                                    exc_info=True,
+                                )
                         raise ProviderCancelled("cancelled")
                     done, pending = wait(
                         pending,

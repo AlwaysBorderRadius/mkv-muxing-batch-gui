@@ -1,7 +1,7 @@
 /* Read-only 4-lane ES-ES viewer: compact table (default) and timeline mode. */
 const api = () => window.pywebview.api;
-const CORE_LANES = ["en", "lat", "es", "result"];
-const LANES = [...CORE_LANES, "ref"];
+const BASE_LANES = ["en", "lat", "es"];
+const REASONING_CHOICES = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "auto"];
 const PX_PER_MS = 0.06; // timeline: 60 px per second
 const SNAP_MS = 220; // compact table: merge nearby cue boundaries
 const MIN_COMPACT_COL_PX = 44;
@@ -93,16 +93,21 @@ const state = {
   modelsLoading: false,
   modelsError: "",
   modelSearch: "",
-  correction: { status: "idle", progress: {} },
-  mux: { status: "idle", pct: 0 },
-  reference: { kind: "", label: "", path: "", source: "", cues: 0, error: "" },
-  showRef: false,
-  refCompare: "result",
-  corrPartialRev: 0,
-  baseEpisode: null,
-  refSeq: 0,
-  corrSeq: 0,
-  muxSeq: 0,
+  variants: {},
+  running: {},
+  variantErrors: {},
+  mux: { status: "idle", pct: 0, key: "", label: "", out_path: "", report_json: "", report_md: "", error: "" },
+  rows: {
+    results: [{ id: "r1", primary: true, model: "", reasoning: "none" }],
+    refs: [],
+  },
+  refCells: {},
+  panelEls: { results: {}, refs: {} },
+  rowSeq: { result: 1, ref: 0 },
+  workTimer: null,
+  workSeq: 0,
+  cancelling: false,
+  cancellingKeys: [],
   providerBusy: false,
 };
 
@@ -558,6 +563,7 @@ async function fetchModels(force = false) {
     state.modelsLoading = false;
     renderModelList();
     updateProviderSummary();
+    if (state.episode) renderEpisode(false);
     updateActionButtons();
   }
 }
@@ -587,11 +593,7 @@ async function selectModel(modelId) {
     if (res && res.provider) state.provider = res.provider;
     showWarnings([]);
     fillProvider();
-    if (state.episode && state.episode.corrected) {
-      showNotice(t("Model changed. Press Correct to re-run with {model} using the new model.", {
-        model: modelId,
-      }));
-    }
+    onProviderChanged();
   } finally {
     state.providerBusy = false;
     updateActionButtons();
@@ -630,17 +632,26 @@ async function toggleFavorite(modelId) {
 }
 
 function updateActionButtons() {
-  const corr = state.correction || { status: "idle" };
-  const mux = state.mux || { status: "idle" };
-  const runningCorr = corr.status === "running";
-  const runningMux = mux.status === "running";
-  const ready = corr.status === "ready";
+  const running = Object.keys(state.running || {}).length > 0;
+  const muxRunning = !!(state.mux && state.mux.status === "running");
   const hasEpisode = !!state.episode && state.ep >= 0;
   const hasKey = !!(state.provider && state.provider.hasKey);
-  const busy = runningCorr || runningMux || state.providerBusy;
+  const busy = running || muxRunning || state.providerBusy;
   const paygoEnv = !!state.provider && state.provider.allowPaygoSource === "env";
-  el("correct").disabled = !hasEpisode || !hasKey || busy;
-  el("cancel-correct").hidden = !runningCorr;
+  let pending = false;
+  let primaryReady = false;
+  if (hasEpisode) {
+    const results = state.rows.results;
+    pending = results.some(row => {
+      if (row.primary && !(state.provider && state.provider.model)) return false;
+      const data = rowVariantData(row);
+      return data.status === "pending" || data.status === "error";
+    });
+    primaryReady = results.length > 0 && rowVariantData(results[0]).status === "ready";
+  }
+  el("correct").disabled = !hasEpisode || !hasKey || busy || !pending;
+  el("cancel-correct").hidden = !running;
+  el("cancel-correct").disabled = !!state.cancelling;
   el("provider-panel").classList.toggle("busy", busy);
   el("model-search").disabled = busy;
   el("models-refresh").disabled = busy || state.modelsLoading;
@@ -649,7 +660,8 @@ function updateActionButtons() {
   el("api-key-input").disabled = busy;
   el("api-key-save").disabled = busy;
   el("api-key-clear").disabled = busy;
-  el("mux").disabled = !hasEpisode || !ready || busy;
+  el("mux").disabled = !primaryReady || busy;
+  el("add-row-btn").disabled = !hasEpisode || busy;
 }
 
 async function saveApiKey() {
@@ -735,9 +747,7 @@ async function onReasoningChange() {
     }
     if (res && res.provider) state.provider = res.provider;
     fillProvider();
-    if (state.episode && state.episode.corrected) {
-      showNotice(t("Reasoning setting changed. Press Correct to re-run with the new setting."));
-    }
+    onProviderChanged();
   } finally {
     state.providerBusy = false;
     updateActionButtons();
@@ -771,20 +781,13 @@ async function onPaygoChange() {
   }
 }
 
-function setCorrectionState(correction) {
-  state.correction = correction || { status: "idle", progress: {} };
-  updateActionButtons();
-}
-
 function fillSources() {
-  for (const lane of CORE_LANES) {
+  for (const lane of BASE_LANES) {
     const select = el(`sel-${lane}`);
     select.innerHTML = "";
     const none = document.createElement("option");
     none.value = "";
-    none.textContent = lane === "result"
-      ? t("Same as ES (no result source)")
-      : t("(not selected)");
+    none.textContent = t("(not selected)");
     select.appendChild(none);
     for (const source of state.sources) {
       const option = document.createElement("option");
@@ -797,173 +800,773 @@ function fillSources() {
     select.value = selected;
     if (select.value !== selected) select.value = "";
   }
-  fillReferenceSelect();
 }
 
 function readSelection() {
-  const out = {};
-  for (const lane of CORE_LANES) out[lane] = el(`sel-${lane}`).value || "";
+  const out = { en: "", lat: "", es: "", result: "" };
+  for (const lane of BASE_LANES) out[lane] = el(`sel-${lane}`).value || "";
   return out;
 }
 
-/* ---------- optional reference lane ---------- */
+/* ---------- rows, variants and reference helpers ---------- */
 function baseName(path) {
   const text = String(path || "");
   const parts = text.split(/[\\/]/);
   return parts[parts.length - 1] || text;
 }
 
-function applyReferencePanelVisibility() {
-  const panel = el("panel-ref");
-  if (panel) panel.hidden = !state.showRef;
-  const toggle = el("show-ref");
-  if (toggle) toggle.checked = !!state.showRef;
+function rawToPlain(raw) {
+  return String(raw || "")
+    .replace(/\{[^}]*\}/g, "")
+    .replace(/\\[Nn]/g, "\n")
+    .replace(/\\h/g, " ")
+    .replace(/\u00a0/g, " ");
 }
 
-function fillReferenceSelect() {
-  const select = el("sel-ref");
-  if (!select) return;
-  select.innerHTML = "";
-  const addOption = (value, text, title) => {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = text;
-    if (title) option.title = title;
-    select.appendChild(option);
+function formatElapsed(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+function reasoningLabel(value) {
+  const key = String(value || "none");
+  if (key === "none") return t("None");
+  if (key === "minimal") return t("Minimal");
+  if (key === "low") return t("Low");
+  if (key === "medium") return t("Medium");
+  if (key === "high") return t("High");
+  if (key === "xhigh") return t("Extra high");
+  if (key === "max") return t("Max");
+  if (key === "auto") return t("Model default");
+  return key;
+}
+
+function modelName(id) {
+  const found = (state.models || []).find(model => model.id === id);
+  return found ? (found.name || found.id) : String(id || "");
+}
+
+function variantKey(model, reasoning) {
+  return `${model || ""}|${reasoning || ""}`;
+}
+
+function rowConfig(row) {
+  if (row.primary) {
+    return {
+      model: state.provider.model || "",
+      reasoning: state.provider.reasoningEffort || "none",
+    };
+  }
+  return {
+    model: row.model || state.provider.model || "",
+    reasoning: row.reasoning || "none",
   };
-  addOption("", t("(no reference)"));
-  const ref = state.reference || {};
-  if (ref.kind === "file" && ref.path) {
-    addOption("file:" + ref.path, t("File: {name}", { name: baseName(ref.path) }));
-  }
-  for (const source of state.sources) {
-    addOption(
-      source.id,
-      source.label,
-      `${source.language_code || ""} ${source.codec || ""}`.trim(),
-    );
-  }
-  addOption("__file__", t("Choose file…"));
-  let selected = "";
-  if (ref.kind === "file" && ref.path) selected = "file:" + ref.path;
-  else if (ref.kind === "embedded" && ref.source) selected = ref.source;
-  select.value = selected;
-  if (select.value !== selected) select.value = "";
-  const compare = el("ref-compare");
-  if (compare) compare.value = state.refCompare || "result";
 }
 
-function isStaleRefRequest(ctx) {
-  return state.ep !== ctx.ep || state.seq !== ctx.seq || state.refSeq !== ctx.refSeq;
+function comboLabel(cfg) {
+  return `${modelName(cfg.model) || cfg.model || "?"} · ${reasoningLabel(cfg.reasoning)}`;
 }
 
-function syncReferenceToBase() {
-  if (!state.baseEpisode || !state.episode) return;
-  const baseRows = state.baseEpisode.rows || [];
-  const rows = state.episode.rows || [];
-  if (baseRows.length !== rows.length) return;
-  rows.forEach((row, index) => {
-    baseRows[index].cells = baseRows[index].cells || {};
-    baseRows[index].cells.ref = ((row.cells && row.cells.ref) || []).map(
-      cue => ({ ...cue }),
-    );
+function rowVariantData(row) {
+  const cfg = rowConfig(row);
+  const key = variantKey(cfg.model, cfg.reasoning);
+  if (!cfg.model) return { status: "pending", cfg, key, changes: [] };
+  const running = (state.running || {})[key];
+  if (running) {
+    const changes = running.partial && Array.isArray(running.partial.changes)
+      ? running.partial.changes : [];
+    return { status: "running", cfg, key, running, changes };
+  }
+  const variant = (state.variants || {})[key];
+  if (variant) {
+    return { status: "ready", cfg, key, variant, changes: variant.changes || [] };
+  }
+  const error = (state.variantErrors || {})[key];
+  if (error) return { status: "error", cfg, key, error, changes: [] };
+  return { status: "pending", cfg, key, changes: [] };
+}
+
+function resultLaneId(row) {
+  return `result-${row.id}`;
+}
+
+function refLaneId(row) {
+  return `ref-${row.id}`;
+}
+
+function getLaneIds() {
+  return [
+    ...BASE_LANES,
+    ...(state.rows.results || []).map(resultLaneId),
+    ...(state.rows.refs || []).map(refLaneId),
+  ];
+}
+
+function changesMap(changes) {
+  const map = new Map();
+  for (const change of changes || []) map.set(Number(change.id), change);
+  return map;
+}
+
+function buildResultCells(esCells, changeMap) {
+  return (esCells || []).map(cue => {
+    const change = changeMap.get(Number(cue.idx));
+    if (!change) return { ...cue };
+    const plain = change.fixed_plain !== undefined
+      ? change.fixed_plain
+      : rawToPlain(change.es);
+    return {
+      ...cue,
+      raw: change.es || "",
+      text: plain || "",
+      changed: true,
+      reason: change.reason || "",
+    };
   });
 }
 
-function applyReferenceResponse(res) {
-  if (!res) return;
-  if (res.error) {
-    showWarnings([res.error]);
-    fillReferenceSelect();
-    return;
-  }
-  if (res.reference) state.reference = res.reference;
-  if (res.episode && state.episode) {
-    const running = state.correction && state.correction.status === "running";
-    if (!running || state.corrPartialRev === 0) {
-      state.episode = res.episode;
-    } else if ((res.episode.rows || []).length === (state.episode.rows || []).length) {
-      res.episode.rows.forEach((row, index) => {
-        state.episode.rows[index].cells = state.episode.rows[index].cells || {};
-        state.episode.rows[index].cells.ref = ((row.cells && row.cells.ref) || []).map(
-          cue => ({ ...cue }),
-        );
-      });
+function mapRefCellsToRows(rows, cells) {
+  const mapped = (rows || []).map(() => []);
+  const orphans = [];
+  for (const cell of cells || []) {
+    const start = Number(cell.start_ms) || 0;
+    const end = Number(cell.end_ms) || start;
+    let best = -1;
+    let bestOverlap = 0;
+    for (let i = 0; i < (rows || []).length; i++) {
+      const row = rows[i];
+      const rowStart = Number(row.start_ms) || 0;
+      const rowEnd = Number(row.end_ms) || rowStart;
+      const overlap = Math.min(end, rowEnd) - Math.max(start, rowStart);
+      if (overlap > bestOverlap) {
+        bestOverlap = overlap;
+        best = i;
+      }
     }
-  } else if (res.episode && !state.episode) {
-    state.episode = res.episode;
+    if (best < 0) {
+      let bestDistance = null;
+      for (let i = 0; i < (rows || []).length; i++) {
+        const row = rows[i];
+        const rowStart = Number(row.start_ms) || 0;
+        const rowEnd = Number(row.end_ms) || rowStart;
+        let distance = 0;
+        if (end <= rowStart) distance = rowStart - end;
+        else if (start >= rowEnd) distance = start - rowEnd;
+        if (distance <= 500 && (bestDistance === null || distance < bestDistance)) {
+          bestDistance = distance;
+          best = i;
+        }
+      }
+    }
+    if (best >= 0) mapped[best].push(cell);
+    else orphans.push(cell);
   }
-  state.showRef = !!(state.reference && state.reference.kind);
-  syncReferenceToBase();
-  fillReferenceSelect();
-  applyReferencePanelVisibility();
-  if (state.episode) renderEpisode(false);
+  const sortCells = (a, b) =>
+    (Number(a.start_ms) || 0) - (Number(b.start_ms) || 0)
+    || (Number(a.end_ms) || 0) - (Number(b.end_ms) || 0)
+    || (Number(a.idx) || 0) - (Number(b.idx) || 0);
+  for (const list of mapped) list.sort(sortCells);
+  orphans.sort(sortCells);
+  return { mapped, orphans };
 }
 
-async function onReferenceSourceChange() {
-  if (state.ep < 0) return;
-  const select = el("sel-ref");
-  if (!select) return;
-  const value = select.value || "";
+function prepareViewRows(episode) {
+  const baseRows = episode.rows || [];
+  const resultInfos = (state.rows.results || []).map(row => {
+    const data = rowVariantData(row);
+    return {
+      row,
+      laneId: resultLaneId(row),
+      data,
+      map: changesMap(data.changes || []),
+    };
+  });
+  const refInfos = (state.rows.refs || []).map(row => {
+    const mapping = mapRefCellsToRows(baseRows, state.refCells[row.id] || []);
+    return {
+      row,
+      laneId: refLaneId(row),
+      mapped: mapping.mapped,
+      orphans: mapping.orphans,
+    };
+  });
+  const viewRows = baseRows.map((baseRow, rowIndex) => {
+    const esCells = (baseRow.cells && baseRow.cells.es) || [];
+    const cells = {
+      en: (baseRow.cells && baseRow.cells.en) || [],
+      lat: (baseRow.cells && baseRow.cells.lat) || [],
+      es: esCells,
+    };
+    const laneChanged = {};
+    const laneReason = {};
+    for (const info of resultInfos) {
+      const active = info.data.status === "ready" || info.data.status === "running";
+      const resultCells = active ? buildResultCells(esCells, info.map) : [];
+      cells[info.laneId] = resultCells;
+      const changed = active
+        && compareRowText(resultCells) !== compareRowText(esCells);
+      laneChanged[info.laneId] = changed;
+      if (changed) {
+        const reasons = [];
+        for (const cell of resultCells) {
+          if (cell.changed && cell.reason && !reasons.includes(cell.reason)) {
+            reasons.push(cell.reason);
+          }
+        }
+        if (reasons.length) laneReason[info.laneId] = reasons.join(", ");
+      }
+    }
+    for (const info of refInfos) {
+      const refCells = info.mapped[rowIndex] || [];
+      cells[info.laneId] = refCells;
+      laneChanged[info.laneId] = compareRowText(refCells)
+        !== compareRowText(esCells);
+    }
+    return {
+      start_ms: Number(baseRow.start_ms) || 0,
+      end_ms: Number(baseRow.end_ms) || Number(baseRow.start_ms) || 0,
+      cells,
+      laneChanged,
+      laneReason,
+      changed: resultInfos.some(info => laneChanged[info.laneId]),
+    };
+  });
+  const orphanRows = [];
+  for (const info of refInfos) {
+    for (const cell of info.orphans || []) {
+      const cells = { en: [], lat: [], es: [] };
+      const laneChanged = {};
+      for (const resInfo of resultInfos) {
+        cells[resInfo.laneId] = [];
+        laneChanged[resInfo.laneId] = false;
+      }
+      for (const refInfo of refInfos) {
+        const refCells = refInfo.laneId === info.laneId ? [cell] : [];
+        cells[refInfo.laneId] = refCells;
+        laneChanged[refInfo.laneId] = compareRowText(refCells)
+          !== compareRowText(cells.es);
+      }
+      orphanRows.push({
+        start_ms: Number(cell.start_ms) || 0,
+        end_ms: Number(cell.end_ms) || Number(cell.start_ms) || 0,
+        cells,
+        laneChanged,
+        laneReason: {},
+        changed: false,
+      });
+    }
+  }
+  if (orphanRows.length) {
+    viewRows.push(...orphanRows);
+    viewRows.sort((a, b) => (a.start_ms - b.start_ms) || (a.end_ms - b.end_ms));
+  }
+  return { rows: viewRows, resultInfos, refInfos };
+}
+
+function modelOptionsSignature() {
+  return (state.models || []).map(model => `${model.id}|${model.name || ""}`).join(",");
+}
+
+function fillModelOptions(select, selected) {
+  const signature = modelOptionsSignature();
+  if (select.dataset.signature !== signature) {
+    select.innerHTML = "";
+    const seen = new Set();
+    for (const model of state.models || []) {
+      if (seen.has(model.id)) continue;
+      seen.add(model.id);
+      const option = document.createElement("option");
+      option.value = model.id;
+      option.textContent = model.name || model.id;
+      select.appendChild(option);
+    }
+    if (selected && !seen.has(selected)) {
+      const option = document.createElement("option");
+      option.value = selected;
+      option.textContent = selected;
+      select.appendChild(option);
+    }
+    select.dataset.signature = signature;
+  }
+  if (selected && !Array.from(select.options).some(option => option.value === selected)) {
+    const option = document.createElement("option");
+    option.value = selected;
+    option.textContent = selected;
+    select.appendChild(option);
+  }
+  select.value = selected || "";
+}
+
+function fillEffortOptions(select, selected) {
+  if (!select.dataset.filled) {
+    select.innerHTML = "";
+    for (const value of REASONING_CHOICES) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = reasoningLabel(value);
+      select.appendChild(option);
+    }
+    select.dataset.filled = "1";
+  }
+  const value = selected || "none";
+  if (!Array.from(select.options).some(option => option.value === value)) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = reasoningLabel(value);
+    select.appendChild(option);
+  }
+  select.value = value;
+}
+
+function onRowConfigChanged(row) {
+  if (state.episode) renderEpisode(false);
+  updateActionButtons();
+}
+
+function ensureResultPanel(row) {
+  let panel = state.panelEls.results[row.id];
+  if (panel) return panel;
+  const laneId = resultLaneId(row);
+  const section = document.createElement("section");
+  section.className = "panel panel-result";
+  section.dataset.lane = laneId;
+  const head = document.createElement("div");
+  head.className = "panel-head";
+  const chip = document.createElement("span");
+  chip.className = "lane-chip";
+  head.appendChild(chip);
+  let modelSel = null;
+  let effortSel = null;
+  let combo = null;
+  if (row.primary) {
+    combo = document.createElement("span");
+    combo.className = "row-combo";
+    head.appendChild(combo);
+  } else {
+    modelSel = document.createElement("select");
+    modelSel.className = "row-model-select";
+    modelSel.title = t("Model");
+    fillModelOptions(modelSel, row.model);
+    modelSel.addEventListener("change", () => {
+      row.model = modelSel.value || "";
+      onRowConfigChanged(row);
+    });
+    effortSel = document.createElement("select");
+    effortSel.className = "row-effort-select";
+    effortSel.title = t("Reasoning:");
+    fillEffortOptions(effortSel, row.reasoning);
+    effortSel.addEventListener("change", () => {
+      row.reasoning = effortSel.value || "none";
+      onRowConfigChanged(row);
+    });
+    head.appendChild(modelSel);
+    head.appendChild(effortSel);
+  }
+  const status = document.createElement("span");
+  status.className = "row-status";
+  head.appendChild(status);
+  const actions = document.createElement("span");
+  actions.className = "row-actions";
+  const muxBtn = document.createElement("button");
+  muxBtn.type = "button";
+  muxBtn.className = "row-mux-btn";
+  muxBtn.textContent = t("Mux…");
+  muxBtn.title = t("Append this result to a copy of the MKV with mkvmerge");
+  muxBtn.addEventListener("click", event => {
+    event.stopPropagation();
+    onMuxRow(row);
+  });
+  actions.appendChild(muxBtn);
+  if (!row.primary) {
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "row-remove-btn";
+    removeBtn.textContent = "×";
+    removeBtn.title = t("Remove row");
+    removeBtn.setAttribute("aria-label", t("Remove row"));
+    removeBtn.addEventListener("click", event => {
+      event.stopPropagation();
+      removeResultRow(row.id);
+    });
+    actions.appendChild(removeBtn);
+  }
+  head.appendChild(actions);
+  const grid = document.createElement("div");
+  grid.id = `grid-${laneId}`;
+  grid.className = "lane-grid";
+  section.appendChild(head);
+  section.appendChild(grid);
+  panel = { rowId: row.id, laneId, section, chip, combo, modelSel, effortSel, status, actions, muxBtn, grid };
+  state.panelEls.results[row.id] = panel;
+  return panel;
+}
+
+function ensureRefPanel(row) {
+  let panel = state.panelEls.refs[row.id];
+  if (panel) return panel;
+  const laneId = refLaneId(row);
+  const section = document.createElement("section");
+  section.className = "panel panel-ref";
+  section.dataset.lane = laneId;
+  const head = document.createElement("div");
+  head.className = "panel-head";
+  const chip = document.createElement("span");
+  chip.className = "lane-chip";
+  head.appendChild(chip);
+  const sourceSel = document.createElement("select");
+  sourceSel.className = "ref-source-select";
+  sourceSel.title = t("Reference subtitle source");
+  sourceSel.addEventListener("change", () => onRefSourceChange(row));
+  head.appendChild(sourceSel);
+  const badge = document.createElement("span");
+  badge.className = "generated-badge";
+  badge.textContent = t("Generated");
+  badge.hidden = true;
+  head.appendChild(badge);
+  const status = document.createElement("span");
+  status.className = "row-status";
+  head.appendChild(status);
+  const actions = document.createElement("span");
+  actions.className = "row-actions";
+  const removeBtn = document.createElement("button");
+  removeBtn.type = "button";
+  removeBtn.className = "row-remove-btn";
+  removeBtn.textContent = "×";
+  removeBtn.title = t("Remove row");
+  removeBtn.setAttribute("aria-label", t("Remove row"));
+  removeBtn.addEventListener("click", event => {
+    event.stopPropagation();
+    removeRefRow(row.id);
+  });
+  actions.appendChild(removeBtn);
+  head.appendChild(actions);
+  const grid = document.createElement("div");
+  grid.id = `grid-${laneId}`;
+  grid.className = "lane-grid";
+  section.appendChild(head);
+  section.appendChild(grid);
+  panel = { rowId: row.id, laneId, section, chip, sourceSel, badge, status, actions, grid };
+  state.panelEls.refs[row.id] = panel;
+  return panel;
+}
+
+function refreshRefSelect(panel, row) {
+  const select = panel.sourceSel;
+  const variants = Object.values(state.variants || {}).sort((a, b) => {
+    return `${modelName(a.model)}|${a.reasoning}`.localeCompare(
+      `${modelName(b.model)}|${b.reasoning}`,
+    );
+  });
+  const parts = [
+    modelOptionsSignature(),
+    state.sources.map(source => source.id + "|" + source.label).join(","),
+    variants.map(v => v.key + "|" + modelName(v.model)).join(","),
+    row.source || "",
+  ];
+  const signature = parts.join(";");
+  if (select.dataset.signature !== signature) {
+    select.innerHTML = "";
+    const addOption = (value, text) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = text;
+      select.appendChild(option);
+    };
+    addOption("", t("(no reference)"));
+    if ((row.source || "").startsWith("file:")) {
+      const path = row.source.slice("file:".length);
+      addOption(row.source, t("File: {name}", { name: baseName(path) }));
+    }
+    for (const source of state.sources) {
+      addOption(source.id, source.label);
+    }
+    for (const variant of variants) {
+      addOption(
+        `variant:${variant.key}`,
+        `${t("Generated")} · ${modelName(variant.model)} · ${reasoningLabel(variant.reasoning)}`,
+      );
+    }
+    addOption("__file__", t("Choose file…"));
+    select.dataset.signature = signature;
+  }
+  const selected = row.source || "";
+  if (Array.from(select.options).some(option => option.value === selected)) {
+    select.value = selected;
+  } else {
+    select.value = "";
+  }
+  const generated = !!(row.info && row.info.generated);
+  panel.badge.hidden = !generated;
+  panel.status.textContent = row.error || (row.loading ? t("Loading…") : "");
+  panel.status.classList.toggle("error", !!row.error);
+  panel.status.title = row.error || "";
+}
+
+function syncLanePanels() {
+  const resultsHost = el("result-panels");
+  const refsHost = el("ref-panels");
+  const slot = el("add-row-slot");
+  const activeResultIds = new Set((state.rows.results || []).map(row => row.id));
+  const activeRefIds = new Set((state.rows.refs || []).map(row => row.id));
+  for (const id of Object.keys(state.panelEls.results)) {
+    if (!activeResultIds.has(id)) {
+      const panel = state.panelEls.results[id];
+      if (panel && panel.section && panel.section.parentNode) {
+        panel.section.parentNode.removeChild(panel.section);
+      }
+      delete state.panelEls.results[id];
+    }
+  }
+  for (const id of Object.keys(state.panelEls.refs)) {
+    if (!activeRefIds.has(id)) {
+      const panel = state.panelEls.refs[id];
+      if (panel && panel.section && panel.section.parentNode) {
+        panel.section.parentNode.removeChild(panel.section);
+      }
+      delete state.panelEls.refs[id];
+    }
+  }
+  for (const row of state.rows.results || []) {
+    const panel = ensureResultPanel(row);
+    resultsHost.appendChild(panel.section);
+  }
+  for (const row of state.rows.refs || []) {
+    const panel = ensureRefPanel(row);
+    refsHost.appendChild(panel.section);
+  }
+  if (slot) slot.hidden = !state.episode;
+}
+
+function updateResultHeaders() {
+  const results = state.rows.results || [];
+  results.forEach((row, index) => {
+    const panel = state.panelEls.results[row.id];
+    if (!panel) return;
+    panel.chip.textContent = `RESULT ${index + 1}`;
+    const data = rowVariantData(row);
+    const cfg = rowConfig(row);
+    if (panel.combo) {
+      panel.combo.textContent = comboLabel(cfg);
+      panel.combo.title = comboLabel(cfg);
+    }
+    if (panel.modelSel) {
+      fillModelOptions(panel.modelSel, row.model);
+      panel.modelSel.disabled = data.status === "running";
+    }
+    if (panel.effortSel) {
+      fillEffortOptions(panel.effortSel, row.reasoning);
+      panel.effortSel.disabled = data.status === "running";
+    }
+    let statusText = "";
+    let title = "";
+    if (data.status === "running") {
+      const progress = data.running.progress || {};
+      const pct = Math.max(0, Math.min(100, Math.round(Number(progress.pct) || 0)));
+      const started = Number(data.running.started_at || progress.started_at) || 0;
+      const elapsed = started > 0
+        ? formatElapsed(Date.now() / 1000 - started) : "0:00";
+      statusText = t("Generating… {pct}%", { pct })
+        + (progress.message ? ` · ${progress.message}` : "")
+        + ` (${elapsed})`;
+      title = statusText;
+    } else if (data.status === "ready") {
+      const variant = data.variant;
+      const stats = variant.stats || {};
+      const count = stats.changes != null ? stats.changes : (variant.changes || []).length;
+      statusText = t("{changes} changes", { changes: count });
+      if (variant.elapsed_s !== undefined && variant.elapsed_s !== null) {
+        statusText += ` · ${formatElapsed(variant.elapsed_s)}`;
+      }
+      if (variant.failed_blocks) {
+        statusText += ` · ⚠ ${variant.failed_blocks}`;
+      }
+      title = statusText;
+      if (variant.warnings && variant.warnings.length) {
+        title += "\n" + variant.warnings.join("\n");
+      }
+    } else if (data.status === "error") {
+      statusText = data.error || t("Error");
+      title = statusText;
+    } else {
+      statusText = t("Pending");
+      title = t("Press Correct to generate.");
+    }
+    panel.status.textContent = statusText;
+    panel.status.title = title;
+    panel.status.classList.toggle("error", data.status === "error");
+    const busy = !!state.providerBusy
+      || !!(state.mux && state.mux.status === "running")
+      || Object.keys(state.running || {}).length > 0;
+    panel.muxBtn.hidden = data.status !== "ready";
+    panel.muxBtn.disabled = busy || data.status !== "ready";
+  });
+}
+
+function updateRefHeaders() {
+  const refs = state.rows.refs || [];
+  refs.forEach((row, index) => {
+    const panel = state.panelEls.refs[row.id];
+    if (!panel) return;
+    panel.chip.textContent = `REF ${index + 1}`;
+    panel.sourceSel.disabled = !!row.loading;
+    refreshRefSelect(panel, row);
+  });
+}
+
+function updateLaneHeaders() {
+  updateResultHeaders();
+  updateRefHeaders();
+}
+
+function closeAddRowModal() {
+  const modal = el("add-row-modal");
+  if (modal) modal.hidden = true;
+}
+
+function openAddRowModal() {
+  if (!state.episode) return;
+  const modal = el("add-row-modal");
+  if (!modal) return;
+  modal.hidden = false;
+  const first = el("add-result-option");
+  if (first) first.focus();
+}
+
+function addResultRow() {
+  const id = `r${++state.rowSeq.result}`;
+  const model = (state.provider && state.provider.model)
+    || (state.models && state.models[0] && state.models[0].id) || "";
+  const reasoning = (state.provider && state.provider.reasoningEffort) || "none";
+  state.rows.results.push({ id, primary: false, model, reasoning });
+  closeAddRowModal();
+  if (state.episode) renderEpisode(false);
+  updateActionButtons();
+}
+
+function addRefRow() {
+  const id = `f${++state.rowSeq.ref}`;
+  state.rows.refs.push({
+    id,
+    source: "",
+    sourcePath: "",
+    info: { kind: "", label: "", path: "", source: "", key: "", generated: false, cues: 0, error: "" },
+    error: "",
+    loading: false,
+    reqSeq: 0,
+  });
+  state.refCells[id] = [];
+  closeAddRowModal();
+  if (state.episode) renderEpisode(false);
+  updateActionButtons();
+}
+
+function removeResultRow(id) {
+  const row = (state.rows.results || []).find(item => item.id === id);
+  if (!row || row.primary) return;
+  state.rows.results = state.rows.results.filter(item => item.id !== id);
+  const panel = state.panelEls.results[id];
+  if (panel && panel.section && panel.section.parentNode) {
+    panel.section.parentNode.removeChild(panel.section);
+  }
+  delete state.panelEls.results[id];
+  if (state.episode) renderEpisode(false);
+  updateActionButtons();
+}
+
+function removeRefRow(id) {
+  const row = (state.rows.refs || []).find(item => item.id === id);
+  if (!row) return;
+  state.rows.refs = state.rows.refs.filter(item => item.id !== id);
+  delete state.refCells[id];
+  const panel = state.panelEls.refs[id];
+  if (panel && panel.section && panel.section.parentNode) {
+    panel.section.parentNode.removeChild(panel.section);
+  }
+  delete state.panelEls.refs[id];
+  if (state.episode) renderEpisode(false);
+  updateActionButtons();
+}
+
+async function onRefSourceChange(row) {
+  const panel = state.panelEls.refs[row.id];
+  if (!panel) return;
+  const value = panel.sourceSel.value || "";
   if (value === "__file__") {
-    await chooseReferenceFile();
+    await chooseRefFile(row);
     return;
   }
   if (value.startsWith("file:")) return;
-  const ctx = { ep: state.ep, seq: state.seq, refSeq: ++state.refSeq };
-  let res;
-  try {
-    res = await api().ui_set_reference(state.ep, value);
-  } catch (e) {
-    if (!isStaleRefRequest(ctx)) {
-      showWarnings([String(e)]);
-      fillReferenceSelect();
-    }
-    return;
-  }
-  if (isStaleRefRequest(ctx)) return;
-  if (!res || res.error) {
-    showWarnings([(res && res.error) || t("Could not load reference.")]);
-    fillReferenceSelect();
-    return;
-  }
-  applyReferenceResponse(res);
+  await applyRefSource(row, value);
 }
 
-async function chooseReferenceFile() {
+async function applyRefSource(row, source) {
   if (state.ep < 0) return;
-  const ctx = { ep: state.ep, seq: state.seq, refSeq: ++state.refSeq };
+  const ep = state.ep;
+  const seq = state.seq;
+  row.reqSeq = (row.reqSeq || 0) + 1;
+  const req = row.reqSeq;
+  row.loading = true;
+  row.error = "";
+  updateRefHeaders();
   let res;
   try {
-    res = await api().ui_choose_reference_file(ctx.ep);
+    res = await api().ui_set_reference(ep, source);
   } catch (e) {
-    if (!isStaleRefRequest(ctx)) {
-      showWarnings([String(e)]);
-      fillReferenceSelect();
-    }
+    res = { error: String(e) };
+  }
+  if (state.ep !== ep || state.seq !== seq || row.reqSeq !== req
+      || !(state.rows.refs || []).includes(row)) return;
+  row.loading = false;
+  if (!res || res.error) {
+    row.error = (res && res.error) || t("Could not load reference.");
+    showWarnings([row.error]);
+    updateRefHeaders();
     return;
   }
-  if (isStaleRefRequest(ctx)) return;
-  if (!res || res.cancelled) {
-    fillReferenceSelect();
-    return;
-  }
-  if (res.error) {
-    showWarnings([res.error]);
-    fillReferenceSelect();
-    return;
-  }
-  applyReferenceResponse(res);
-}
-
-function onRefCompareChange() {
-  state.refCompare = el("ref-compare").value === "es" ? "es" : "result";
+  row.source = source || "";
+  row.sourcePath = "";
+  row.info = res.reference || {};
+  row.error = "";
+  state.refCells[row.id] = res.cues || [];
   if (state.episode) renderEpisode(false);
 }
 
-function onShowRefChange() {
-  state.showRef = el("show-ref").checked;
-  applyReferencePanelVisibility();
+async function chooseRefFile(row) {
+  if (state.ep < 0) return;
+  const ep = state.ep;
+  const seq = state.seq;
+  row.reqSeq = (row.reqSeq || 0) + 1;
+  const req = row.reqSeq;
+  row.loading = true;
+  updateRefHeaders();
+  let res;
+  try {
+    res = await api().ui_choose_reference_file(ep);
+  } catch (e) {
+    res = { error: String(e) };
+  }
+  if (state.ep !== ep || state.seq !== seq || row.reqSeq !== req
+      || !(state.rows.refs || []).includes(row)) return;
+  row.loading = false;
+  if (!res || res.cancelled) {
+    updateRefHeaders();
+    return;
+  }
+  if (res.error) {
+    row.error = res.error;
+    showWarnings([res.error]);
+    updateRefHeaders();
+    return;
+  }
+  const path = (res.reference && res.reference.path) || "";
+  row.source = path ? `file:${path}` : "";
+  row.sourcePath = path;
+  row.info = res.reference || {};
+  row.error = "";
+  state.refCells[row.id] = res.cues || [];
+  if (state.episode) renderEpisode(false);
 }
 
 function fillEpisodes() {
@@ -986,14 +1589,14 @@ function hideTimeline() {
   guideGroupBounds = new Map();
   hoverGuideKey = "";
   activeGuideGroups.clear();
-  for (const lane of LANES) {
-    const grid = el(`grid-${lane}`);
+  document.querySelectorAll(".lane-grid").forEach(grid => {
     grid.innerHTML = "";
     grid.style.gridTemplateColumns = "";
-  }
+  });
 }
 
 function renderError(message) {
+  closeAddRowModal();
   hideBar();
   hideTimeline();
   el("stats").textContent = "";
@@ -1037,17 +1640,6 @@ function compareRowText(cells) {
     .trim();
 }
 
-function rowRefChanged(row) {
-  const cells = (row && row.cells) || {};
-  const refCells = cells.ref || [];
-  let compareLane = state.refCompare === "es" ? "es" : "result";
-  const showOriginal = el("res-original") && el("res-original").checked;
-  if (compareLane === "result" && showOriginal) compareLane = "es";
-  const otherCells = cells[compareLane] || [];
-  return compareRowText(refCells) !== compareRowText(otherCells);
-}
-
-/* ---------- text measurements for the compact table ---------- */
 let _measureCtx = null;
 function measureCtx() {
   if (_measureCtx) return _measureCtx;
@@ -1115,21 +1707,22 @@ function clusterBoundaries(rawTimes, tolerance) {
 }
 
 function buildCompactGroup(row, rowIndex, showOriginal, showTags) {
-  const groupLanes = { en: [], lat: [], es: [], result: [], ref: [] };
-  const rowRefDiff = rowRefChanged(row);
+  const laneIds = getLaneIds();
+  const groupLanes = {};
+  for (const laneId of laneIds) groupLanes[laneId] = [];
   const timeSet = new Set();
-  for (const lane of LANES) {
-    const sourceLane = lane === "result" && showOriginal ? "es" : lane;
+  for (const laneId of laneIds) {
+    const sourceLane = laneId.startsWith("result-") && showOriginal ? "es" : laneId;
     const cues = (row.cells && row.cells[sourceLane]) || [];
     for (const cue of cues) {
       const ls = Number(cue.start_ms) || 0;
       let le = Number(cue.end_ms) || ls;
       if (le <= ls) le = ls + 100;
-      groupLanes[lane].push({
+      groupLanes[laneId].push({
         ...cue,
-        changed: !!row.changed,
-        refChanged: rowRefDiff,
-        reason: row.reason || null,
+        changed: !(showOriginal && laneId.startsWith("result-"))
+          && !!row.laneChanged[laneId],
+        reason: (row.laneReason && row.laneReason[laneId]) || null,
         _group: rowIndex,
         _ls: ls,
         _le: le,
@@ -1142,8 +1735,8 @@ function buildCompactGroup(row, rowIndex, showOriginal, showTags) {
   const rawTimes = Array.from(timeSet).sort((a, b) => a - b);
   let snapped = clusterBoundaries(rawTimes, SNAP_MS);
   let collapsed = false;
-  for (const lane of LANES) {
-    for (const cue of groupLanes[lane]) {
+  for (const laneId of laneIds) {
+    for (const cue of groupLanes[laneId]) {
       if (snapped.map.get(cue._ls) === snapped.map.get(cue._le)) {
         collapsed = true;
         break;
@@ -1155,8 +1748,8 @@ function buildCompactGroup(row, rowIndex, showOriginal, showTags) {
 
   const columns = Math.max(1, snapped.times.length - 1);
   const allCues = [];
-  for (const lane of LANES) {
-    for (const cue of groupLanes[lane]) {
+  for (const laneId of laneIds) {
+    for (const cue of groupLanes[laneId]) {
       let startCol = snapped.map.get(cue._ls);
       let endCol = snapped.map.get(cue._le);
       if (startCol === undefined) startCol = 0;
@@ -1185,10 +1778,12 @@ function buildCompactGroup(row, rowIndex, showOriginal, showTags) {
   return { widths, lanes: groupLanes };
 }
 
-function buildCompactLayout(episode, showOriginal, onlyChanged, showTags) {
-  const lanes = { en: [], lat: [], es: [], result: [], ref: [] };
+function buildCompactLayout(viewRows, showOriginal, onlyChanged, showTags) {
+  const laneIds = getLaneIds();
+  const lanes = {};
+  for (const laneId of laneIds) lanes[laneId] = [];
   const widths = [];
-  const rows = episode.rows || [];
+  const rows = viewRows || [];
   for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
     const row = rows[rowIndex];
     if (onlyChanged && !row.changed) continue;
@@ -1197,9 +1792,9 @@ function buildCompactLayout(episode, showOriginal, onlyChanged, showTags) {
     if (widths.length) widths.push(GROUP_GAP_PX);
     const offset = widths.length;
     for (const width of group.widths) widths.push(width);
-    for (const lane of LANES) {
-      for (const cue of group.lanes[lane]) {
-        lanes[lane].push({
+    for (const laneId of laneIds) {
+      for (const cue of group.lanes[laneId]) {
+        lanes[laneId].push({
           ...cue,
           _startCol: offset + cue._localStart,
           _endCol: offset + cue._localEnd,
@@ -1214,10 +1809,10 @@ function buildCompactLayout(episode, showOriginal, onlyChanged, showTags) {
 }
 
 /* ---------- timeline layout ---------- */
-function compressTimelineGaps(lanes) {
+function compressTimelineGaps(lanes, laneIds) {
   const intervals = [];
-  for (const lane of LANES) {
-    for (const cue of lanes[lane]) intervals.push([cue._ls, cue._le]);
+  for (const laneId of laneIds) {
+    for (const cue of lanes[laneId] || []) intervals.push([cue._ls, cue._le]);
   }
   if (!intervals.length) return;
   intervals.sort((a, b) => a[0] - b[0]);
@@ -1246,33 +1841,34 @@ function compressTimelineGaps(lanes) {
     }
     return time - shift;
   };
-  for (const lane of LANES) {
-    for (const cue of lanes[lane]) {
+  for (const laneId of laneIds) {
+    for (const cue of lanes[laneId] || []) {
       cue._ls = mapTime(cue._ls);
       cue._le = mapTime(cue._le);
     }
   }
 }
 
-function buildTimelineLayout(episode, showOriginal, onlyChanged, compressGaps) {
-  const lanes = { en: [], lat: [], es: [], result: [], ref: [] };
-  const rows = episode.rows || [];
+function buildTimelineLayout(viewRows, showOriginal, onlyChanged, compressGaps) {
+  const laneIds = getLaneIds();
+  const lanes = {};
+  for (const laneId of laneIds) lanes[laneId] = [];
+  const rows = viewRows || [];
   for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
     const row = rows[rowIndex];
     if (onlyChanged && !row.changed) continue;
-    const rowRefDiff = rowRefChanged(row);
-    for (const lane of LANES) {
-      const sourceLane = lane === "result" && showOriginal ? "es" : lane;
+    for (const laneId of laneIds) {
+      const sourceLane = laneId.startsWith("result-") && showOriginal ? "es" : laneId;
       const cues = (row.cells && row.cells[sourceLane]) || [];
       for (const cue of cues) {
         const start = Number(cue.start_ms) || 0;
         let end = Number(cue.end_ms) || start;
         if (end <= start) end = start + 100;
-        lanes[lane].push({
+        lanes[laneId].push({
           ...cue,
-          changed: !!row.changed,
-          refChanged: rowRefDiff,
-          reason: row.reason || null,
+          changed: !(showOriginal && laneId.startsWith("result-"))
+            && !!row.laneChanged[laneId],
+          reason: (row.laneReason && row.laneReason[laneId]) || null,
           _group: rowIndex,
           _ls: start,
           _le: end,
@@ -1280,11 +1876,11 @@ function buildTimelineLayout(episode, showOriginal, onlyChanged, compressGaps) {
       }
     }
   }
-  if (compressGaps) compressTimelineGaps(lanes);
+  if (compressGaps) compressTimelineGaps(lanes, laneIds);
 
   const boundarySet = new Set([0]);
-  for (const lane of LANES) {
-    for (const cue of lanes[lane]) {
+  for (const laneId of laneIds) {
+    for (const cue of lanes[laneId]) {
       boundarySet.add(cue._ls);
       boundarySet.add(cue._le);
     }
@@ -1297,8 +1893,8 @@ function buildTimelineLayout(episode, showOriginal, onlyChanged, compressGaps) {
   if (!widths.length) return null;
   const indexByTime = new Map();
   times.forEach((ms, idx) => indexByTime.set(ms, idx));
-  for (const lane of LANES) {
-    for (const cue of lanes[lane]) {
+  for (const laneId of laneIds) {
+    for (const cue of lanes[laneId]) {
       cue._startCol = indexByTime.get(cue._ls) || 0;
       cue._endCol = Math.max(cue._startCol + 1, indexByTime.get(cue._le) || 0);
     }
@@ -1436,7 +2032,7 @@ function drawGuides() {
   // Horizontal bounds of each comparison block, used for flicker-free hover.
   guideGroupBounds = new Map();
   for (const [group, entry] of guideRegistry.entries()) {
-    const nodes = LANES.flatMap(lane => entry[lane] || []);
+    const nodes = getLaneIds().flatMap(lane => entry[lane] || []);
     if (!nodes.length) continue;
     let minX = Infinity;
     let maxX = -Infinity;
@@ -1450,7 +2046,7 @@ function drawGuides() {
 
   if (mode === "arrows") {
     for (const [group, entry] of guideRegistry.entries()) {
-      const present = LANES.filter(lane => (entry[lane] || []).length > 0);
+      const present = getLaneIds().filter(lane => (entry[lane] || []).length > 0);
       for (let i = 0; i < present.length - 1; i++) {
         const uppers = entry[present[i]] || [];
         const lowers = entry[present[i + 1]] || [];
@@ -1479,7 +2075,7 @@ function drawGuides() {
     }
   } else if (mode === "bars") {
     for (const [group, entry] of guideRegistry.entries()) {
-      const nodes = LANES.flatMap(lane => entry[lane] || []);
+      const nodes = getLaneIds().flatMap(lane => entry[lane] || []);
       if (!nodes.length) continue;
       let minX = Infinity;
       let maxX = -Infinity;
@@ -1530,9 +2126,7 @@ function appendCueBox(grid, stack, lane, showTags) {
   const extras = stack.cues.slice(1);
   const div = document.createElement("div");
   div.className = "cue";
-  const changed = lane === "result"
-    ? stack.cues.some(cue => cue.changed)
-    : lane === "ref" && stack.cues.some(cue => cue.refChanged);
+  const changed = stack.cues.some(cue => cue.changed);
   if (changed) div.classList.add("changed");
   if (extras.length) div.classList.add("cue-stacked");
   div.style.gridColumn = `${stack.startCol + 1} / ${stack.endCol + 1}`;
@@ -1584,10 +2178,9 @@ function appendCueBox(grid, stack, lane, showTags) {
 
   grid.appendChild(div);
   for (const group of groups) {
-    if (!guideRegistry.has(group)) {
-      guideRegistry.set(group, { en: [], lat: [], es: [], result: [], ref: [] });
-    }
+    if (!guideRegistry.has(group)) guideRegistry.set(group, {});
     const entry = guideRegistry.get(group);
+    if (!entry[lane]) entry[lane] = [];
     if (!entry[lane].includes(div)) entry[lane].push(div);
   }
 }
@@ -1596,7 +2189,7 @@ function getHeaderMode() {
   return el("header-mode").value || "fixed";
 }
 
-function renderGrids(lanes, template, totalWidth, mode, headerMode) {
+function renderGrids(lanes, template, totalWidth, mode, headerMode, laneIds) {
   const content = el("timeline-content");
   content.dataset.mode = mode;
   content.dataset.header = headerMode;
@@ -1612,11 +2205,12 @@ function renderGrids(lanes, template, totalWidth, mode, headerMode) {
   hoverGuideKey = "";
   activeGuideGroups.clear();
   const showTags = el("show-tags").checked;
-  for (const lane of LANES) {
-    const grid = el(`grid-${lane}`);
+  for (const laneId of laneIds) {
+    const grid = el(`grid-${laneId}`);
+    if (!grid) continue;
     grid.innerHTML = "";
     grid.style.gridTemplateColumns = template;
-    const stacks = buildLaneStacks(lanes[lane]);
+    const stacks = buildLaneStacks(lanes[laneId] || []);
     if (!stacks.length) {
       const placeholder = document.createElement("div");
       placeholder.className = "lane-empty";
@@ -1624,7 +2218,7 @@ function renderGrids(lanes, template, totalWidth, mode, headerMode) {
       grid.appendChild(placeholder);
       continue;
     }
-    for (const stack of stacks) appendCueBox(grid, stack, lane, showTags);
+    for (const stack of stacks) appendCueBox(grid, stack, laneId, showTags);
   }
 }
 
@@ -1636,141 +2230,63 @@ function updateModeControls() {
   el("compress-wrap").hidden = getViewMode() !== "timeline";
 }
 
-function rawToPlain(raw) {
-  return String(raw || "")
-    .replace(/\{[^}]*\}/g, "")
-    .replace(/\\[Nn]/g, "\n")
-    .replace(/\\h/g, " ")
-    .replace(/\u00a0/g, " ");
-}
-
-function applyCorrectionPartial(partial) {
-  if (!state.episode || !partial || !Array.isArray(partial.changes)) return;
-  const changes = new Map();
-  for (const change of partial.changes) {
-    changes.set(Number(change.id), change);
-  }
-  const rows = state.episode.rows || [];
-  for (const row of rows) {
-    row.cells = row.cells || {};
-    const esCells = row.cells.es || [];
-    const resultCells = esCells.map(cue => {
-      const change = changes.get(Number(cue.idx));
-      if (!change) return { ...cue };
-      const plain = change.fixed_plain !== undefined
-        ? change.fixed_plain
-        : rawToPlain(change.es);
-      return {
-        ...cue,
-        raw: change.es || "",
-        text: plain || "",
-        changed: true,
-        reason: change.reason || "",
-      };
-    });
-    row.cells.result = resultCells;
-    const esText = compareRowText(esCells);
-    const resultText = compareRowText(resultCells);
-    row.changed = esText !== resultText;
-    const reasons = [];
-    for (const cell of resultCells) {
-      if (cell.changed && cell.reason && !reasons.includes(cell.reason)) {
-        reasons.push(cell.reason);
-      }
-    }
-    row.reason = reasons.length ? reasons.join(", ") : null;
-  }
-  const stats = state.episode.stats || {};
-  stats.rows = rows.length;
-  stats.changed = rows.filter(row => row.changed).length;
-  stats.unchanged = rows.length - stats.changed;
-  state.episode.stats = stats;
-  state.episode.corrected = false;
-  state.episode.partial_changes = changes.size;
-}
-
-function formatElapsed(seconds) {
-  const total = Math.max(0, Math.floor(Number(seconds) || 0));
-  const mins = Math.floor(total / 60);
-  const secs = total % 60;
-  return `${mins}:${String(secs).padStart(2, "0")}`;
-}
-
-function correctionProgressLabel(progress) {
-  const p = progress || {};
-  const pct = Math.max(0, Math.min(100, Math.round(Number(p.pct) || 0)));
-  let text = t("Correcting… {pct}%", { pct });
-  if (p.message) text += " · " + p.message;
-  const started = Number(p.started_at) || 0;
-  if (started > 0) {
-    const elapsed = Date.now() / 1000 - started;
-    text += ` (${formatElapsed(elapsed)})`;
-  }
-  return text;
-}
-
-function showCorrectionProgress(progress) {
-  const pct = Math.max(0, Math.min(100, Math.round(Number((progress || {}).pct) || 0)));
-  showBar(correctionProgressLabel(progress), pct);
-}
-
-function cloneEpisode(episode) {
-  if (!episode) return null;
-  try {
-    return JSON.parse(JSON.stringify(episode));
-  } catch (e) {
-    return null;
-  }
-}
-
 function renderEpisode(resetScroll) {
   const episode = state.episode;
   if (!episode) return;
   const showOriginal = el("res-original").checked;
   const onlyChanged = el("only-changed").checked;
   const mode = getViewMode();
-  const stats = episode.stats || { rows: 0, changed: 0 };
-  const correctionRunning = !!(state.correction && state.correction.status === "running");
-  let statsText = t("{changed} changed of {total} rows", {
-    changed: stats.changed || 0,
-    total: stats.rows || 0,
-  });
-  if (episode.result_fallback && !correctionRunning) {
-    if (episode.result_fallback_reason === "error") {
-      statsText += " | " + t("Result source failed; showing ES original");
+  const view = prepareViewRows(episode);
+  syncLanePanels();
+  updateLaneHeaders();
+
+  let statsText = t("{rows} rows", { rows: (episode.rows || []).length });
+  view.resultInfos.forEach((info, idx) => {
+    const data = info.data;
+    const n = idx + 1;
+    if (data.status === "ready") {
+      const stats = data.variant.stats || {};
+      const count = stats.changes != null ? stats.changes : data.changes.length;
+      statsText += " | " + t("R{n}: {changes} changes", { n, changes: count });
+    } else if (data.status === "running") {
+      statsText += " | " + t("R{n}: generating…", { n });
+    } else if (data.status === "error") {
+      statsText += " | " + t("R{n}: error", { n });
     } else {
-      statsText += " | " + t("Result = ES original (no result source selected)");
+      statsText += " | " + t("R{n}: pending", { n });
     }
-  }
-  if (correctionRunning && episode.partial_changes) {
-    statsText += " | " + t("Partial result: {changes} changes…", {
-      changes: episode.partial_changes,
-    });
-  }
-  if (episode.corrected && episode.correction_stats) {
-    const cs = episode.correction_stats;
-    const parts = [t("Corrected ({changes} changes)", { changes: cs.changes || 0 })];
-    const reasons = Object.entries(cs.reasons || {});
-    if (reasons.length) {
-      parts.push(reasons.map(([key, value]) => `${key}: ${value}`).join(", "));
-    }
-    const models = (cs.models && cs.models.length ? cs.models : [cs.model])
-      .filter(Boolean);
-    if (models.length) parts.push(t("model: {model}", { model: models.join(", ") }));
-    statsText += " | " + parts.join(" · ");
-    statsText += " | " + t("Result = ES-ES Fixed (corrected)");
-  }
+  });
   if (showOriginal) statsText += " | " + t("showing ES original in Result");
   el("stats").textContent = statsText;
-  showWarnings(episode.warnings || []);
-  applyReferencePanelVisibility();
+
+  const warnings = [];
+  for (const warning of episode.warnings || []) warnings.push(warning);
+  view.resultInfos.forEach((info, idx) => {
+    const data = info.data;
+    const n = idx + 1;
+    if (data.status === "ready") {
+      for (const warning of data.variant.warnings || []) {
+        warnings.push(`${t("R{n}", { n })}: ${warning}`);
+      }
+    } else if (data.status === "error" && data.error) {
+      warnings.push(`${t("R{n}", { n })}: ${data.error}`);
+    }
+  });
+  (state.rows.refs || []).forEach((row, idx) => {
+    if (row.error) warnings.push(`${t("REF {n}", { n: idx + 1 })}: ${row.error}`);
+  });
+  showWarnings(warnings);
+
+  const slot = el("add-row-slot");
+  if (slot) slot.hidden = false;
 
   const layout = mode === "compact"
-    ? buildCompactLayout(episode, showOriginal, onlyChanged, el("show-tags").checked)
-    : buildTimelineLayout(
-      episode, showOriginal, onlyChanged, el("compress-gaps").checked);
+    ? buildCompactLayout(view.rows, showOriginal, onlyChanged, el("show-tags").checked)
+    : buildTimelineLayout(view.rows, showOriginal, onlyChanged, el("compress-gaps").checked);
+  const laneIds = getLaneIds();
   const totalCues = layout
-    ? LANES.reduce((sum, lane) => sum + layout.lanes[lane].length, 0) : 0;
+    ? laneIds.reduce((sum, laneId) => sum + ((layout.lanes[laneId] || []).length), 0)
+    : 0;
   if (!layout || !totalCues) {
     hideTimeline();
     el("empty").hidden = false;
@@ -1781,7 +2297,7 @@ function renderEpisode(resetScroll) {
   const scrollEl = el("timeline");
   const prevScroll = scrollEl.scrollLeft;
   renderGrids(
-    layout.lanes, layout.template, layout.totalWidth, mode, getHeaderMode());
+    layout.lanes, layout.template, layout.totalWidth, mode, getHeaderMode(), laneIds);
   el("empty").hidden = true;
   scrollEl.hidden = false;
   if (resetScroll) scrollEl.scrollLeft = 0;
@@ -1810,21 +2326,159 @@ function onTimelineMouseMove(event) {
   setHoveredGuides(groups);
 }
 
+function idleMux() {
+  return {
+    status: "idle", pct: 0, key: "", label: "",
+    out_path: "", report_json: "", report_md: "", error: "",
+  };
+}
+
+function workRunningCount() {
+  return Object.keys(state.running || {}).length;
+}
+
+function workBusy() {
+  return workRunningCount() > 0
+    || !!(state.mux && state.mux.status === "running");
+}
+
+function updateWorkBar() {
+  const runningList = Object.values(state.running || {});
+  if (state.cancelling && runningList.length) {
+    showBar(t("Cancelling…"), null);
+    return;
+  }
+  if (runningList.length) {
+    const startedValues = runningList
+      .map(item => Number(item.started_at) || 0)
+      .filter(value => value > 0);
+    const started = startedValues.length ? Math.min(...startedValues) : 0;
+    const elapsed = started > 0 ? Date.now() / 1000 - started : 0;
+    const pct = Math.round(
+      runningList.reduce((sum, item) => sum + Number((item.progress || {}).pct || 0), 0)
+      / runningList.length,
+    );
+    showBar(t("Generating {count} corrections… ({time})", {
+      count: runningList.length,
+      time: formatElapsed(elapsed),
+    }), pct);
+    return;
+  }
+  if (state.mux && state.mux.status === "running") {
+    const pct = Math.max(0, Math.min(100, Math.round(Number(state.mux.pct) || 0)));
+    showBar(t("Muxing… {pct}%", { pct }), pct);
+    return;
+  }
+  hideBar();
+}
+
+function workSignature() {
+  const variants = Object.entries(state.variants || {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => `${key}:${value.model}:${value.reasoning}:${(value.changes || []).length}:${JSON.stringify(value.stats || {}).length}`);
+  const running = Object.entries(state.running || {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => `${key}:${(value.partial && value.partial.rev) || 0}:${(value.progress && value.progress.message) || ""}:${(value.progress && value.progress.pct) || 0}`);
+  const errors = Object.entries(state.variantErrors || {}).sort(([a], [b]) => a.localeCompare(b));
+  const rows = (state.rows.results || []).map(row => JSON.stringify(rowConfig(row)));
+  const refs = (state.rows.refs || []).map(row => `${row.source || ""}:${row.error || ""}:${(state.refCells[row.id] || []).length}`);
+  return JSON.stringify({ variants, running, errors, rows, refs });
+}
+
+function scheduleWorkPoll(idx, seq, workSeq, delay) {
+  clearTimeout(state.workTimer);
+  state.workTimer = setTimeout(() => pollWork(idx, seq, workSeq), delay);
+}
+
+function startWorkPoll() {
+  if (state.ep < 0) return;
+  const idx = state.ep;
+  const seq = state.seq;
+  const workSeq = ++state.workSeq;
+  scheduleWorkPoll(idx, seq, workSeq, 40);
+}
+
+async function pollWork(idx, seq, workSeq) {
+  state.workTimer = null;
+  if (idx !== state.ep || seq !== state.seq || workSeq !== state.workSeq) return;
+  if (!state.episode) return;
+  const prevSig = workSignature();
+  const prevMuxStatus = state.mux && state.mux.status;
+  const prevRunningCount = workRunningCount();
+  let r;
+  try {
+    r = await api().ui_get(idx);
+  } catch (e) {
+    if (idx === state.ep && seq === state.seq && workSeq === state.workSeq) {
+      scheduleWorkPoll(idx, seq, workSeq, 800);
+    }
+    return;
+  }
+  if (idx !== state.ep || seq !== state.seq || workSeq !== state.workSeq) return;
+  if (!r || r.status !== "ready") {
+    hideBar();
+    return;
+  }
+  state.variants = r.variants || {};
+  state.running = r.running || {};
+  state.variantErrors = r.variant_errors || {};
+  state.mux = r.mux || idleMux();
+  const newSig = workSignature();
+  if (newSig !== prevSig) {
+    renderEpisode(false);
+  } else {
+    updateLaneHeaders();
+  }
+  if (state.cancelling && workRunningCount() === 0) {
+    state.cancelling = false;
+    const cancelledKeys = state.cancellingKeys || [];
+    state.cancellingKeys = [];
+    if (cancelledKeys.length) showNotice(t("Correction cancelled."));
+    renderEpisode(false);
+  } else if (prevRunningCount > 0 && workRunningCount() === 0 && !state.cancelling) {
+    renderEpisode(false);
+  }
+  if (prevMuxStatus === "running" && state.mux.status === "ready") {
+    showNotice(
+      t("Muxed: {path}", { path: state.mux.out_path || "" }) + "\n" +
+      t("Report: {report}", { report: state.mux.report_md || state.mux.report_json || "" }));
+  } else if (prevMuxStatus === "running" && state.mux.status === "error") {
+    showWarnings([state.mux.error || t("Mux failed.")]);
+  }
+  updateWorkBar();
+  updateLaneHeaders();
+  updateActionButtons();
+  if (workBusy()) {
+    scheduleWorkPoll(idx, seq, workSeq, 350);
+  } else {
+    hideBar();
+  }
+}
+
 async function loadEpisode(idx, force) {
   if (idx < 0 || idx >= state.episodes.length) return;
   const seq = ++state.seq;
   clearTimeout(state.timer);
+  clearTimeout(state.workTimer);
+  state.workTimer = null;
+  state.workSeq++;
   state.ep = idx;
   state.episode = null;
-  state.corrSeq++;
-  state.muxSeq++;
-  state.correction = { status: "idle", progress: {} };
-  state.mux = { status: "idle", pct: 0 };
-  state.reference = { kind: "", label: "", path: "", source: "", cues: 0, error: "" };
-  state.showRef = false;
-  state.corrPartialRev = 0;
-  state.baseEpisode = null;
-  state.refSeq++;
+  state.variants = {};
+  state.running = {};
+  state.variantErrors = {};
+  state.mux = idleMux();
+  state.cancelling = false;
+  state.cancellingKeys = [];
+  state.rows.refs = [];
+  state.refCells = {};
+  for (const panel of Object.values(state.panelEls.refs || {})) {
+    if (panel && panel.section && panel.section.parentNode) {
+      panel.section.parentNode.removeChild(panel.section);
+    }
+  }
+  state.panelEls.refs = {};
+  closeAddRowModal();
   updateActionButtons();
   showNotice("");
   el("ep").value = String(idx);
@@ -1871,235 +2525,137 @@ async function pollEpisode(idx, seq) {
   }
   if (r.status === "ready") {
     state.episode = r.episode;
-    state.correction = r.correction || { status: "idle", progress: {} };
-    state.mux = r.mux || { status: "idle", pct: 0 };
-    state.reference = r.reference || { kind: "", label: "", path: "", source: "", cues: 0, error: "" };
-    state.showRef = !!(state.reference && state.reference.kind);
-    state.corrPartialRev = 0;
-    fillReferenceSelect();
-    applyReferencePanelVisibility();
+    state.variants = r.variants || {};
+    state.running = r.running || {};
+    state.variantErrors = r.variant_errors || {};
+    state.mux = r.mux || idleMux();
+    state.cancelling = false;
     hideBar();
+    syncLanePanels();
     renderEpisode(true);
     updateActionButtons();
-    if (state.correction.status === "running") {
-      const seq = ++state.corrSeq;
-      if (!state.baseEpisode) state.baseEpisode = cloneEpisode(state.episode);
-      state.corrPartialRev = 0;
-      showCorrectionProgress(state.correction.progress || {});
-      if (state.correction.partial && state.correction.partial.rev !== state.corrPartialRev) {
-        state.corrPartialRev = state.correction.partial.rev;
-        applyCorrectionPartial(state.correction.partial);
-        renderEpisode(false);
-      }
-      pollCorrection(idx, seq);
-    } else if (state.mux.status === "running") {
-      const seq = ++state.muxSeq;
-      const pct = Math.max(0, Math.min(100, Math.round(Number(state.mux.pct) || 0)));
-      showBar(t("Muxing… {pct}%", { pct }), pct);
-      pollMux(idx, seq);
+    if (workBusy()) {
+      startWorkPoll();
     }
   }
-}
-
-async function pollCorrection(idx, seq) {
-  if (seq !== state.corrSeq || idx !== state.ep) return;
-  let r;
-  try {
-    r = await api().ui_get(idx);
-  } catch (e) {
-    state.timer = setTimeout(() => pollCorrection(idx, seq), 800);
-    return;
-  }
-  if (seq !== state.corrSeq || idx !== state.ep) return;
-  if (!r || (r.status !== "ready" && r.status !== "pending")) {
-    hideBar();
-    state.correction = { status: "idle", progress: {} };
-    updateActionButtons();
-    showWarnings([(r && r.error) || t("Could not correct this episode.")]);
-    return;
-  }
-  if (r.status === "pending") {
-    state.timer = setTimeout(() => pollCorrection(idx, seq), 400);
-    return;
-  }
-  const correction = r.correction || { status: "idle", progress: {} };
-  state.correction = correction;
-  if (correction.status === "running") {
-    showCorrectionProgress(correction.progress || {});
-    if (correction.partial && correction.partial.rev !== state.corrPartialRev) {
-      state.corrPartialRev = correction.partial.rev;
-      applyCorrectionPartial(correction.partial);
-      renderEpisode(false);
-    }
-    updateActionButtons();
-    state.timer = setTimeout(() => pollCorrection(idx, seq), 350);
-    return;
-  }
-  hideBar();
-  if (correction.status === "ready") {
-    state.episode = r.episode || state.episode;
-    if (r.mux) state.mux = r.mux;
-    if (r.reference) state.reference = r.reference;
-    state.showRef = !!(state.reference && state.reference.kind) || state.showRef;
-    fillReferenceSelect();
-    applyReferencePanelVisibility();
-    state.correction = correction;
-    state.baseEpisode = null;
-    state.corrPartialRev = 0;
-    renderEpisode(false);
-    updateActionButtons();
-    return;
-  }
-  const restoreBase = () => {
-    if (state.baseEpisode) {
-      state.episode = state.baseEpisode;
-      state.baseEpisode = null;
-      state.corrPartialRev = 0;
-      renderEpisode(false);
-    }
-  };
-  if (correction.status === "error") {
-    restoreBase();
-    updateActionButtons();
-    showWarnings([correction.error || t("Correction failed.")]);
-    return;
-  }
-  if (correction.status === "cancelled") {
-    restoreBase();
-    updateActionButtons();
-    showNotice(t("Correction cancelled."));
-    return;
-  }
-  updateActionButtons();
 }
 
 async function onCorrectClick() {
   if (state.ep < 0 || !state.episode) return;
-  const idx = state.ep;
-  const seq = ++state.corrSeq;
+  const ep = state.ep;
+  const seq = state.seq;
+  const requests = [];
+  const seen = new Set();
+  for (const row of state.rows.results || []) {
+    const cfg = rowConfig(row);
+    if (!cfg.model) continue;
+    const key = variantKey(cfg.model, cfg.reasoning);
+    if ((state.variants || {})[key] || (state.running || {})[key]) continue;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    requests.push({ model: cfg.model, reasoning: cfg.reasoning });
+  }
+  if (!requests.length) return;
   showNotice("");
-  el("correct").disabled = true;
   let res;
   try {
-    res = await api().ui_correct(idx);
+    res = await api().ui_generate(ep, requests);
   } catch (e) {
-    updateActionButtons();
-    showWarnings([String(e)]);
+    if (state.ep === ep && state.seq === seq) showWarnings([String(e)]);
     return;
   }
-  if (seq !== state.corrSeq || idx !== state.ep) return;
+  if (state.ep !== ep || state.seq !== seq) return;
   if (res && res.error) {
-    updateActionButtons();
     showWarnings([res.error]);
     return;
   }
-  if (res && res.status === "ready") {
-    if (res.correction) setCorrectionState(res.correction);
-    return;
+  for (const key of (res && res.started) || []) {
+    if (state.variantErrors) delete state.variantErrors[key];
   }
-  showWarnings([]);
-  state.baseEpisode = cloneEpisode(state.episode);
-  state.corrPartialRev = 0;
-  if (state.episode) state.episode.partial_changes = 0;
-  const startedAt = Date.now() / 1000;
-  state.correction = {
-    status: "running",
-    progress: { pct: 0, message: t("Preparing blocks…"), started_at: startedAt },
-  };
+  state.cancelling = false;
+  state.cancellingKeys = [];
   updateActionButtons();
-  showCorrectionProgress(state.correction.progress);
-  pollCorrection(idx, seq);
+  startWorkPoll();
 }
 
 async function onCancelCorrect() {
   if (state.ep < 0) return;
+  if (state.cancelling) return;
+  const ep = state.ep;
+  const seq = state.seq;
   try {
-    await api().ui_cancel_correct(state.ep);
+    const res = await api().ui_cancel_correct(ep);
+    if (state.ep !== ep || state.seq !== seq) return;
+    if (res && res.ok) {
+      state.cancelling = true;
+      state.cancellingKeys = Array.isArray(res.cancelled) ? res.cancelled : [];
+      updateWorkBar();
+      updateActionButtons();
+      startWorkPoll();
+    }
   } catch (e) {
-    showWarnings([String(e)]);
+    if (state.ep === ep && state.seq === seq) showWarnings([String(e)]);
   }
 }
 
-async function pollMux(idx, seq) {
-  if (seq !== state.muxSeq || idx !== state.ep) return;
-  let r;
-  try {
-    r = await api().ui_get(idx);
-  } catch (e) {
-    state.timer = setTimeout(() => pollMux(idx, seq), 800);
-    return;
-  }
-  if (seq !== state.muxSeq || idx !== state.ep) return;
-  if (!r || r.status !== "ready") {
-    hideBar();
-    state.mux = { status: "idle", pct: 0 };
-    updateActionButtons();
-    return;
-  }
-  const mux = r.mux || { status: "idle", pct: 0 };
-  state.mux = mux;
-  if (mux.status === "running") {
-    const pct = Math.max(0, Math.min(100, Math.round(Number(mux.pct) || 0)));
-    showBar(t("Muxing… {pct}%", { pct }), pct);
-    updateActionButtons();
-    state.timer = setTimeout(() => pollMux(idx, seq), 350);
-    return;
-  }
-  hideBar();
-  updateActionButtons();
-  if (mux.status === "ready") {
-    showNotice(
-      t("Muxed: {path}", { path: mux.out_path || "" }) + "\n" +
-      t("Report: {report}", { report: mux.report_md || mux.report_json || "" }));
-    return;
-  }
-  if (mux.status === "error") {
-    showWarnings([mux.error || t("Mux failed.")]);
-  }
-}
-
-async function onMuxClick() {
+async function onMuxRow(row) {
   if (state.ep < 0 || !state.episode) return;
-  if (!state.correction || state.correction.status !== "ready") return;
-  const idx = state.ep;
-  showNotice("");
+  const ep = state.ep;
+  const seq = state.seq;
+  const data = rowVariantData(row);
+  if (data.status !== "ready") return;
+  const cfg = rowConfig(row);
+  const key = variantKey(cfg.model, cfg.reasoning);
   let picked;
   try {
-    picked = await api().ui_choose_folder(idx, t("Choose output folder"));
+    picked = await api().ui_choose_folder(ep, t("Choose output folder"));
   } catch (e) {
-    showWarnings([String(e)]);
+    if (state.ep === ep && state.seq === seq) showWarnings([String(e)]);
     return;
   }
-  if (idx !== state.ep) return;
+  if (state.ep !== ep || state.seq !== seq) return;
+  if (!(state.rows.results || []).includes(row)) return;
   if (picked && picked.error) {
     showWarnings([picked.error]);
     return;
   }
   if (!picked || !picked.path) return;
-  const seq = ++state.muxSeq;
   let res;
   try {
-    res = await api().ui_mux(idx, picked.path);
+    res = await api().ui_mux(ep, picked.path, key);
   } catch (e) {
-    showWarnings([String(e)]);
+    if (state.ep === ep && state.seq === seq) showWarnings([String(e)]);
     return;
   }
-  if (seq !== state.muxSeq || idx !== state.ep) return;
+  if (state.ep !== ep || state.seq !== seq) return;
   if (res && res.error) {
     showWarnings([res.error]);
     return;
   }
-  showWarnings([]);
-  state.mux = { status: "running", pct: 0 };
+  showNotice("");
+  state.mux = {
+    status: "running", pct: 0, key, label: comboLabel(cfg),
+    out_path: "", report_json: "", report_md: "", error: "",
+  };
+  updateWorkBar();
+  updateLaneHeaders();
   updateActionButtons();
-  showBar(t("Muxing… {pct}%", { pct: 0 }), 0);
-  pollMux(idx, seq);
+  startWorkPoll();
+}
+
+function onMuxClick() {
+  const primary = (state.rows.results || [])[0];
+  if (primary) onMuxRow(primary);
 }
 
 async function onSourceChange() {
   const selection = readSelection();
   const selSeq = ++state.selSeq;
+  const seq = state.seq;
   clearTimeout(state.timer);
+  clearTimeout(state.workTimer);
+  state.workTimer = null;
+  state.workSeq++;
   let res;
   try {
     res = await api().ui_set_selection(selection, selSeq);
@@ -2107,7 +2663,7 @@ async function onSourceChange() {
     if (selSeq === state.selSeq) renderError(String(e));
     return;
   }
-  if (selSeq !== state.selSeq) return;
+  if (selSeq !== state.selSeq || seq !== state.seq) return;
   if (res && res.error) {
     renderError(res.error);
     return;
@@ -2119,6 +2675,11 @@ async function onSourceChange() {
   } else if (state.episodes.length) {
     loadEpisode(0, false);
   }
+}
+
+function onProviderChanged() {
+  if (state.episode) renderEpisode(false);
+  updateActionButtons();
 }
 
 async function boot() {
@@ -2157,7 +2718,6 @@ async function boot() {
   applySettings((st && st.settings) || defaultSettings());
   fillProvider();
   fillSources();
-  applyReferencePanelVisibility();
   fillEpisodes();
   updateActionButtons();
   fetchModels(false);
@@ -2173,12 +2733,9 @@ document.addEventListener("DOMContentLoaded", () => {
   if (window.pywebview) bootFn();
   else window.addEventListener("pywebviewready", bootFn, { once: true });
 
-  for (const lane of CORE_LANES) {
+  for (const lane of BASE_LANES) {
     el(`sel-${lane}`).addEventListener("change", onSourceChange);
   }
-  el("sel-ref").addEventListener("change", onReferenceSourceChange);
-  el("ref-compare").addEventListener("change", onRefCompareChange);
-  el("show-ref").addEventListener("change", onShowRefChange);
   el("prev-ep").addEventListener("click", () => {
     if (state.ep > 0) loadEpisode(state.ep - 1, false);
   });
@@ -2193,6 +2750,13 @@ document.addEventListener("DOMContentLoaded", () => {
   el("correct").addEventListener("click", onCorrectClick);
   el("cancel-correct").addEventListener("click", onCancelCorrect);
   el("mux").addEventListener("click", onMuxClick);
+  el("add-row-btn").addEventListener("click", openAddRowModal);
+  el("add-row-close").addEventListener("click", closeAddRowModal);
+  el("add-result-option").addEventListener("click", addResultRow);
+  el("add-ref-option").addEventListener("click", addRefRow);
+  el("add-row-modal").addEventListener("mousedown", event => {
+    if (event.target === el("add-row-modal")) closeAddRowModal();
+  });
   el("provider-toggle").addEventListener("click", () => {
     setProviderPanel(el("provider-panel").hidden);
   });
@@ -2211,8 +2775,12 @@ document.addEventListener("DOMContentLoaded", () => {
     setProviderPanel(false);
   });
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !el("provider-panel").hidden) {
-      setProviderPanel(false);
+    if (event.key === "Escape") {
+      if (!el("add-row-modal").hidden) {
+        closeAddRowModal();
+        return;
+      }
+      if (!el("provider-panel").hidden) setProviderPanel(false);
     }
   });
   el("allow-paygo").addEventListener("change", onPaygoChange);

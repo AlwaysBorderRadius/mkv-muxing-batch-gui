@@ -98,7 +98,7 @@ from core.report import build_report, write_report_files
 from lanes import LANES, cue_dict, group_lanes
 from mkv_sparse import FastReadError, fast_extract
 from mkv_tools import extract_track_progress, list_sub_tracks
-from subs import Cue, parse_sub_file
+from subs import parse_sub_file
 
 BASE_DIR = _HERE
 WEB_DIR = os.path.join(BASE_DIR, "web")
@@ -411,25 +411,9 @@ def load_session_file(path: str) -> dict:
     }
 
 
-def _reference_spec_key(spec: dict | None) -> str:
-    if not isinstance(spec, dict):
-        return ""
-    kind = str(spec.get("kind") or "")
-    if not kind:
-        return ""
-    return f"{kind}|{spec.get('path') or ''}|{spec.get('source') or ''}"
-
-
-def _attach_reference_cells(episode: dict | None, cues: list | None) -> None:
-    """Attach reference cues to existing display rows by temporal overlap."""
-    if not isinstance(episode, dict):
-        return
-    rows = episode.get("rows") or []
-    for row in rows:
-        row.setdefault("cells", {})["ref"] = []
-    if not cues:
-        return
-    for cue in cues:
+def _reference_cells(cues: list | None) -> list[dict]:
+    cells: list[dict] = []
+    for cue in cues or []:
         start = int(getattr(cue, "start", 0) or 0)
         end = int(getattr(cue, "end", start) or start)
         if end < start:
@@ -437,43 +421,38 @@ def _attach_reference_cells(episode: dict | None, cues: list | None) -> None:
         cell = cue_dict(cue)
         cell["start_ms"] = start
         cell["end_ms"] = end
-        best_row = None
-        best_overlap = 0
-        for row in rows:
-            row_start = int(row.get("start_ms") or 0)
-            row_end = int(row.get("end_ms") or row_start)
-            overlap = min(end, row_end) - max(start, row_start)
-            if overlap > best_overlap:
-                best_overlap = overlap
-                best_row = row
-        if best_row is None:
-            # Fallback for tiny gaps: nearest row within 500 ms of either edge.
-            best_distance = None
-            for row in rows:
-                row_start = int(row.get("start_ms") or 0)
-                row_end = int(row.get("end_ms") or row_start)
-                if end <= row_start:
-                    distance = row_start - end
-                elif start >= row_end:
-                    distance = start - row_end
-                else:
-                    distance = 0
-                if distance <= 500 and (
-                    best_distance is None or distance < best_distance
-                ):
-                    best_distance = distance
-                    best_row = row
-        if best_row is None:
-            continue
-        best_row["cells"]["ref"].append(cell)
-    for row in rows:
-        row["cells"]["ref"].sort(
-            key=lambda cell: (
-                int(cell.get("start_ms") or 0),
-                int(cell.get("end_ms") or 0),
-                int(cell.get("idx") or 0),
-            )
+        cells.append(cell)
+    cells.sort(
+        key=lambda cell: (
+            int(cell.get("start_ms") or 0),
+            int(cell.get("end_ms") or 0),
+            int(cell.get("idx") or 0),
         )
+    )
+    return cells
+
+
+def _changes_public(changes: dict[int, dict]) -> list[dict]:
+    ordered = sorted(
+        changes.values(),
+        key=lambda change: (
+            int(change.get("start_ms") or 0),
+            int(change.get("id") or 0),
+        ),
+    )
+    return [
+        {
+            "id": int(change.get("id") or 0),
+            "es": str(change.get("es") or ""),
+            "fixed_plain": str(change.get("fixed_plain") or ""),
+            "reason": str(change.get("reason") or ""),
+        }
+        for change in ordered
+    ]
+
+
+def _variant_key(model: str, reasoning: str) -> str:
+    return f"{model}|{reasoning or ''}"
 
 
 class Api:
@@ -491,12 +470,11 @@ class Api:
         self._items: list[dict] = []
         self._view_settings = load_view_settings()
         self._track_paths: dict[tuple[int, int], dict[str, str]] = {}
-        self._corrections: dict[int, dict] = {}
-        self._corr_gen: dict[int, int] = {}
+        self._variants: dict[int, dict[str, dict]] = {}
+        self._running: dict[int, dict[str, dict]] = {}
+        self._variant_errors: dict[int, dict[str, str]] = {}
         self._mux: dict[int, dict] = {}
         self._correct_cache = CorrectionCache()
-        self._ref_specs: dict[int, dict] = {}
-        self._ref_cues: dict[int, dict] = {}
 
     # -- session ---------------------------------------------------------
     def load_session(
@@ -529,29 +507,39 @@ class Api:
                 self._cache_ttl_days = CACHE_TTL_DAYS
             self._cancel_all_corrections_locked()
             self._track_paths.clear()
-            self._ref_specs.clear()
-            self._ref_cues.clear()
+            self._variants.clear()
+            self._running.clear()
+            self._variant_errors.clear()
             self._version = 0
             self._items = [self._blank_item() for _ in self._videos]
 
     def _cancel_all_corrections_locked(self) -> None:
-        for correction in self._corrections.values():
-            event = correction.get("cancel")
-            if event is not None:
-                event.set()
+        for running_by_idx in self._running.values():
+            for running in running_by_idx.values():
+                event = running.get("cancel")
+                if event is not None:
+                    event.set()
         for mux_state in self._mux.values():
             event = mux_state.get("cancel")
             if event is not None:
                 event.set()
-        self._corrections.clear()
+        self._running.clear()
         self._mux.clear()
 
-    def _discard_correction_locked(self, idx: int) -> None:
-        correction = self._corrections.pop(idx, None)
-        if correction is not None:
-            event = correction.get("cancel")
+    def _cancel_variants_locked(self, idx: int) -> None:
+        for running in (self._running.get(idx) or {}).values():
+            event = running.get("cancel")
             if event is not None:
                 event.set()
+        self._running.pop(idx, None)
+        self._mux_state_cleanup_locked(idx)
+
+    def _discard_episode_work_locked(self, idx: int) -> None:
+        self._cancel_variants_locked(idx)
+        self._variants.pop(idx, None)
+        self._variant_errors.pop(idx, None)
+
+    def _mux_state_cleanup_locked(self, idx: int) -> None:
         mux_state = self._mux.pop(idx, None)
         if mux_state is not None:
             event = mux_state.get("cancel")
@@ -573,26 +561,36 @@ class Api:
             "favorites": list(config.get("favorites") or []),
         }
 
-    def _public_correction(self, idx: int) -> dict:
-        correction = self._corrections.get(idx)
-        if not correction or correction.get("version") != self._version:
-            return {"status": "idle"}
-        out = {
-            "status": correction.get("status", "idle"),
-            "progress": dict(correction.get("progress") or {}),
+    def _public_variant(self, variant: dict) -> dict:
+        return {
+            "key": str(variant.get("key") or ""),
+            "model": str(variant.get("model") or ""),
+            "reasoning": str(variant.get("reasoning") or ""),
+            "status": "ready",
+            "changes": list(variant.get("changes") or []),
+            "stats": dict(variant.get("stats") or {}),
+            "warnings": list(variant.get("warnings") or []),
+            "blocks": int(variant.get("blocks") or 0),
+            "failed_blocks": int(variant.get("failed_blocks") or 0),
+            "elapsed_s": variant.get("elapsed_s"),
+            "created_at": float(variant.get("created_at") or 0.0),
         }
-        if correction.get("error"):
-            out["error"] = correction["error"]
-        partial = correction.get("partial")
+
+    def _public_running(self, running: dict) -> dict:
+        partial = running.get("partial")
+        out = {
+            "key": str(running.get("key") or ""),
+            "model": str(running.get("model") or ""),
+            "reasoning": str(running.get("reasoning") or ""),
+            "status": "running",
+            "progress": dict(running.get("progress") or {}),
+            "started_at": float(running.get("started_at") or 0.0),
+        }
         if isinstance(partial, dict):
             out["partial"] = {
                 "rev": int(partial.get("rev") or 0),
                 "changes": list(partial.get("changes") or []),
             }
-        if correction.get("status") == "ready":
-            out["stats"] = correction.get("stats")
-            out["report"] = correction.get("report")
-            out["fixed"] = True
         return out
 
     def _public_mux(self, idx: int) -> dict:
@@ -603,6 +601,8 @@ class Api:
             "status": state.get("status", "idle"),
             "pct": int(state.get("pct") or 0),
             "out_path": state.get("out_path") or "",
+            "key": state.get("key") or "",
+            "label": state.get("label") or "",
         }
         if state.get("error"):
             out["error"] = state["error"]
@@ -619,6 +619,7 @@ class Api:
             "result": None,
             "error": None,
             "progress": {"stage": "idle", "lane": "", "pct": -1},
+            "preview_warnings": [],
         }
 
     # -- web API ---------------------------------------------------------
@@ -766,7 +767,9 @@ class Api:
                     self._version += 1
                     self._cancel_all_corrections_locked()
                     self._track_paths.clear()
-                    self._ref_cues.clear()
+                    self._variants.clear()
+                    self._running.clear()
+                    self._variant_errors.clear()
                     self._items = [self._blank_item() for _ in self._videos]
         state = self.ui_state()
         if stale:
@@ -792,7 +795,7 @@ class Api:
                 if item["error"]:
                     return {"status": "error", "error": item["error"]}
             version = self._version
-            self._discard_correction_locked(idx)
+            self._discard_episode_work_locked(idx)
             generation = int(item.get("gen", 0)) + 1
             new_item = self._blank_item()
             new_item["version"] = version
@@ -839,40 +842,66 @@ class Api:
             if item["error"]:
                 return {"status": "error", "error": item["error"]}
             if item["result"] is not None:
+                version = self._version
+                variants = {
+                    key: self._public_variant(variant)
+                    for key, variant in (self._variants.get(idx) or {}).items()
+                    if variant.get("version") == version
+                }
+                running = {
+                    key: self._public_running(state)
+                    for key, state in (self._running.get(idx) or {}).items()
+                    if state.get("version") == version
+                }
                 return {
                     "status": "ready",
                     "episode": item["result"],
-                    "reference": self._reference_info_locked(idx),
-                    "correction": self._public_correction(idx),
+                    "variants": variants,
+                    "running": running,
+                    "variant_errors": dict(self._variant_errors.get(idx) or {}),
                     "mux": self._public_mux(idx),
                 }
             return {"status": "idle"}
 
-    # -- optional reference lane -----------------------------------------
-    def _reference_spec_locked(self, idx: int) -> dict:
-        spec = self._ref_specs.get(idx)
-        if isinstance(spec, dict) and spec.get("kind") in ("file", "embedded"):
-            return dict(spec)
-        return {"kind": "", "path": "", "source": "", "label": ""}
-
-    def _reference_info_locked(self, idx: int) -> dict:
-        spec = self._reference_spec_locked(idx)
-        entry = self._ref_cues.get(idx)
-        if (
-            entry
-            and entry.get("version") == self._version
-            and _reference_spec_key(entry.get("spec"))
-            == _reference_spec_key(spec)
-        ):
-            spec["cues"] = len(entry.get("cues") or [])
-            spec["error"] = str(entry.get("error") or "")
-        else:
-            spec["cues"] = 0
-            spec["error"] = ""
-        return spec
+    # -- reference sources -----------------------------------------------
+    def _reference_spec_locked(self, idx: int, source: str) -> dict | None:
+        clean = str(source or "").strip()[:200]
+        if not clean:
+            return {"kind": "", "path": "", "source": "", "key": "", "label": ""}
+        if clean.startswith("variant:"):
+            key = clean[len("variant:") :].strip()[:200]
+            if not key:
+                return None
+            label = ""
+            variant = (self._variants.get(idx) or {}).get(key)
+            if variant and variant.get("version") == self._version:
+                label = f"{variant.get('model') or ''} · {variant.get('reasoning') or ''}".strip(
+                    " ·"
+                )
+            return {
+                "kind": "variant",
+                "path": "",
+                "source": "",
+                "key": key,
+                "label": label,
+            }
+        source_item = next(
+            (item for item in self._sources if item.get("id") == clean),
+            None,
+        )
+        if source_item is None:
+            return None
+        return {
+            "kind": "embedded",
+            "path": "",
+            "source": clean,
+            "key": "",
+            "label": str(source_item.get("label") or clean),
+        }
 
     def _load_reference_cues(
         self,
+        idx: int,
         video_path: str,
         spec: dict,
         tracks: list[dict] | None = None,
@@ -928,77 +957,78 @@ class Api:
             if not cues:
                 return None, tr("The reference subtitle has no lines.")
             return cues, None
+        if kind == "variant":
+            key = str(spec.get("key") or "")
+            with self._lock:
+                variant = (self._variants.get(idx) or {}).get(key)
+                if not variant or variant.get("version") != self._version:
+                    return None, tr("The generated result is not available.")
+                fixed_path = str(variant.get("fixed_path") or "")
+            if not fixed_path or not os.path.isfile(fixed_path):
+                return None, tr("Corrected subtitle file is missing. Correct again.")
+            try:
+                cues = parse_sub_file(fixed_path)
+            except Exception as exc:  # noqa: BLE001 - report unreadable reference
+                return None, tr(
+                    "Could not read reference subtitle: {error}", error=exc
+                )
+            if not cues:
+                return None, tr("The reference subtitle has no lines.")
+            return cues, None
         return None, None
 
-    def _store_reference(
-        self,
-        idx: int,
-        version: int,
-        spec: dict,
-        cues: list | None,
-        error: str | None,
-    ) -> tuple[dict | None, dict]:
-        with self._lock:
-            if version != self._version:
-                return None, {"error": tr("Episode changed; try again.")}
-            if spec.get("kind"):
-                self._ref_specs[idx] = dict(spec)
-                self._ref_cues[idx] = {
-                    "version": version,
-                    "spec": dict(spec),
-                    "cues": list(cues or []),
-                    "error": str(error or ""),
-                }
-            else:
-                self._ref_specs.pop(idx, None)
-                self._ref_cues.pop(idx, None)
-            item = self._items[idx]
-            episode = None
-            if item.get("version") == version and isinstance(
-                item.get("result"), dict
-            ):
-                _attach_reference_cells(item["result"], cues or [])
-                episode = item["result"]
+    def _resolve_reference(
+        self, idx: int, video_path: str, version: int, spec: dict
+    ) -> dict:
+        if not spec or not spec.get("kind"):
             return {
                 "ok": True,
-                "episode": episode,
-                "reference": self._reference_info_locked(idx),
-            }, {}
+                "reference": {
+                    "kind": "",
+                    "path": "",
+                    "source": "",
+                    "key": "",
+                    "label": "",
+                    "generated": False,
+                    "cues": 0,
+                    "error": "",
+                },
+                "cues": [],
+            }
+        cues, error = self._load_reference_cues(idx, video_path, spec)
+        if error:
+            return {"error": error}
+        if version != self._version:
+            return {"error": tr("Episode changed; try again.")}
+        return {
+            "ok": True,
+            "reference": {
+                "kind": str(spec.get("kind") or ""),
+                "path": str(spec.get("path") or ""),
+                "source": str(spec.get("source") or ""),
+                "key": str(spec.get("key") or ""),
+                "label": str(spec.get("label") or ""),
+                "generated": spec.get("kind") == "variant",
+                "cues": len(cues or []),
+                "error": "",
+            },
+            "cues": _reference_cells(cues),
+        }
 
     def ui_set_reference(self, idx: int, source: str = "") -> dict:
         try:
             idx = int(idx)
         except (TypeError, ValueError):
             return {"error": tr("Invalid episode index")}
-        source_id = str(source or "").strip()[:100]
         with self._lock:
             if idx < 0 or idx >= len(self._videos):
                 return {"error": tr("Invalid episode index")}
             video_path = self._videos[idx]
             version = self._version
-            if source_id:
-                source = next(
-                    (item for item in self._sources if item.get("id") == source_id),
-                    None,
-                )
-                if source is None:
-                    return {"error": tr("Unknown reference track.")}
-                spec = {
-                    "kind": "embedded",
-                    "path": "",
-                    "source": source_id,
-                    "label": str(source.get("label") or source_id),
-                }
-            else:
-                spec = {"kind": "", "path": "", "source": "", "label": ""}
-        if source_id:
-            cues, error = self._load_reference_cues(video_path, spec)
-            if error:
-                return {"error": error}
-        else:
-            cues, error = [], None
-        result, failure = self._store_reference(idx, version, spec, cues, error)
-        return failure or result or {}
+            spec = self._reference_spec_locked(idx, source)
+            if spec is None:
+                return {"error": tr("Unknown reference source.")}
+        return self._resolve_reference(idx, video_path, version, spec)
 
     def ui_set_reference_file(self, idx: int, path: str) -> dict:
         try:
@@ -1019,13 +1049,10 @@ class Api:
             "kind": "file",
             "path": clean_path,
             "source": "",
+            "key": "",
             "label": os.path.basename(clean_path),
         }
-        cues, error = self._load_reference_cues(video_path, spec)
-        if error:
-            return {"error": error}
-        result, failure = self._store_reference(idx, version, spec, cues, error)
-        return failure or result or {}
+        return self._resolve_reference(idx, video_path, version, spec)
 
     def ui_choose_reference_file(self, idx: int) -> dict:
         if webview is None or self._window is None:
@@ -1060,13 +1087,13 @@ class Api:
             return {"cancelled": True}
         return self.ui_set_reference_file(index, str(path))
 
-    def ui_correct(self, idx: int, model: str | None = None) -> dict:
+    def ui_generate(self, idx: int, requests: list | None = None) -> dict:
         try:
             idx = int(idx)
         except (TypeError, ValueError):
             return {"error": tr("Invalid episode index")}
-        if model and str(model).strip():
-            set_provider_model(str(model).strip())
+        if not isinstance(requests, list) or not requests:
+            return {"error": tr("No correction variants requested.")}
         config = resolve_provider_config()
         with self._lock:
             if idx < 0 or idx >= len(self._videos):
@@ -1085,22 +1112,6 @@ class Api:
                 and mux_state.get("status") == "running"
             ):
                 return {"error": tr("Wait for the current mux to finish.")}
-            existing = self._corrections.get(idx)
-            if existing and existing.get("version") == self._version:
-                if existing.get("status") == "running":
-                    return {"status": "pending"}
-                if existing.get("status") == "ready":
-                    if (
-                        str(existing.get("model") or "") == str(config["model"])
-                        and str(existing.get("reasoning") or "")
-                        == str(config.get("reasoningEffort") or "")
-                    ):
-                        return {
-                            "status": "ready",
-                            "correction": self._public_correction(idx),
-                        }
-                    # Model/reasoning changed: discard the old result and re-run.
-                    self._discard_correction_locked(idx)
             selection = dict(self._selection)
             if not selection.get("es"):
                 return {"error": tr("Select an ES-ES source track.")}
@@ -1129,68 +1140,126 @@ class Api:
             if not config.get("hasKey"):
                 return {
                     "error": tr(
-                        "No OpenCode API key found. Set OPENCODE_API_KEY or sign in "
-                        "with OpenCode, then reopen the window."
+                        "No OpenCode API key found. Set OPENCODE_API_KEY, sign in "
+                        "with OpenCode, or save a key in the panel."
                     )
                 }
-            generation = int(self._corr_gen.get(idx, 0)) + 1
-            self._corr_gen[idx] = generation
-            cancel_event = threading.Event()
-            started_at = time.time()
-            self._corrections[idx] = {
-                "status": "running",
-                "version": self._version,
-                "generation": generation,
-                "model": config["model"],
-                "reasoning": config.get("reasoningEffort") or "",
-                "started_at": started_at,
-                "blocks_total": 0,
-                "partial": None,
-                "partial_rev": 0,
-                "progress": {
-                    "pct": 0,
-                    "message": tr("Starting…"),
-                    "stage": "correct",
-                    "kind": "start",
-                    "phase": "starting",
-                    "block": 0,
-                    "blocks_total": 0,
-                    "started_at": started_at,
-                },
-                "cancel": cancel_event,
-                "error": None,
-                "stats": None,
-                "report": None,
-                "fixed_path": None,
-                "report_path": None,
-                "report_md": None,
-            }
-            self._mux.pop(idx, None)
+            specs: list[tuple[str, str, str]] = []
+            seen_keys: set[str] = set()
+            for raw in requests:
+                if not isinstance(raw, dict):
+                    return {"error": tr("Invalid correction variant")}
+                model = str(raw.get("model") or config["model"]).strip()[:100]
+                if not model or any(not 33 <= ord(ch) <= 126 for ch in model):
+                    return {"error": tr("Invalid model")}
+                reasoning_raw = raw.get("reasoning")
+                if reasoning_raw is None:
+                    reasoning_raw = config.get("reasoningEffort") or "none"
+                reasoning = str(reasoning_raw or "none").strip().lower()
+                if reasoning not in REASONING_EFFORTS:
+                    return {"error": tr("Invalid reasoning effort.")}
+                key = _variant_key(model, reasoning)
+                if key in seen_keys:
+                    continue
+                seen_keys.add(key)
+                specs.append((key, model, reasoning))
             version = self._version
             video_path = self._videos[idx]
-            sources_by_id = {source["id"]: source for source in self._sources}
             labels: dict[str, str] = {}
             for lane in ("es", "en", "lat"):
-                source = sources_by_id.get(selection.get(lane) or "")
+                source = next(
+                    (
+                        src
+                        for src in self._sources
+                        if src.get("id") == selection.get(lane)
+                    ),
+                    None,
+                )
                 if source:
-                    labels[lane] = str(source.get("label") or source.get("tid") or "")
-        thread = threading.Thread(
-            target=self._bg_correct,
-            args=(
-                idx,
-                version,
-                generation,
-                video_path,
-                paths,
-                selection,
-                labels,
-                config,
-                cancel_event,
-            ),
-            daemon=True,
+                    labels[lane] = str(
+                        source.get("label") or source.get("tid") or ""
+                    )
+            base_config = dict(config)
+            running_by_idx = self._running.setdefault(idx, {})
+            ready_by_idx = self._variants.get(idx) or {}
+            errors_by_idx = self._variant_errors.setdefault(idx, {})
+            started: list[tuple[str, str, str, threading.Event, dict]] = []
+            already_ready: list[str] = []
+            already_running: list[str] = []
+            for key, model, reasoning in specs:
+                ready = ready_by_idx.get(key)
+                if ready and ready.get("version") == version:
+                    already_ready.append(key)
+                    continue
+                if key in running_by_idx:
+                    already_running.append(key)
+                    continue
+                cancel_event = threading.Event()
+                started_at = time.time()
+                run_state = {
+                    "key": key,
+                    "model": model,
+                    "reasoning": reasoning,
+                    "version": version,
+                    "status": "running",
+                    "started_at": started_at,
+                    "cancel": cancel_event,
+                    "progress": {
+                        "pct": 0,
+                        "message": tr("Preparing blocks…"),
+                        "stage": "correct",
+                        "kind": "start",
+                        "phase": "starting",
+                        "block": 0,
+                        "blocks_total": 0,
+                        "started_at": started_at,
+                    },
+                    "partial": None,
+                    "partial_rev": 0,
+                }
+                running_by_idx[key] = run_state
+                errors_by_idx.pop(key, None)
+                started.append((key, model, reasoning, cancel_event, run_state))
+        for key, model, reasoning, cancel_event, run_state in started:
+            thread = threading.Thread(
+                target=self._bg_variant,
+                args=(
+                    idx,
+                    version,
+                    key,
+                    model,
+                    reasoning,
+                    base_config,
+                    cancel_event,
+                    run_state,
+                    video_path,
+                    selection,
+                    paths,
+                    labels,
+                ),
+                daemon=True,
+            )
+            thread.start()
+        return {
+            "status": "pending",
+            "started": [entry[0] for entry in started],
+            "ready": already_ready,
+            "running": already_running,
+        }
+
+    def ui_correct(self, idx: int, model: str | None = None) -> dict:
+        if model and str(model).strip():
+            set_provider_model(str(model).strip())
+        config = resolve_provider_config()
+        return self.ui_generate(
+            idx,
+            [
+                {
+                    "model": config["model"],
+                    "reasoning": config.get("reasoningEffort") or "none",
+                }
+            ],
         )
-        thread.start()
-        return {"status": "pending"}
 
     def ui_cancel_correct(self, idx: int) -> dict:
         try:
@@ -1198,19 +1267,27 @@ class Api:
         except (TypeError, ValueError):
             return {"error": tr("Invalid episode index")}
         with self._lock:
-            correction = self._corrections.get(idx)
-            if not correction or correction.get("status") != "running":
+            if idx < 0 or idx >= len(self._videos):
+                return {"error": tr("Invalid episode index")}
+            running = self._running.get(idx) or {}
+            if not running:
                 return {"ok": False}
-            event = correction.get("cancel")
-            if event is not None:
-                event.set()
-            correction["progress"] = {
-                "pct": int((correction.get("progress") or {}).get("pct") or 0),
-                "message": tr("Cancelling…"),
-                "stage": "correct",
-                "started_at": correction.get("started_at"),
-            }
-            return {"ok": True}
+            cancelled: list[str] = []
+            for key, state in running.items():
+                event = state.get("cancel")
+                if event is not None:
+                    event.set()
+                state["cancel_requested"] = True
+                cancelled.append(key)
+                progress = dict(state.get("progress") or {})
+                progress.update(
+                    {
+                        "message": tr("Cancelling…"),
+                        "started_at": state.get("started_at"),
+                    }
+                )
+                state["progress"] = progress
+            return {"ok": True, "cancelled": cancelled}
 
     def ui_choose_folder(self, idx: int, title: str = "") -> dict:
         if webview is None or self._window is None:
@@ -1238,7 +1315,7 @@ class Api:
             return {"path": str(result[0]) if result else ""}
         return {"path": str(result)}
 
-    def ui_mux(self, idx: int, out_dir: str = "") -> dict:
+    def ui_mux(self, idx: int, out_dir: str = "", key: str = "") -> dict:
         try:
             idx = int(idx)
         except (TypeError, ValueError):
@@ -1246,21 +1323,48 @@ class Api:
         with self._lock:
             if idx < 0 or idx >= len(self._videos):
                 return {"error": tr("Invalid episode index")}
-            correction = self._corrections.get(idx)
-            if (
-                not correction
-                or correction.get("version") != self._version
-                or correction.get("status") != "ready"
-            ):
-                return {"error": tr("Correct the episode before muxing.")}
-            fixed_path = str(correction.get("fixed_path") or "")
+            version = self._version
+            active_runs = {
+                run_key: state
+                for run_key, state in (self._running.get(idx) or {}).items()
+                if state.get("version") == version
+            }
+            if active_runs:
+                return {"error": tr("Wait for the current corrections to finish.")}
+            variants = {
+                variant_key: variant
+                for variant_key, variant in (self._variants.get(idx) or {}).items()
+                if variant.get("version") == version
+            }
+            selected_key = str(key or "").strip()
+            if not selected_key:
+                config = resolve_provider_config()
+                preferred = _variant_key(
+                    config["model"], config.get("reasoningEffort") or "none"
+                )
+                if preferred in variants:
+                    selected_key = preferred
+                elif len(variants) == 1:
+                    selected_key = next(iter(variants))
+                elif not variants:
+                    return {"error": tr("Correct the episode before muxing.")}
+                else:
+                    return {"error": tr("Choose which result to mux.")}
+            variant = variants.get(selected_key)
+            if variant is None:
+                return {"error": tr("The selected result is not available.")}
+            fixed_path = str(variant.get("fixed_path") or "")
             if not fixed_path or not os.path.isfile(fixed_path):
                 return {
                     "error": tr("Corrected subtitle file is missing. Correct again.")
                 }
             existing = self._mux.get(idx)
-            if existing and existing.get("status") == "running":
-                return {"status": "pending"}
+            if (
+                existing
+                and existing.get("version") == version
+                and existing.get("status") == "running"
+            ):
+                return {"error": tr("Wait for the current mux to finish.")}
             video_path = self._videos[idx]
             target_dir = str(out_dir or "").strip() or os.path.dirname(video_path)
             if not os.path.isdir(target_dir):
@@ -1271,16 +1375,38 @@ class Api:
                         "error": tr("Could not create output folder: {error}", error=exc)
                     }
             out_path = default_output_path(video_path, target_dir)
-            version = self._version
-            mux_gen = int(self._corr_gen.get(idx, 0)) + 1
-            self._corr_gen[idx] = mux_gen
+            if len(variants) > 1:
+                raw_model = str(variant.get("model") or "model")
+                raw_reasoning = str(variant.get("reasoning") or "none")
+                safe_model = "".join(
+                    ch if ch.isalnum() or ch in "._-" else "_"
+                    for ch in raw_model
+                )[:40].strip("_") or "model"
+                safe_reasoning = "".join(
+                    ch if ch.isalnum() or ch in "._-" else "_"
+                    for ch in raw_reasoning
+                )[:12].strip("_") or "none"
+                tag_hash = hashlib.sha1(
+                    f"{raw_model}|{raw_reasoning}".encode()
+                ).hexdigest()[:8]
+                safe_tag = f"{safe_model}_{safe_reasoning}_{tag_hash}"
+                out_path = out_path.with_name(
+                    f"{os.path.splitext(os.path.basename(video_path))[0]} "
+                    f"[ES-ES Fixed - {safe_tag}].mkv"
+                )
+            mux_gen = time.time_ns()
             cancel_event = threading.Event()
-            report_json = str(correction.get("report_path") or "")
-            report_md = str(correction.get("report_md") or "")
+            report_json = str(variant.get("report_path") or "")
+            report_md = str(variant.get("report_md") or "")
+            label = f"{variant.get('model') or ''} · {variant.get('reasoning') or ''}".strip(
+                " ·"
+            )
             self._mux[idx] = {
                 "status": "running",
                 "version": version,
                 "generation": mux_gen,
+                "key": selected_key,
+                "label": label,
                 "pct": 0,
                 "out_path": str(out_path),
                 "error": None,
@@ -1340,17 +1466,9 @@ class Api:
                 {"stage": stage, "lane": lane, "pct": int(pct)},
             )
 
-        with self._lock:
-            reference_spec = self._reference_spec_locked(idx)
         track_paths: dict[str, str] = {}
-        reference_entry = None
         try:
-            (
-                result,
-                error,
-                track_paths,
-                reference_entry,
-            ) = self._compute_episode(
+            result, error, track_paths = self._compute_episode(
                 idx,
                 video_path,
                 selection,
@@ -1358,12 +1476,10 @@ class Api:
                 fast,
                 ttl_days,
                 progress_cb,
-                reference_spec,
             )
         except Exception as exc:  # noqa: BLE001 - report unexpected viewer failures
             result, error = None, tr("Unexpected error: {error}", error=exc)
             track_paths = {}
-            reference_entry = None
         with self._lock:
             if version != self._version or idx >= len(self._items):
                 return
@@ -1376,41 +1492,6 @@ class Api:
             item["preview_warnings"] = list((result or {}).get("warnings") or [])
             if result is not None and track_paths:
                 self._track_paths[(idx, version)] = track_paths
-            if result is not None:
-                current_spec = self._reference_spec_locked(idx)
-                captured_spec = (
-                    reference_entry.get("spec")
-                    if isinstance(reference_entry, dict)
-                    else {}
-                )
-                if reference_entry is not None and (
-                    _reference_spec_key(current_spec)
-                    == _reference_spec_key(captured_spec)
-                ):
-                    self._ref_cues[idx] = {
-                        "version": version,
-                        "spec": dict(reference_entry.get("spec") or {}),
-                        "cues": list(reference_entry.get("cues") or []),
-                        "error": str(reference_entry.get("error") or ""),
-                    }
-                else:
-                    latest = self._ref_cues.get(idx)
-                    if (
-                        latest is not None
-                        and latest.get("version") == version
-                        and _reference_spec_key(latest.get("spec"))
-                        == _reference_spec_key(current_spec)
-                    ):
-                        _attach_reference_cells(
-                            result, latest.get("cues") or []
-                        )
-                    else:
-                        if latest is not None and latest.get("version") == version:
-                            self._ref_cues.pop(idx, None)
-                        if _reference_spec_key(current_spec):
-                            _attach_reference_cells(result, [])
-                        else:
-                            _attach_reference_cells(result, [])
 
     def _corr_message(self, event: dict) -> str:
         kind = str(event.get("kind") or "")
@@ -1474,24 +1555,24 @@ class Api:
             return tr("Blocks done · {changes} changes", changes=changes_total)
         return tr("Correcting…")
 
-    def _corr_update(
+    def _variant_update(
         self,
         idx: int,
         version: int,
-        generation: int,
+        key: str,
+        run_state: dict,
         event: dict,
     ) -> None:
         with self._lock:
-            correction = self._corrections.get(idx)
-            if (
-                not correction
-                or correction.get("version") != version
-                or correction.get("generation") != generation
-                or correction.get("status") != "running"
-            ):
+            if version != self._version:
+                return
+            running = (self._running.get(idx) or {}).get(key)
+            if running is not run_state or run_state.get("status") != "running":
+                return
+            if run_state.get("cancel_requested"):
                 return
             kind = str(event.get("kind") or "")
-            progress = dict(correction.get("progress") or {})
+            progress = dict(run_state.get("progress") or {})
             progress.update(
                 {
                     "pct": int(event.get("pct") or 0),
@@ -1503,7 +1584,7 @@ class Api:
                     "blocks_total": int(event.get("blocks_total") or 0),
                     "changes_total": int(event.get("changes_total") or 0),
                     "failed_blocks": int(event.get("failed_blocks") or 0),
-                    "started_at": correction.get("started_at") or time.time(),
+                    "started_at": run_state.get("started_at") or time.time(),
                     "elapsed_s": event.get("elapsed_s"),
                 }
             )
@@ -1511,74 +1592,34 @@ class Api:
                 progress["block_changes"] = int(event.get("block_changes") or 0)
                 progress["last_failed"] = bool(event.get("failed"))
                 progress["last_cached"] = bool(event.get("cached"))
-            correction["progress"] = progress
+            run_state["progress"] = progress
             if kind == "block_done" and isinstance(event.get("changes"), list):
-                rev = int(correction.get("partial_rev") or 0) + 1
-                correction["partial_rev"] = rev
-                correction["partial"] = {
+                rev = int(run_state.get("partial_rev") or 0) + 1
+                run_state["partial_rev"] = rev
+                run_state["partial"] = {
                     "rev": rev,
                     "changes": list(event["changes"]),
                 }
 
-    def _mark_correction_cancelled(
-        self, idx: int, version: int, generation: int
-    ) -> None:
-        with self._lock:
-            correction = self._corrections.get(idx)
-            if (
-                not correction
-                or correction.get("version") != version
-                or correction.get("generation") != generation
-            ):
-                return
-            correction["status"] = "cancelled"
-            correction["cancel"] = None
-            correction["error"] = None
-            correction["progress"] = {
-                "pct": 0,
-                "message": tr("Cancelled"),
-                "stage": "correct",
-            }
-
-    def _mark_correction_error(
-        self, idx: int, version: int, generation: int, message: str
-    ) -> None:
-        with self._lock:
-            correction = self._corrections.get(idx)
-            if (
-                not correction
-                or correction.get("version") != version
-                or correction.get("generation") != generation
-            ):
-                return
-            correction["status"] = "error"
-            correction["error"] = message
-            correction["cancel"] = None
-
-    def _bg_correct(
+    def _bg_variant(
         self,
         idx: int,
         version: int,
-        generation: int,
-        video_path: str,
-        paths: dict,
-        selection: dict,
-        labels: dict,
-        config: dict,
+        key: str,
+        model: str,
+        reasoning: str,
+        base_config: dict,
         cancel_event: threading.Event,
+        run_state: dict,
+        video_path: str,
+        selection: dict,
+        paths: dict,
+        labels: dict,
     ) -> None:
         def update_cb(event: dict) -> None:
-            self._corr_update(idx, version, generation, event)
+            self._variant_update(idx, version, key, run_state, event)
 
         try:
-            with self._lock:
-                base_warnings: list[str] = []
-                if 0 <= idx < len(self._items):
-                    item = self._items[idx]
-                    if item.get("version") == version:
-                        base_warnings = list(
-                            item.get("preview_warnings") or []
-                        )
             es_path = paths.get("es") or ""
             if not es_path or not os.path.isfile(es_path):
                 raise ProviderError(
@@ -1602,11 +1643,11 @@ class Api:
                     tr("The extracted ES-ES track has no dialogue lines.")
                 )
             provider = OpenCodeProvider(
-                model=config["model"],
-                base_url=config["baseUrl"],
-                api_key=config["apiKey"],
-                allow_paygo_fallback=config.get("allowPaygoFallback"),
-                reasoning_effort=config.get("reasoningEffort"),
+                model=model,
+                base_url=base_config["baseUrl"],
+                api_key=base_config["apiKey"],
+                allow_paygo_fallback=base_config.get("allowPaygoFallback"),
+                reasoning_effort=reasoning,
                 on_event=lambda kind, message: _cache_log.info(
                     "cr-subfix provider [%s] %s", kind, message
                 ),
@@ -1623,21 +1664,23 @@ class Api:
                 on_update=update_cb,
                 concurrency=CORRECT_CONCURRENCY,
                 episode_label=ep_label(idx, video_path),
-                model=config["model"],
+                model=model,
             )
             if cancel_event.is_set():
                 raise ProviderCancelled("cancelled")
             changes: dict[int, dict] = correction_data.get("changes") or {}
             failed_block_count = len(correction_data.get("failed_blocks") or [])
-            self._corr_update(
+            blocks_total = int(correction_data.get("blocks_total") or 0)
+            self._variant_update(
                 idx,
                 version,
-                generation,
+                key,
+                run_state,
                 {
                     "kind": "phase",
                     "phase": "building",
-                    "block": int(correction_data.get("blocks_total") or 0),
-                    "blocks_total": int(correction_data.get("blocks_total") or 0),
+                    "block": blocks_total,
+                    "blocks_total": blocks_total,
                     "pct": 99,
                     "changes_total": len(changes),
                     "failed_blocks": failed_block_count,
@@ -1647,7 +1690,7 @@ class Api:
                 int(cue_id): change["es"] for cue_id, change in changes.items()
             }
             digest = self._correction_output_key(
-                video_path, version, selection, paths, config["model"]
+                video_path, version, selection, paths, model, reasoning
             )
             ep_dir = os.path.join(_output_root(), digest)
             os.makedirs(ep_dir, exist_ok=True)
@@ -1662,38 +1705,9 @@ class Api:
                 correction=correction_data,
                 total_es_cues=len(es_cues),
             )
-            report_json, report_md = write_report_files(report, ep_dir, "ES-ES Fixed")
-            fixed_cues = [
-                Cue(
-                    idx=cue.idx,
-                    start=cue.start,
-                    end=cue.end,
-                    style=cue.style,
-                    name=cue.name,
-                    raw=replacements.get(cue.idx, cue.raw),
-                )
-                for cue in es_cues
-            ]
-            grouped = group_lanes(
-                {
-                    "en": en_cues,
-                    "lat": lat_cues,
-                    "es": es_cues,
-                    "result": fixed_cues,
-                }
+            report_json, report_md = write_report_files(
+                report, ep_dir, "ES-ES Fixed"
             )
-            reason_map = {
-                int(cue_id): str(change.get("reason") or "")
-                for cue_id, change in changes.items()
-            }
-            for row in grouped["rows"]:
-                row_reasons: list[str] = []
-                for cell in row["cells"].get("result") or []:
-                    cue_reason = reason_map.get(int(cell.get("idx", -1)))
-                    if cue_reason and cue_reason not in row_reasons:
-                        row_reasons.append(cue_reason)
-                if row_reasons:
-                    row["reason"] = ", ".join(row_reasons)
             usage = correction_data.get("usage") or {}
             reasons_hist: dict[str, int] = {}
             for change in changes.values():
@@ -1702,23 +1716,22 @@ class Api:
             reasons_sorted = dict(
                 sorted(reasons_hist.items(), key=lambda pair: (-pair[1], pair[0]))
             )
-            stats = dict(grouped["stats"])
-            stats["reasons"] = reasons_sorted
             correction_stats = {
                 "changes": len(changes),
                 "reasons": reasons_sorted,
-                "model": config["model"],
+                "model": model,
+                "reasoning": reasoning,
                 "models": list(usage.get("models") or []),
                 "prompt_tokens": int(usage.get("prompt_tokens") or 0),
                 "completion_tokens": int(usage.get("completion_tokens") or 0),
                 "calls": int(usage.get("calls") or 0),
                 "cached_blocks": int(usage.get("cached_blocks") or 0),
-                "blocks": int(correction_data.get("blocks_total") or 0),
+                "blocks": blocks_total,
                 "violations": len(correction_data.get("violations") or []),
                 "failed_blocks": failed_block_count,
                 "elapsed_s": usage.get("elapsed_s"),
             }
-            warnings = list(base_warnings)
+            warnings: list[str] = []
             if failed_block_count:
                 warnings.append(
                     tr(
@@ -1735,90 +1748,60 @@ class Api:
                 )
             if cancel_event.is_set():
                 raise ProviderCancelled("cancelled")
-            episode = {
-                "idx": idx,
-                "short": ep_label(idx, video_path),
-                "video": os.path.basename(video_path),
-                "rows": grouped["rows"],
-                "stats": stats,
+            variant = {
+                "key": key,
+                "model": model,
+                "reasoning": reasoning,
+                "version": version,
+                "status": "ready",
+                "changes": _changes_public(changes),
+                "stats": correction_stats,
                 "warnings": warnings,
-                "result_fallback": False,
-                "result_fallback_reason": "",
-                "corrected": True,
-                "correction_stats": correction_stats,
+                "blocks": blocks_total,
+                "failed_blocks": failed_block_count,
+                "elapsed_s": usage.get("elapsed_s"),
+                "fixed_path": fixed_path,
+                "report_path": report_json,
+                "report_md": report_md,
+                "report": report,
+                "created_at": time.time(),
             }
             with self._lock:
-                correction = self._corrections.get(idx)
-                if (
-                    not correction
-                    or correction.get("version") != version
-                    or correction.get("generation") != generation
-                    or version != self._version
-                ):
+                if version != self._version:
                     return
+                running = (self._running.get(idx) or {}).get(key)
+                if running is not run_state:
+                    return
+                self._running.get(idx, {}).pop(key, None)
                 if cancel_event.is_set():
-                    correction.update(
-                        {
-                            "status": "cancelled",
-                            "cancel": None,
-                            "error": None,
-                            "progress": {
-                                "pct": 0,
-                                "message": tr("Cancelled"),
-                                "stage": "correct",
-                            },
-                        }
-                    )
                     return
-                current_spec = self._reference_spec_locked(idx)
-                ref_entry = self._ref_cues.get(idx)
-                ref_cues = (
-                    ref_entry.get("cues")
-                    if ref_entry
-                    and ref_entry.get("version") == version
-                    and _reference_spec_key(ref_entry.get("spec"))
-                    == _reference_spec_key(current_spec)
-                    else None
-                )
-                _attach_reference_cells(episode, ref_cues)
-                item = self._items[idx]
-                if item.get("version") == version:
-                    item["result"] = episode
-                correction.update(
-                    {
-                        "status": "ready",
-                        "result": episode,
-                        "fixed_path": fixed_path,
-                        "report_path": report_json,
-                        "report_md": report_md,
-                        "report": report,
-                        "stats": correction_stats,
-                        "progress": {
-                            "pct": 100,
-                            "message": tr("Done"),
-                            "stage": "correct",
-                            "kind": "complete",
-                            "phase": "done",
-                            "started_at": correction.get("started_at"),
-                        },
-                        "cancel": None,
-                    }
-                )
+                self._variants.setdefault(idx, {})[key] = variant
+                self._variant_errors.get(idx, {}).pop(key, None)
         except ProviderCancelled:
-            self._mark_correction_cancelled(idx, version, generation)
-        except Exception as exc:  # noqa: BLE001 - report correction failures
-            if cancel_event.is_set():
-                self._mark_correction_cancelled(idx, version, generation)
-                return
+            with self._lock:
+                if version == self._version:
+                    running = (self._running.get(idx) or {}).get(key)
+                    if running is run_state:
+                        self._running[idx].pop(key, None)
+        except Exception as exc:  # noqa: BLE001 - report variant failures
             _cache_log.warning(
-                "cr-subfix correction failed for episode %s", idx, exc_info=True
-            )
-            self._mark_correction_error(
+                "cr-subfix variant %s failed for episode %s: %s",
+                key,
                 idx,
-                version,
-                generation,
-                tr("Correction failed: {error}", error=exc),
+                exc,
+                exc_info=True,
             )
+            with self._lock:
+                if version != self._version:
+                    return
+                running = (self._running.get(idx) or {}).get(key)
+                if running is not run_state:
+                    return
+                self._running[idx].pop(key, None)
+                if not cancel_event.is_set():
+                    self._variant_errors.setdefault(idx, {})[key] = tr(
+                        "Correction failed: {error}", error=exc
+                    )
 
     def _bg_mux(
         self,
@@ -1941,6 +1924,7 @@ class Api:
         selection: dict,
         paths: dict,
         model: str,
+        reasoning: str = "",
     ) -> str:
         payload = json.dumps(
             {
@@ -1949,6 +1933,7 @@ class Api:
                 "selection": selection,
                 "paths": paths,
                 "model": model,
+                "reasoning": reasoning,
             },
             sort_keys=True,
         )
@@ -1963,23 +1948,22 @@ class Api:
         fast: bool,
         ttl_days: int,
         progress_cb: Callable[[str, str, int], None],
-        reference_spec: dict | None = None,
-    ) -> tuple[dict | None, str | None, dict, dict | None]:
+    ) -> tuple[dict | None, str | None, dict]:
         if not os.path.isfile(video_path):
-            return None, tr("Video file not found: {path}", path=video_path), {}, None
+            return None, tr("Video file not found: {path}", path=video_path), {}
         progress_cb("tracks", "", -1)
         tracks, error = list_sub_tracks(video_path)
         if error:
-            return None, error, {}, None
+            return None, error, {}
         if not tracks:
-            return None, tr("The MKV has no subtitle tracks"), {}, None
+            return None, tr("The MKV has no subtitle tracks"), {}
         selected_sources = {
             lane: sources_by_id.get(selection.get(lane) or "")
             for lane in LANES
             if selection.get(lane)
         }
         if "es" not in selected_sources or selected_sources["es"] is None:
-            return None, tr("Select an ES-ES source track."), {}, None
+            return None, tr("Select an ES-ES source track."), {}
         lanes_to_load = [lane for lane in LANES if lane in selected_sources]
         total_lanes = max(1, len(lanes_to_load))
         cues = {}
@@ -1995,7 +1979,7 @@ class Api:
                     lane=lane.upper(),
                 )
                 if lane == "es":
-                    return None, message, {}, None
+                    return None, message, {}
                 warnings.append(message)
                 cues[lane] = []
                 continue
@@ -2005,7 +1989,7 @@ class Api:
                     tid=track.get("id"),
                 )
                 if lane == "es":
-                    return None, message, {}, None
+                    return None, message, {}
                 warnings.append(message)
                 cues[lane] = []
                 continue
@@ -2021,7 +2005,7 @@ class Api:
                 warnings.append(f"{lane.upper()}: {load_warn}")
             if load_error:
                 if lane == "es":
-                    return None, load_error, {}, None
+                    return None, load_error, {}
                 warnings.append(f"{lane.upper()}: {load_error}")
                 cues[lane] = []
                 continue
@@ -2038,20 +2022,6 @@ class Api:
                 "error" if selection.get("result") else "no_source"
             )
             cues["result"] = cues["es"]
-        reference_entry = None
-        ref_cues: list = []
-        if reference_spec and reference_spec.get("kind"):
-            ref_cues, ref_error = self._load_reference_cues(
-                video_path, reference_spec, tracks
-            )
-            if ref_error:
-                warnings.append(tr("Reference: {error}", error=ref_error))
-                ref_cues = []
-            reference_entry = {
-                "spec": dict(reference_spec),
-                "cues": list(ref_cues or []),
-                "error": str(ref_error or ""),
-            }
         progress_cb("group", "", 100)
         grouped = group_lanes(cues)
         episode = {
@@ -2064,9 +2034,7 @@ class Api:
             "result_fallback": result_fallback,
             "result_fallback_reason": result_fallback_reason,
         }
-        if ref_cues:
-            _attach_reference_cells(episode, ref_cues)
-        return episode, None, track_paths, reference_entry
+        return episode, None, track_paths
 
     def _cache_dest(self, video_path: str, track: dict) -> str:
         stat = os.stat(video_path)
