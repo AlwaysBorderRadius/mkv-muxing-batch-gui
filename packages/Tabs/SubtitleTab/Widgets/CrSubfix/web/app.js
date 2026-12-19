@@ -43,6 +43,9 @@ function applyStaticI18n() {
   document.querySelectorAll("[data-i18n-aria]").forEach(el => {
     el.setAttribute("aria-label", t(el.getAttribute("data-i18n-aria")));
   });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach(el => {
+    el.placeholder = t(el.getAttribute("data-i18n-placeholder"));
+  });
 }
 
 async function initI18n() {
@@ -70,11 +73,21 @@ const state = {
   heightMode: "max",
   maxLines: 3,
   expandCompact: false,
-  provider: { model: "", models: [], hasKey: false, keySource: "", baseUrl: "" },
+  provider: {
+    model: "",
+    models: [],
+    hasKey: false,
+    hasSavedKey: false,
+    keySource: "",
+    baseUrl: "",
+    allowPaygoFallback: false,
+    allowPaygoSource: "settings",
+  },
   correction: { status: "idle", progress: {} },
   mux: { status: "idle", pct: 0 },
   corrSeq: 0,
   muxSeq: 0,
+  providerBusy: false,
 };
 
 const el = (id) => document.getElementById(id);
@@ -242,6 +255,15 @@ function showNotice(message) {
   }
 }
 
+function keySourceLabel(provider) {
+  const source = String((provider && provider.keySource) || "");
+  if (source === "env") return t("Key: environment");
+  if (source === "settings") return t("Key: saved");
+  if (source.startsWith("auth:")) return t("Key: OpenCode login");
+  if (source === "argument") return t("Key: argument");
+  return t("Key: saved");
+}
+
 function fillProvider() {
   const provider = state.provider || {};
   const select = el("model-select");
@@ -256,6 +278,24 @@ function fillProvider() {
     select.appendChild(option);
   }
   if (current) select.value = current;
+  const paygoEnv = provider.allowPaygoSource === "env";
+  const paygoHint = t("Controlled by CRSUBFIX_ALLOW_PAYGO_FALLBACK environment variable.");
+  el("allow-paygo").checked = !!provider.allowPaygoFallback;
+  el("allow-paygo").title = paygoEnv ? paygoHint : "";
+  el("paygo-source").textContent = paygoEnv ? t("(environment)") : "";
+  el("paygo-source").title = paygoEnv ? paygoHint : "";
+  el("api-key-clear").hidden = !provider.hasSavedKey;
+  let keyLabel = "";
+  if (provider.hasKey) {
+    keyLabel = keySourceLabel(provider);
+    if (provider.keySource === "env" && provider.hasSavedKey) {
+      keyLabel = t("Key: environment (overrides saved key)");
+    }
+  }
+  el("key-status").textContent = keyLabel;
+  el("key-status").title = provider.keySource === "env"
+    ? t("Environment variable OPENCODE_API_KEY overrides the saved key.")
+    : "";
   const note = el("provider-note");
   if (provider.hasKey) {
     note.hidden = true;
@@ -276,10 +316,106 @@ function updateActionButtons() {
   const ready = corr.status === "ready";
   const hasEpisode = !!state.episode && state.ep >= 0;
   const hasKey = !!(state.provider && state.provider.hasKey);
-  el("correct").disabled = !hasEpisode || !hasKey || runningCorr || runningMux;
+  const busy = runningCorr || runningMux || state.providerBusy;
+  const paygoEnv = !!state.provider && state.provider.allowPaygoSource === "env";
+  el("correct").disabled = !hasEpisode || !hasKey || busy;
   el("cancel-correct").hidden = !runningCorr;
-  el("model-select").disabled = runningCorr || runningMux;
-  el("mux").disabled = !hasEpisode || !ready || runningCorr || runningMux;
+  el("model-select").disabled = busy;
+  el("allow-paygo").disabled = busy || paygoEnv;
+  el("api-key-input").disabled = busy;
+  el("api-key-save").disabled = busy;
+  el("api-key-clear").disabled = busy;
+  el("mux").disabled = !hasEpisode || !ready || busy;
+}
+
+async function saveApiKey() {
+  const input = el("api-key-input");
+  const value = input.value.trim();
+  if (!value) {
+    showNotice(t("Enter an API key first."));
+    return;
+  }
+  state.providerBusy = true;
+  updateActionButtons();
+  try {
+    let res;
+    try {
+      res = await api().ui_set_api_key(value);
+    } catch (e) {
+      showWarnings([String(e)]);
+      return;
+    }
+    if (res && res.error) {
+      showWarnings([res.error]);
+      return;
+    }
+    input.value = "";
+    if (res && res.provider) state.provider = res.provider;
+    showWarnings([]);
+    fillProvider();
+    if (state.provider.keySource === "env") {
+      showNotice(t("Saved API key, but OPENCODE_API_KEY in the environment takes precedence."));
+    } else {
+      showNotice(t("API key saved."));
+    }
+  } finally {
+    state.providerBusy = false;
+    updateActionButtons();
+  }
+}
+
+async function clearApiKey() {
+  state.providerBusy = true;
+  updateActionButtons();
+  try {
+    let res;
+    try {
+      res = await api().ui_clear_api_key();
+    } catch (e) {
+      showWarnings([String(e)]);
+      fillProvider();
+      return;
+    }
+    if (res && res.error) {
+      showWarnings([res.error]);
+      fillProvider();
+      return;
+    }
+    if (res && res.provider) state.provider = res.provider;
+    showWarnings([]);
+    fillProvider();
+    showNotice(t("Saved API key removed."));
+  } finally {
+    state.providerBusy = false;
+    updateActionButtons();
+  }
+}
+
+async function onPaygoChange() {
+  const checked = el("allow-paygo").checked;
+  state.providerBusy = true;
+  updateActionButtons();
+  try {
+    let res;
+    try {
+      res = await api().ui_set_paygo_fallback(checked);
+    } catch (e) {
+      showWarnings([String(e)]);
+      fillProvider();
+      return;
+    }
+    if (res && res.error) {
+      showWarnings([res.error]);
+      fillProvider();
+      return;
+    }
+    if (res && res.provider) state.provider = res.provider;
+    showWarnings([]);
+    fillProvider();
+  } finally {
+    state.providerBusy = false;
+    updateActionButtons();
+  }
 }
 
 function setCorrectionState(correction) {
@@ -1300,25 +1436,34 @@ async function onMuxClick() {
 async function onModelChange() {
   const value = el("model-select").value || "";
   if (!value) return;
-  let res;
+  state.providerBusy = true;
+  updateActionButtons();
   try {
-    res = await api().ui_set_model(value);
-  } catch (e) {
-    showWarnings([String(e)]);
-    return;
-  }
-  if (res && res.error) {
-    showWarnings([res.error]);
-    return;
-  }
-  if (res && res.provider) {
-    state.provider = res.provider;
-    fillProvider();
-  }
-  if (state.episode && state.episode.corrected) {
-    showNotice(t("Model changed. Press Correct to re-run with {model} using the new model.", {
-      model: value,
-    }));
+    let res;
+    try {
+      res = await api().ui_set_model(value);
+    } catch (e) {
+      showWarnings([String(e)]);
+      fillProvider();
+      return;
+    }
+    if (res && res.error) {
+      showWarnings([res.error]);
+      fillProvider();
+      return;
+    }
+    if (res && res.provider) {
+      state.provider = res.provider;
+      fillProvider();
+    }
+    if (state.episode && state.episode.corrected) {
+      showNotice(t("Model changed. Press Correct to re-run with {model} using the new model.", {
+        model: value,
+      }));
+    }
+  } finally {
+    state.providerBusy = false;
+    updateActionButtons();
   }
 }
 
@@ -1363,7 +1508,16 @@ async function boot() {
   state.selection = Object.assign(
     { en: "", lat: "", es: "", result: "" }, (st && st.selection) || {});
   state.provider = Object.assign(
-    { model: "", models: [], hasKey: false, keySource: "", baseUrl: "" },
+    {
+      model: "",
+      models: [],
+      hasKey: false,
+      hasSavedKey: false,
+      keySource: "",
+      baseUrl: "",
+      allowPaygoFallback: false,
+      allowPaygoSource: "settings",
+    },
     (st && st.provider) || {});
   applySettings((st && st.settings) || defaultSettings());
   fillProvider();
@@ -1400,6 +1554,15 @@ document.addEventListener("DOMContentLoaded", () => {
   el("cancel-correct").addEventListener("click", onCancelCorrect);
   el("mux").addEventListener("click", onMuxClick);
   el("model-select").addEventListener("change", onModelChange);
+  el("allow-paygo").addEventListener("change", onPaygoChange);
+  el("api-key-save").addEventListener("click", saveApiKey);
+  el("api-key-clear").addEventListener("click", clearApiKey);
+  el("api-key-input").addEventListener("keydown", e => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      saveApiKey();
+    }
+  });
   el("ep").addEventListener("change", e => {
     const idx = Number(e.target.value);
     if (Number.isFinite(idx)) loadEpisode(idx, false);

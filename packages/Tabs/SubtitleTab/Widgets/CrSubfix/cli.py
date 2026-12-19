@@ -413,6 +413,20 @@ def build_parser() -> argparse.ArgumentParser:
     fix.add_argument("--model", help="Primary OpenCode model id")
     fix.add_argument("--base-url", help="Override inference base URL")
     fix.add_argument("--api-key", help="Override OpenCode API key (else env/settings)")
+    paygo_mode = fix.add_mutually_exclusive_group()
+    paygo_mode.add_argument(
+        "--allow-paygo",
+        dest="allow_paygo",
+        action="store_true",
+        default=None,
+        help="Allow switching to the pay-as-you-go endpoint on a Go HTTP 403",
+    )
+    paygo_mode.add_argument(
+        "--no-paygo",
+        dest="allow_paygo",
+        action="store_false",
+        help="Never switch to the pay-as-you-go endpoint (overrides env/settings)",
+    )
     fix.add_argument(
         "--reference",
         help="Hand-fixed reference .ass for metrics (or 'auto' for '<stem>.ass' next to the source)",
@@ -448,6 +462,7 @@ def main(argv: list[str] | None = None) -> int:
         explicit_key=args.api_key,
         explicit_base_url=args.base_url,
         explicit_model=args.model,
+        explicit_allow_paygo=args.allow_paygo,
     )
     if not args.dry_run and not config.get("hasKey"):
         _log(
@@ -465,10 +480,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         _log(
             f"provider: model={config['model']} base={config['baseUrl']} "
-            f"key={config['keySource']}"
+            f"key={config['keySource']} "
+            f"paygo-fallback={'on' if config['allowPaygoFallback'] else 'off'}"
         )
     else:
-        _log(f"dry-run provider: model={config['model']} base={config['baseUrl']}")
+        _log(
+            f"dry-run provider: model={config['model']} base={config['baseUrl']} "
+            f"paygo-fallback={'on' if config['allowPaygoFallback'] else 'off'}"
+        )
     cache = CorrectionCache(enabled=not args.no_cache)
     cache.cleanup()
     cleanup_extract_cache()

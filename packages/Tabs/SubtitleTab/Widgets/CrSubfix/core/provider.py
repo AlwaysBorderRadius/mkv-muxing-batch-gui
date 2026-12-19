@@ -7,6 +7,10 @@ Endpoint: <base_url>/openai/v1/chat/completions
 The API key is never stored in the repository. Resolution order:
 explicit argument -> OPENCODE_API_KEY env -> CrSubfixProvider.json (AppData) ->
 local OpenCode sign-in (~/.local/share/opencode/auth.json, provider opencode-go).
+
+The model is chosen manually (UI selector / CLI --model / provider JSON): there is
+no automatic model fallback. HTTP 429/5xx are retried on the same model. Switching
+to the pay-as-you-go endpoint on a Go HTTP 403 is opt-in and disabled by default.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ import json
 import logging
 import os
 import ssl
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -28,15 +33,14 @@ _log = logging.getLogger(__name__)
 GO_BASE_URL = "https://opencode.ai/inference/go"
 PAYGO_BASE_URL = "https://opencode.ai/inference"
 DEFAULT_BASE_URL = GO_BASE_URL
-DEFAULT_MODEL = "muse-spark-1.3"
-DEFAULT_FALLBACKS = ("gemini-4-argon", "gpt-6-luna", "deepseek-v4.1-flash")
+DEFAULT_MODEL = "deepseek-v4.1-flash"
 MODEL_CHOICES = (
-    "muse-spark-1.3",
-    "muse-ember-1.1",
     "deepseek-v4.1-flash",
-    "gemini-4-argon",
+    "muse-ember-1.1",
     "gpt-6-luna",
     "claude-haiku-5-5",
+    "gemini-4-argon",
+    "muse-spark-1.3",
 )
 USER_AGENT = "mpv-desuka-crsubfix/1.0 (MKV Muxing Batch GUI)"
 
@@ -60,7 +64,11 @@ except Exception:  # noqa: BLE001 - fallback to the system trust store
 
 
 class ProviderError(RuntimeError):
-    """Fatal provider failure after retries/models (never silent)."""
+    """Fatal provider failure after retries (never silent)."""
+
+
+class ProviderTransportError(ProviderError):
+    """Retryable network/timeout failure (never contains the API key)."""
 
 
 class ProviderCancelled(RuntimeError):
@@ -102,14 +110,67 @@ def provider_settings_path() -> str:
     return os.path.join(_appdata_dir(), "CrSubfixProvider.json")
 
 
+_settings_lock = threading.RLock()
+
+
+def _is_valid_api_key(value: str) -> bool:
+    return (
+        bool(value)
+        and len(value) <= 300
+        and all(33 <= ord(ch) <= 126 for ch in value)
+    )
+
+
+def _is_valid_model(value: str) -> bool:
+    return (
+        bool(value)
+        and len(value) <= 100
+        and all(33 <= ord(ch) <= 126 for ch in value)
+    )
+
+
+def _is_valid_base_url(value: str) -> bool:
+    if len(value) > 300 or any(ord(ch) <= 32 or ord(ch) > 126 for ch in value):
+        return False
+    return value.lower().startswith(("http://", "https://"))
+
+
+def _parse_bool(value: object, default: bool = False) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        clean = value.strip().lower()
+        if clean in ("1", "true", "yes", "on"):
+            return True
+        if clean in ("0", "false", "no", "off", ""):
+            return False
+    if value is None:
+        return default
+    _log.warning("Ignoring invalid boolean provider setting %r", value)
+    return default
+
+
 def _sanitize_provider_settings(raw: object) -> dict:
     data = raw if isinstance(raw, dict) else {}
-    model = str(data.get("model") or DEFAULT_MODEL).strip()[:100] or DEFAULT_MODEL
+    raw_model = str(data.get("model") or "").strip()[:100]
+    model = raw_model if _is_valid_model(raw_model) else DEFAULT_MODEL
     base_url = str(data.get("baseUrl") or "").strip().rstrip("/")[:300]
-    api_key = str(data.get("apiKey") or "").strip()[:300]
-    if base_url and not base_url.lower().startswith(("http://", "https://")):
+    if base_url and not _is_valid_base_url(base_url):
+        _log.warning("Ignoring invalid baseUrl in cr-subfix provider settings")
         base_url = ""
-    return {"model": model, "baseUrl": base_url, "apiKey": api_key}
+    api_key = str(data.get("apiKey") or "").strip()[:300]
+    if api_key and not _is_valid_api_key(api_key):
+        _log.warning("Ignoring invalid saved API key characters")
+        api_key = ""
+    allow_paygo = _parse_bool(data.get("allowPaygoFallback", False))
+    return {
+        "model": model,
+        "baseUrl": base_url,
+        "apiKey": api_key,
+        "allowPaygoFallback": allow_paygo,
+    }
 
 
 def load_provider_settings() -> dict:
@@ -124,24 +185,68 @@ def load_provider_settings() -> dict:
 def save_provider_settings(raw: object) -> dict:
     settings = _sanitize_provider_settings(raw)
     path = provider_settings_path()
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = path + ".part"
-        with open(tmp, "w", encoding="utf-8") as settings_file:
-            json.dump(settings, settings_file, ensure_ascii=False, indent=2)
-        os.replace(tmp, path)
-    except OSError:
-        _log.warning("Could not save cr-subfix provider settings", exc_info=True)
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.part"
+    with _settings_lock:
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(tmp, "w", encoding="utf-8") as settings_file:
+                json.dump(settings, settings_file, ensure_ascii=False, indent=2)
+            os.replace(tmp, path)
+        except OSError:
+            _log.warning("Could not save cr-subfix provider settings", exc_info=True)
+            try:
+                if os.path.isfile(tmp):
+                    os.remove(tmp)
+            except OSError:
+                _log.warning("Could not remove provider settings temp file", exc_info=True)
     return settings
+
+
+def _update_provider_settings(**changes: object) -> dict:
+    with _settings_lock:
+        settings = load_provider_settings()
+        settings.update(changes)
+        return save_provider_settings(settings)
 
 
 def set_provider_model(model: str) -> dict:
-    settings = load_provider_settings()
     clean = str(model or "").strip()[:100]
-    if clean:
-        settings["model"] = clean
-        settings = save_provider_settings(settings)
-    return settings
+    if clean and _is_valid_model(clean):
+        return _update_provider_settings(model=clean)
+    return load_provider_settings()
+
+
+def set_provider_api_key(api_key: str) -> dict:
+    clean = str(api_key or "").strip()[:300]
+    if clean and _is_valid_api_key(clean):
+        return _update_provider_settings(apiKey=clean)
+    return load_provider_settings()
+
+
+def clear_provider_api_key() -> dict:
+    return _update_provider_settings(apiKey="")
+
+
+def set_provider_paygo_fallback(enabled: bool) -> dict:
+    return _update_provider_settings(allowPaygoFallback=bool(enabled))
+
+
+def _env_truthy(name: str) -> bool | None:
+    raw = os.environ.get(name)
+    if raw is None:
+        return None
+    return str(raw).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _resolve_allow_paygo(
+    settings: dict, explicit: bool | None
+) -> tuple[bool, str]:
+    if explicit is not None:
+        return bool(explicit), "argument"
+    env_value = _env_truthy("CRSUBFIX_ALLOW_PAYGO_FALLBACK")
+    if env_value is not None:
+        return bool(env_value), "env"
+    return bool(settings.get("allowPaygoFallback", False)), "settings"
 
 
 def _local_opencode_auth() -> tuple[str, str]:
@@ -181,6 +286,7 @@ def resolve_provider_config(
     explicit_key: str | None = None,
     explicit_base_url: str | None = None,
     explicit_model: str | None = None,
+    explicit_allow_paygo: bool | None = None,
 ) -> dict:
     """Resolve model, base URL, key and key source without exposing the key in logs."""
     settings = load_provider_settings()
@@ -199,12 +305,15 @@ def resolve_provider_config(
         auth_provider, auth_key = _local_opencode_auth()
         if auth_key:
             key, source = auth_key, f"auth:{auth_provider}"
-    model = (
-        str(explicit_model or "").strip()
-        or str(os.environ.get("CRSUBFIX_MODEL") or "").strip()
-        or str(settings.get("model") or "").strip()
-        or DEFAULT_MODEL
-    )
+    if key and not _is_valid_api_key(key):
+        _log.warning("Ignoring API key with invalid characters from %s", source or "source")
+        key, source = "", ""
+    raw_model = str(explicit_model or "").strip()
+    if raw_model and not _is_valid_model(raw_model):
+        raw_model = ""
+    model = raw_model or str(settings.get("model") or "").strip() or DEFAULT_MODEL
+    if not _is_valid_model(model):
+        model = DEFAULT_MODEL
     base_url = (
         str(explicit_base_url or "").strip()
         or str(os.environ.get("OPENCODE_BASE_URL") or "").strip()
@@ -212,17 +321,24 @@ def resolve_provider_config(
         or DEFAULT_BASE_URL
     )
     base_url = base_url.rstrip("/")
+    if not _is_valid_base_url(base_url):
+        base_url = DEFAULT_BASE_URL
+    allow_paygo, allow_paygo_source = _resolve_allow_paygo(
+        settings, explicit_allow_paygo
+    )
     choices = list(MODEL_CHOICES)
     if model not in choices:
         choices.insert(0, model)
     return {
         "model": model,
         "models": choices,
-        "fallbacks": [m for m in DEFAULT_FALLBACKS if m != model],
         "baseUrl": base_url,
         "apiKey": key,
         "keySource": source,
         "hasKey": bool(key),
+        "hasSavedKey": bool(settings.get("apiKey")),
+        "allowPaygoFallback": allow_paygo,
+        "allowPaygoSource": allow_paygo_source,
     }
 
 
@@ -272,51 +388,41 @@ def _sleep_interruptible(seconds: float, cancel: Callable[[], bool] | None) -> N
 
 
 class OpenCodeProvider:
-    """OpenAI-compatible chat completions client with retries and fallback models."""
+    """OpenAI-compatible chat client: one manually chosen model, retries only."""
 
     def __init__(
         self,
         model: str | None = None,
         base_url: str | None = None,
         api_key: str | None = None,
-        fallbacks: list[str] | tuple[str, ...] | None = None,
+        allow_paygo_fallback: bool | None = None,
         timeout: float = 150.0,
         max_retries: int = 3,
         max_tokens: int = 4096,
         temperature: float = 0.1,
         session_id: str | None = None,
         on_event: Callable[[str, str], None] | None = None,
-        use_paygo_fallback: bool = True,
     ) -> None:
         config = resolve_provider_config(
             explicit_key=api_key,
             explicit_base_url=base_url,
             explicit_model=model,
+            explicit_allow_paygo=allow_paygo_fallback,
         )
         self.config = config
         self.primary_model = str(config["model"])
-        if fallbacks is None:
-            fallback_list = list(config.get("fallbacks") or [])
-        else:
-            fallback_list = [str(item).strip() for item in fallbacks if str(item).strip()]
-        self.models = [self.primary_model]
-        for fallback in fallback_list:
-            if fallback not in self.models and fallback != self.primary_model:
-                self.models.append(fallback)
         self.api_key = str(config.get("apiKey") or "")
         self.key_source = str(config.get("keySource") or "")
         self.base_url = str(config.get("baseUrl") or DEFAULT_BASE_URL).rstrip("/")
         self._initial_base_url = self.base_url
+        self.allow_paygo_fallback = bool(config.get("allowPaygoFallback"))
         self.timeout = float(timeout)
         self.max_retries = max(0, int(max_retries))
         self.max_tokens = max(0, int(max_tokens))
         self.temperature = float(temperature)
         self.session_id = session_id or ("ses_crsubfix_" + uuid.uuid4().hex[:16])
         self.on_event = on_event
-        self.use_paygo_fallback = bool(use_paygo_fallback)
-        self._omit_temperature = False
         self._paygo_switched = False
-        self._timeout_retry_used = False
 
     @property
     def has_key(self) -> bool:
@@ -326,10 +432,12 @@ class OpenCodeProvider:
         return {
             "model": self.primary_model,
             "models": list(self.config.get("models") or []),
-            "fallbacks": list(self.models[1:]),
             "baseUrl": self._initial_base_url,
             "hasKey": self.has_key,
             "keySource": self.key_source,
+            "hasSavedKey": bool(self.config.get("hasSavedKey")),
+            "allowPaygoFallback": self.allow_paygo_fallback,
+            "allowPaygoSource": str(self.config.get("allowPaygoSource") or ""),
         }
 
     def _event(self, kind: str, message: str) -> None:
@@ -346,16 +454,17 @@ class OpenCodeProvider:
     def _request_once(self, model: str, messages: list[dict]) -> ProviderResponse:
         if not self.api_key:
             raise ProviderError(
-                "No OpenCode API key configured. Set OPENCODE_API_KEY or sign in "
-                "with OpenCode (provider opencode-go)."
+                "No OpenCode API key configured. Set OPENCODE_API_KEY, save one "
+                "in the viewer, or sign in with OpenCode (provider opencode-go)."
             )
+        if not _is_valid_api_key(self.api_key):
+            raise ProviderError("Invalid API key characters.")
         payload: dict[str, Any] = {
             "model": model,
             "messages": messages,
             "stream": False,
+            "temperature": self.temperature,
         }
-        if not self._omit_temperature:
-            payload["temperature"] = self.temperature
         if self.max_tokens > 0:
             payload["max_tokens"] = self.max_tokens
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -402,11 +511,17 @@ class OpenCodeProvider:
                 retry_after = None
             raise ProviderHTTPError(exc.code, message, retry_after) from exc
         except urllib.error.URLError as exc:
-            raise ProviderError(f"connection error: {exc.reason}") from exc
+            raise ProviderTransportError(f"connection error: {exc.reason}") from exc
         except TimeoutError as exc:
-            raise ProviderError(f"timeout after {self.timeout:.0f}s") from exc
+            raise ProviderTransportError(
+                f"timeout after {self.timeout:.0f}s"
+            ) from exc
         except OSError as exc:
-            raise ProviderError(f"network error: {exc}") from exc
+            raise ProviderTransportError(f"network error: {exc}") from exc
+        except ValueError:
+            raise ProviderError(
+                "invalid request header (check the API key characters)"
+            ) from None
         if status >= 400:
             raise ProviderHTTPError(status, raw_body[:500])
         try:
@@ -476,116 +591,103 @@ class OpenCodeProvider:
     ) -> ProviderResponse:
         if not self.api_key:
             raise ProviderError(
-                "No OpenCode API key configured. Set OPENCODE_API_KEY, create "
-                "CrSubfixProvider.json with apiKey, or sign in with OpenCode."
+                "No OpenCode API key configured. Set OPENCODE_API_KEY, save one "
+                "in the viewer, or sign in with OpenCode."
             )
-        errors: list[str] = []
-        last_error: Exception | None = None
-        for model_index, model in enumerate(self.models):
-            attempt = 0
-            paygo_attempted = False
-            while attempt <= self.max_retries:
+        model = self.primary_model
+        attempt = 0
+        paygo_attempted = False
+        while attempt <= self.max_retries:
+            if cancel and cancel():
+                raise ProviderCancelled("cancelled")
+            try:
+                response = self._request_once(model, messages)
                 if cancel and cancel():
                     raise ProviderCancelled("cancelled")
-                try:
-                    response = self._request_once(model, messages)
-                    if cancel and cancel():
-                        raise ProviderCancelled("cancelled")
-                    response.attempts = attempt + 1
-                    return response
-                except ProviderError as exc:
-                    last_error = exc
-                    message = str(exc)
-                    if isinstance(exc, ProviderHTTPError):
-                        code = exc.status
-                        if code == 401:
-                            raise ProviderError(
-                                "OpenCode rejected the API key (HTTP 401: invalid credential). "
-                                "Check OPENCODE_API_KEY or CrSubfixProvider.json."
-                            ) from exc
-                        if (
-                            code == 403
-                            and self.use_paygo_fallback
-                            and not self._paygo_switched
-                            and self._initial_base_url.endswith("/go")
-                            and not paygo_attempted
-                        ):
-                            self.base_url = self._initial_base_url[: -len("/go")]
-                            self._paygo_switched = True
-                            paygo_attempted = True
-                            self._event(
-                                "fallback",
-                                "Go endpoint returned 403; retrying pay-as-you-go endpoint",
-                            )
-                            continue
-                        if (
-                            code == 400
-                            and "temperature" in exc.message.lower()
-                            and not self._omit_temperature
-                        ):
-                            self._omit_temperature = True
-                            continue
-                        if code in (400, 404, 422) or code == 403:
-                            # Model-specific failure: try the next fallback model.
-                            errors.append(f"{model}: {message}")
-                            break
-                        if code == 429:
-                            errors.append(f"{model}: {message}")
-                            if attempt >= self.max_retries:
-                                break
-                            delay = exc.retry_after
-                            if delay is None:
-                                delay = min(30.0, 2.0 ** attempt)
-                            self._event(
-                                "retry",
-                                f"{model}: HTTP 429, retrying in {delay:.1f}s "
-                                f"(attempt {attempt + 1}/{self.max_retries + 1})",
-                            )
-                            _sleep_interruptible(delay, cancel)
-                            attempt += 1
-                            continue
-                        if code >= 500:
-                            errors.append(f"{model}: {message}")
-                            if attempt >= self.max_retries:
-                                break
-                            delay = min(30.0, 1.5 * (2.0 ** attempt))
-                            self._event(
-                                "retry",
-                                f"{model}: HTTP {code}, retrying in {delay:.1f}s "
-                                f"(attempt {attempt + 1}/{self.max_retries + 1})",
-                            )
-                            _sleep_interruptible(delay, cancel)
-                            attempt += 1
-                            continue
-                        # Other 4xx: non-retryable for this model.
-                        errors.append(f"{model}: {message}")
-                        break
-                    # Connection/timeout/parse errors are retryable.
-                    errors.append(f"{model}: {message}")
+                response.attempts = attempt + 1
+                return response
+            except ProviderHTTPError as exc:
+                code = exc.status
+                if code == 401:
+                    raise ProviderError(
+                        "OpenCode rejected the API key (HTTP 401: invalid credential). "
+                        "Check the saved key or OPENCODE_API_KEY."
+                    ) from None
+                if (
+                    code == 403
+                    and self.allow_paygo_fallback
+                    and not self._paygo_switched
+                    and self._initial_base_url.endswith("/go")
+                    and not paygo_attempted
+                ):
+                    self.base_url = self._initial_base_url[: -len("/go")]
+                    self._paygo_switched = True
+                    paygo_attempted = True
+                    self._event(
+                        "paygo",
+                        "Go endpoint returned 403; retrying pay-as-you-go endpoint",
+                    )
+                    continue
+                if code == 429:
                     if attempt >= self.max_retries:
-                        break
-                    delay = min(30.0, 1.5 * (2.0 ** attempt))
+                        raise ProviderError(
+                            f"OpenCode model {model} is rate limited (HTTP 429): "
+                            f"{exc.message}"
+                        ) from None
+                    delay = exc.retry_after
+                    if delay is None:
+                        delay = min(30.0, 2.0 ** attempt)
                     self._event(
                         "retry",
-                        f"{model}: {message}; retrying in {delay:.1f}s "
+                        f"{model}: HTTP 429, retrying in {delay:.1f}s "
                         f"(attempt {attempt + 1}/{self.max_retries + 1})",
                     )
                     _sleep_interruptible(delay, cancel)
                     attempt += 1
                     continue
-                except ProviderCancelled:
-                    raise
-                except Exception as exc:  # noqa: BLE001 - surface unexpected failures
-                    last_error = exc
-                    errors.append(f"{model}: unexpected error: {exc}")
-                    break
-            if model_index + 1 < len(self.models):
-                next_model = self.models[model_index + 1]
+                if code >= 500:
+                    if attempt >= self.max_retries:
+                        raise ProviderError(
+                            f"OpenCode model {model} failed (HTTP {code}): "
+                            f"{exc.message}"
+                        ) from None
+                    delay = min(30.0, 1.5 * (2.0 ** attempt))
+                    self._event(
+                        "retry",
+                        f"{model}: HTTP {code}, retrying in {delay:.1f}s "
+                        f"(attempt {attempt + 1}/{self.max_retries + 1})",
+                    )
+                    _sleep_interruptible(delay, cancel)
+                    attempt += 1
+                    continue
+                raise ProviderError(
+                    f"OpenCode model {model} failed (HTTP {code}): {exc.message}"
+                ) from None
+            except ProviderCancelled:
+                raise
+            except ProviderTransportError as exc:
+                message = str(exc)
+                if attempt >= self.max_retries:
+                    raise ProviderError(
+                        f"OpenCode model {model} failed: {message}"
+                    ) from None
+                delay = min(30.0, 1.5 * (2.0 ** attempt))
                 self._event(
-                    "fallback",
-                    f"{model} failed ({errors[-1] if errors else 'unknown'}); "
-                    f"trying fallback model {next_model}",
+                    "retry",
+                    f"{model}: {message}; retrying in {delay:.1f}s "
+                    f"(attempt {attempt + 1}/{self.max_retries + 1})",
                 )
+                _sleep_interruptible(delay, cancel)
+                attempt += 1
                 continue
-        details = "; ".join(errors[-4:]) if errors else str(last_error or "unknown")
-        raise ProviderError(f"OpenCode inference failed: {details}")
+            except ProviderError as exc:
+                # Non-transport response/request errors are not retried.
+                raise ProviderError(
+                    f"OpenCode model {model} failed: {exc}"
+                ) from None
+            except Exception:  # noqa: BLE001 - never leak exception text
+                # Never interpolate unexpected exception text (may contain headers).
+                raise ProviderError(
+                    f"OpenCode model {model} failed: unexpected error"
+                ) from None
+        raise ProviderError(f"OpenCode model {model} failed after retries")

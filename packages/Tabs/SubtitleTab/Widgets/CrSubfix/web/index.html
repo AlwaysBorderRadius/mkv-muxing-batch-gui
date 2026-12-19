@@ -17,10 +17,21 @@
     <button id="correct" title="Correct the ES-ES track using EN and LATAM witnesses (OpenCode API)" data-i18n-title="Correct the ES-ES track using EN and LATAM witnesses (OpenCode API)"><span data-i18n="Correct">Correct</span></button>
     <button id="cancel-correct" hidden title="Cancel running correction" data-i18n-title="Cancel running correction"><span data-i18n="Cancel">Cancel</span></button>
     <button id="mux" disabled title="Append the corrected track to a copy of the MKV with mkvmerge" data-i18n-title="Append the corrected track to a copy of the MKV with mkvmerge"><span data-i18n="Mux…">Mux…</span></button>
-    <label title="OpenCode model used for correction" data-i18n-title="OpenCode model used for correction">
+    <label title="OpenCode model used for correction (manual, no automatic model fallback)" data-i18n-title="OpenCode model used for correction (manual, no automatic model fallback)">
       <span data-i18n="Model:">Model:</span>
       <select id="model-select"></select>
     </label>
+    <label title="Allow falling back to pay-as-you-go endpoint when Go endpoint returns HTTP 403 (same API key, may use account balance)" data-i18n-title="Allow falling back to pay-as-you-go endpoint when Go endpoint returns HTTP 403 (same API key, may use account balance)">
+      <input type="checkbox" id="allow-paygo"> <span data-i18n="Allow pay-as-you-go">Allow pay-as-you-go</span>
+      <span id="paygo-source" class="key-status"></span>
+    </label>
+    <span class="ctl-group key-group" title="OpenCode API key (saved locally in CrSubfixProvider.json; never shown or logged)" data-i18n-title="OpenCode API key (saved locally in CrSubfixProvider.json; never shown or logged)">
+      <span class="ctl-label" data-i18n="API key">API key</span>
+      <input type="password" id="api-key-input" autocomplete="off" spellcheck="false" placeholder="Paste API key" data-i18n-placeholder="Paste API key">
+      <button id="api-key-save" type="button" title="Save API key" data-i18n-title="Save API key"><span data-i18n="Save key">Save key</span></button>
+      <button id="api-key-clear" type="button" title="Delete saved API key" data-i18n-title="Delete saved API key" hidden><span data-i18n="Clear">Clear</span></button>
+      <span id="key-status" class="key-status"></span>
+    </span>
     <span id="provider-note" class="provider-note" hidden></span>
     <label title="Switch between compact table and timeline" data-i18n-title="Switch between compact table and timeline">
       <span data-i18n="View:">View:</span>

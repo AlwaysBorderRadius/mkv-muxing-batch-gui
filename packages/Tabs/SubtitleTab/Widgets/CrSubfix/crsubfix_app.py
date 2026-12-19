@@ -83,8 +83,12 @@ from core.provider import (
     OpenCodeProvider,
     ProviderCancelled,
     ProviderError,
+    clear_provider_api_key,
+    load_provider_settings,
     resolve_provider_config,
+    set_provider_api_key,
     set_provider_model,
+    set_provider_paygo_fallback,
 )
 from core.report import build_report, write_report_files
 from lanes import LANES, group_lanes
@@ -485,8 +489,11 @@ class Api:
             "model": config["model"],
             "models": list(config.get("models") or []),
             "hasKey": bool(config.get("hasKey")),
+            "hasSavedKey": bool(config.get("hasSavedKey")),
             "keySource": config.get("keySource") or "",
             "baseUrl": config.get("baseUrl") or "",
+            "allowPaygoFallback": bool(config.get("allowPaygoFallback")),
+            "allowPaygoSource": config.get("allowPaygoSource") or "settings",
         }
 
     def _public_correction(self, idx: int) -> dict:
@@ -558,9 +565,39 @@ class Api:
 
     def ui_set_model(self, model: str) -> dict:
         clean = str(model or "").strip()[:100]
-        if not clean:
+        if not clean or any(not 33 <= ord(ch) <= 126 for ch in clean):
             return {"error": tr("Invalid model")}
         set_provider_model(clean)
+        if load_provider_settings().get("model") != clean:
+            return {"error": tr("Could not save provider settings.")}
+        return {"ok": True, "provider": self._provider_summary()}
+
+    def ui_set_api_key(self, key: str) -> dict:
+        if not isinstance(key, str):
+            return {"error": tr("Invalid API key")}
+        clean = key.strip()
+        if (
+            not clean
+            or len(clean) > 300
+            or any(not 33 <= ord(ch) <= 126 for ch in clean)
+        ):
+            return {"error": tr("Invalid API key")}
+        set_provider_api_key(clean)
+        if load_provider_settings().get("apiKey") != clean:
+            return {"error": tr("Could not save API key.")}
+        return {"ok": True, "provider": self._provider_summary()}
+
+    def ui_clear_api_key(self) -> dict:
+        clear_provider_api_key()
+        if load_provider_settings().get("apiKey"):
+            return {"error": tr("Could not save provider settings.")}
+        return {"ok": True, "provider": self._provider_summary()}
+
+    def ui_set_paygo_fallback(self, enabled: bool) -> dict:
+        value = bool(enabled)
+        set_provider_paygo_fallback(value)
+        if bool(load_provider_settings().get("allowPaygoFallback")) != value:
+            return {"error": tr("Could not save provider settings.")}
         return {"ok": True, "provider": self._provider_summary()}
 
     def ui_set_selection(self, selection: dict, seq: int | None = None) -> dict:
