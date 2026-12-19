@@ -10,6 +10,7 @@ const GROUP_GAP_PX = 12;
 const TIMELINE_GAP_THRESHOLD_MS = 1500;
 const TIMELINE_GAP_KEEP_MS = 500;
 const CONTENT_EXTRA_X = 14; // 12 px padding + 2 px panel border
+const HEADER_FIXED_WIDTH = 240;
 const TEXT_MIN = 10;
 const TEXT_MAX = 22;
 const TEXT_DEFAULT = 12.5;
@@ -205,6 +206,8 @@ function hideTimeline() {
   el("guides").innerHTML = "";
   hideStackPopover();
   guideRegistry = new Map();
+  guideGroupBounds = new Map();
+  hoverGuideKey = "";
   activeGuideGroups.clear();
   for (const lane of LANES) {
     const grid = el(`grid-${lane}`);
@@ -243,17 +246,12 @@ function showProgress(p) {
   }
 }
 
-function cueTitle(cue, changed, reason) {
+function cueMetaTitle(cue, changed, reason) {
   const parts = [];
   if (cue.style) parts.push(cue.style);
   if (cue.name) parts.push(cue.name);
-  parts.push(`${fmtTime(cue.start_ms)} - ${fmtTime(cue.end_ms)}`);
-  let title = parts.join(" | ");
-  title += `\n${cue.text || ""}`;
-  if (changed) {
-    title += `\n${t("Changed from ES")}${reason ? `: ${reason}` : ""}`;
-  }
-  return title;
+  if (changed && reason) parts.push(String(reason));
+  return parts.join(" | ");
 }
 
 /* ---------- text measurements for the compact table ---------- */
@@ -570,6 +568,8 @@ function hideStackPopover() {
 /* ---------- comparison guides ---------- */
 const SVG_NS = "http://www.w3.org/2000/svg";
 let guideRegistry = new Map();
+let guideGroupBounds = new Map();
+let hoverGuideKey = "";
 const activeGuideGroups = new Set();
 
 function svgNode(tag, attrs) {
@@ -584,20 +584,26 @@ function svgNode(tag, attrs) {
 
 function updateGuideActiveClasses() {
   const svg = el("guides");
+  svg.classList.toggle("has-active", activeGuideGroups.size > 0);
   svg.querySelectorAll("[data-group]").forEach(node => {
     const group = Number(node.getAttribute("data-group"));
     node.classList.toggle("active", activeGuideGroups.has(group));
   });
 }
 
-function setGuideHover(groups) {
+function setHoveredGuides(groups) {
+  groups.sort((a, b) => a - b);
+  const key = groups.join(",");
+  if (key === hoverGuideKey) return;
+  hoverGuideKey = key;
   activeGuideGroups.clear();
   for (const group of groups) activeGuideGroups.add(group);
   updateGuideActiveClasses();
 }
 
-function clearGuideHover() {
-  if (!activeGuideGroups.size) return;
+function clearHoveredGuides() {
+  if (!hoverGuideKey && !activeGuideGroups.size) return;
+  hoverGuideKey = "";
   activeGuideGroups.clear();
   updateGuideActiveClasses();
 }
@@ -606,7 +612,11 @@ function drawGuides() {
   const svg = el("guides");
   svg.innerHTML = "";
   const mode = el("guide-mode").value;
-  if (mode === "none" || !state.episode || el("timeline").hidden) return;
+  if (mode === "none" || !state.episode || el("timeline").hidden) {
+    guideGroupBounds = new Map();
+    clearHoveredGuides();
+    return;
+  }
 
   const defs = svgNode("defs");
   const marker = svgNode("marker", {
@@ -623,6 +633,21 @@ function drawGuides() {
 
   const contentRect = el("timeline-content").getBoundingClientRect();
   const rectOf = (node) => node.getBoundingClientRect();
+
+  // Horizontal bounds of each comparison block, used for flicker-free hover.
+  guideGroupBounds = new Map();
+  for (const [group, entry] of guideRegistry.entries()) {
+    const nodes = LANES.flatMap(lane => entry[lane] || []);
+    if (!nodes.length) continue;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    for (const node of nodes) {
+      const r = rectOf(node);
+      minX = Math.min(minX, r.left - contentRect.left);
+      maxX = Math.max(maxX, r.right - contentRect.left);
+    }
+    guideGroupBounds.set(group, { left: minX, right: maxX });
+  }
 
   if (mode === "arrows") {
     for (const [group, entry] of guideRegistry.entries()) {
@@ -697,9 +722,7 @@ function appendCueBox(grid, stack, lane, showTags) {
   if (extras.length) div.classList.add("cue-stacked");
   div.style.gridColumn = `${stack.startCol + 1} / ${stack.endCol + 1}`;
   div.style.gridRow = "1";
-  div.title = cueTitle(primary, changed, primary.reason);
   if (extras.length) {
-    div.title += `\n+${extras.length}`;
     const badge = document.createElement("span");
     badge.className = "cue-badge";
     badge.textContent = `+${extras.length}`;
@@ -711,6 +734,8 @@ function appendCueBox(grid, stack, lane, showTags) {
   const timeDiv = document.createElement("div");
   timeDiv.className = "cue-time";
   timeDiv.textContent = `${fmtCueTime(primary.start_ms)} → ${fmtCueTime(primary.end_ms)}`;
+  const meta = cueMetaTitle(primary, changed, primary.reason);
+  if (meta) timeDiv.title = meta;
   div.appendChild(textDiv);
   div.appendChild(timeDiv);
 
@@ -718,14 +743,10 @@ function appendCueBox(grid, stack, lane, showTags) {
     stack.cues
       .map(cue => cue._group)
       .filter(group => group !== undefined && group !== null)));
-  div.addEventListener("mouseenter", () => {
-    setGuideHover(groups);
-    if (extras.length) showStackPopover(div, extras, showTags);
-  });
-  div.addEventListener("mouseleave", () => {
-    clearGuideHover();
-    hideStackPopover();
-  });
+  if (extras.length) {
+    div.addEventListener("mouseenter", () => showStackPopover(div, extras, showTags));
+    div.addEventListener("mouseleave", hideStackPopover);
+  }
 
   grid.appendChild(div);
   for (const group of groups) {
@@ -737,12 +758,21 @@ function appendCueBox(grid, stack, lane, showTags) {
   }
 }
 
-function renderGrids(lanes, template, totalWidth, mode) {
+function getHeaderMode() {
+  return el("header-mode").value || "fixed";
+}
+
+function renderGrids(lanes, template, totalWidth, mode, headerMode) {
   const content = el("timeline-content");
   content.dataset.mode = mode;
-  content.style.width = `${Math.max(1, totalWidth + CONTENT_EXTRA_X)}px`;
+  content.dataset.header = headerMode;
+  const headerExtra = headerMode === "fixed" ? HEADER_FIXED_WIDTH : 0;
+  content.style.width = `${Math.max(
+    1, totalWidth + CONTENT_EXTRA_X + headerExtra)}px`;
   el("guides").innerHTML = "";
   guideRegistry = new Map();
+  guideGroupBounds = new Map();
+  hoverGuideKey = "";
   activeGuideGroups.clear();
   const showTags = el("show-tags").checked;
   for (const lane of LANES) {
@@ -806,13 +836,30 @@ function renderEpisode(resetScroll) {
   }
   const scrollEl = el("timeline");
   const prevScroll = scrollEl.scrollLeft;
-  renderGrids(layout.lanes, layout.template, layout.totalWidth, mode);
+  renderGrids(
+    layout.lanes, layout.template, layout.totalWidth, mode, getHeaderMode());
   el("empty").hidden = true;
   scrollEl.hidden = false;
   if (resetScroll) scrollEl.scrollLeft = 0;
   else scrollEl.scrollLeft = prevScroll;
   drawGuides();
   requestAnimationFrame(drawGuides);
+}
+
+function onTimelineMouseMove(event) {
+  if (el("guide-mode").value === "none") return;
+  if (event.target && event.target.closest
+      && event.target.closest(".panel-head")) {
+    clearHoveredGuides();
+    return;
+  }
+  const contentRect = el("timeline-content").getBoundingClientRect();
+  const x = event.clientX - contentRect.left;
+  const groups = [];
+  for (const [group, bounds] of guideGroupBounds.entries()) {
+    if (x >= bounds.left - 2 && x <= bounds.right + 2) groups.push(group);
+  }
+  setHoveredGuides(groups);
 }
 
 async function loadEpisode(idx, force) {
@@ -951,7 +998,11 @@ document.addEventListener("DOMContentLoaded", () => {
     if (state.episode) renderEpisode(true);
   });
   el("guide-mode").addEventListener("change", () => {
+    clearHoveredGuides();
     if (state.episode) drawGuides();
+  });
+  el("header-mode").addEventListener("change", () => {
+    if (state.episode) renderEpisode(false);
   });
   el("text-minus").addEventListener("click", () => changeFontSize("text", -1));
   el("text-plus").addEventListener("click", () => changeFontSize("text", 1));
@@ -975,7 +1026,12 @@ document.addEventListener("DOMContentLoaded", () => {
       e.preventDefault();
     }
   }, { passive: false });
-  timeline.addEventListener("scroll", hideStackPopover, { passive: true });
+  timeline.addEventListener("scroll", () => {
+    hideStackPopover();
+    clearHoveredGuides();
+  }, { passive: true });
+  timeline.addEventListener("mousemove", onTimelineMouseMove);
+  timeline.addEventListener("mouseleave", clearHoveredGuides);
   window.addEventListener("resize", () => {
     hideStackPopover();
     drawGuides();

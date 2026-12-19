@@ -713,7 +713,15 @@ class Api:
 def main() -> None:
     parser = argparse.ArgumentParser(description="cr-subfix 4-lane viewer")
     parser.add_argument("--session", dest="session", required=True)
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="Enable WebView2 developer tools (also via CRSUBFIX_DEBUG=1)",
+    )
     args = parser.parse_args()
+    debug = bool(args.debug) or os.environ.get(
+        "CRSUBFIX_DEBUG", ""
+    ).strip().lower() in ("1", "true", "yes", "on")
 
     if webview is None:
         print(tr("Missing pywebview: pip install pywebview"), file=sys.stderr)
@@ -751,7 +759,7 @@ def main() -> None:
         min_size=(1024, 640),
     )
     api._window = window
-    webview.start(debug=False)
+    webview.start(debug=debug)
 
 
 if __name__ == "__main__":
