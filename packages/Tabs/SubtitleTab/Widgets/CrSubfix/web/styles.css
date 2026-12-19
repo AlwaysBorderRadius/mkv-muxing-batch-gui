@@ -163,6 +163,8 @@ button:disabled {
 
 .loadbar[hidden],
 .warn[hidden],
+.notice[hidden],
+.provider-note[hidden],
 .timeline-scroll[hidden],
 #empty[hidden],
 .stack-popover[hidden] {
@@ -204,6 +206,31 @@ button:disabled {
   padding: 6px 10px;
   font-size: 13px;
   white-space: pre-wrap;
+}
+
+.notice {
+  background: var(--green);
+  color: var(--text);
+  border: 1px solid var(--green-border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.provider-note {
+  color: var(--warn-text);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#cancel-correct {
+  border-color: var(--warn-border);
 }
 
 .stats {

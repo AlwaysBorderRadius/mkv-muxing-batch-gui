@@ -47,6 +47,10 @@ include_files = [
         "packages/Tabs/SubtitleTab/Widgets/CrSubfix/engine/",
     ],
     [
+        "packages/Tabs/SubtitleTab/Widgets/CrSubfix/core/",
+        "packages/Tabs/SubtitleTab/Widgets/CrSubfix/core/",
+    ],
+    [
         "packages/Tabs/SubtitleTab/Widgets/CrSubfix/crsubfix_app.py",
         "packages/Tabs/SubtitleTab/Widgets/CrSubfix/crsubfix_app.py",
     ],

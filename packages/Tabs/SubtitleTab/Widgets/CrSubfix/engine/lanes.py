@@ -46,6 +46,7 @@ def cue_text(cue: Any) -> str:
 def cue_dict(cue: Any) -> dict:
     text = cue_text(cue)
     return {
+        "idx": int(getattr(cue, "idx", -1) or 0),
         "text": text,
         "raw": str(getattr(cue, "raw", "") or ""),
         "style": str(getattr(cue, "style", "") or ""),

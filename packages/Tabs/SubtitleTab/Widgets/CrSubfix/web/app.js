@@ -70,6 +70,11 @@ const state = {
   heightMode: "max",
   maxLines: 3,
   expandCompact: false,
+  provider: { model: "", models: [], hasKey: false, keySource: "", baseUrl: "" },
+  correction: { status: "idle", progress: {} },
+  mux: { status: "idle", pct: 0 },
+  corrSeq: 0,
+  muxSeq: 0,
 };
 
 const el = (id) => document.getElementById(id);
@@ -224,6 +229,62 @@ function showWarnings(warnings) {
     box.hidden = true;
     box.textContent = "";
   }
+}
+
+function showNotice(message) {
+  const box = el("notice");
+  if (message) {
+    box.textContent = message;
+    box.hidden = false;
+  } else {
+    box.hidden = true;
+    box.textContent = "";
+  }
+}
+
+function fillProvider() {
+  const provider = state.provider || {};
+  const select = el("model-select");
+  select.innerHTML = "";
+  const models = Array.isArray(provider.models) ? provider.models.slice() : [];
+  const current = provider.model || "";
+  if (current && !models.includes(current)) models.unshift(current);
+  for (const model of models) {
+    const option = document.createElement("option");
+    option.value = model;
+    option.textContent = model;
+    select.appendChild(option);
+  }
+  if (current) select.value = current;
+  const note = el("provider-note");
+  if (provider.hasKey) {
+    note.hidden = true;
+    note.textContent = "";
+    note.title = "";
+  } else {
+    note.hidden = false;
+    note.textContent = t("No API key");
+    note.title = t("Set OPENCODE_API_KEY or sign in with OpenCode to correct subtitles.");
+  }
+}
+
+function updateActionButtons() {
+  const corr = state.correction || { status: "idle" };
+  const mux = state.mux || { status: "idle" };
+  const runningCorr = corr.status === "running";
+  const runningMux = mux.status === "running";
+  const ready = corr.status === "ready";
+  const hasEpisode = !!state.episode && state.ep >= 0;
+  const hasKey = !!(state.provider && state.provider.hasKey);
+  el("correct").disabled = !hasEpisode || !hasKey || runningCorr || runningMux;
+  el("cancel-correct").hidden = !runningCorr;
+  el("model-select").disabled = runningCorr || runningMux;
+  el("mux").disabled = !hasEpisode || !ready || runningCorr || runningMux;
+}
+
+function setCorrectionState(correction) {
+  state.correction = correction || { status: "idle", progress: {} };
+  updateActionButtons();
 }
 
 function fillSources() {
@@ -921,6 +982,22 @@ function renderEpisode(resetScroll) {
       statsText += " | " + t("Result = ES original (no result source selected)");
     }
   }
+  if (episode.corrected && episode.correction_stats) {
+    const cs = episode.correction_stats;
+    const parts = [t("Corrected ({changes} changes)", { changes: cs.changes || 0 })];
+    const reasons = Object.entries(cs.reasons || {});
+    if (reasons.length) {
+      parts.push(reasons.map(([key, value]) => `${key}: ${value}`).join(", "));
+    }
+    const models = (cs.models && cs.models.length ? cs.models : [cs.model])
+      .filter(Boolean);
+    if (models.length) parts.push(t("model: {model}", { model: models.join(", ") }));
+    if (cs.cost_usd !== undefined && cs.cost_usd !== null) {
+      parts.push(t("est. ${cost}", { cost: Number(cs.cost_usd).toFixed(4) }));
+    }
+    statsText += " | " + parts.join(" · ");
+    statsText += " | " + t("Result = ES-ES Fixed (corrected)");
+  }
   if (showOriginal) statsText += " | " + t("showing ES original in Result");
   el("stats").textContent = statsText;
   showWarnings(episode.warnings || []);
@@ -976,6 +1053,12 @@ async function loadEpisode(idx, force) {
   clearTimeout(state.timer);
   state.ep = idx;
   state.episode = null;
+  state.corrSeq++;
+  state.muxSeq++;
+  state.correction = { status: "idle", progress: {} };
+  state.mux = { status: "idle", pct: 0 };
+  updateActionButtons();
+  showNotice("");
   el("ep").value = String(idx);
   hideTimeline();
   el("empty").hidden = false;
@@ -1020,8 +1103,222 @@ async function pollEpisode(idx, seq) {
   }
   if (r.status === "ready") {
     state.episode = r.episode;
+    state.correction = r.correction || { status: "idle", progress: {} };
+    state.mux = r.mux || { status: "idle", pct: 0 };
     hideBar();
     renderEpisode(true);
+    updateActionButtons();
+    if (state.correction.status === "running") {
+      const seq = ++state.corrSeq;
+      const progress = state.correction.progress || {};
+      const pct = Math.max(0, Math.min(100, Math.round(Number(progress.pct) || 0)));
+      const detail = progress.message ? ` (${progress.message})` : "";
+      showBar(t("Correcting… {pct}%", { pct }) + detail, pct);
+      pollCorrection(idx, seq);
+    } else if (state.mux.status === "running") {
+      const seq = ++state.muxSeq;
+      const pct = Math.max(0, Math.min(100, Math.round(Number(state.mux.pct) || 0)));
+      showBar(t("Muxing… {pct}%", { pct }), pct);
+      pollMux(idx, seq);
+    }
+  }
+}
+
+async function pollCorrection(idx, seq) {
+  if (seq !== state.corrSeq || idx !== state.ep) return;
+  let r;
+  try {
+    r = await api().ui_get(idx);
+  } catch (e) {
+    state.timer = setTimeout(() => pollCorrection(idx, seq), 800);
+    return;
+  }
+  if (seq !== state.corrSeq || idx !== state.ep) return;
+  if (!r || (r.status !== "ready" && r.status !== "pending")) {
+    hideBar();
+    state.correction = { status: "idle", progress: {} };
+    updateActionButtons();
+    showWarnings([(r && r.error) || t("Could not correct this episode.")]);
+    return;
+  }
+  if (r.status === "pending") {
+    state.timer = setTimeout(() => pollCorrection(idx, seq), 400);
+    return;
+  }
+  const correction = r.correction || { status: "idle", progress: {} };
+  state.correction = correction;
+  if (correction.status === "running") {
+    const progress = correction.progress || {};
+    const pct = Math.max(0, Math.min(100, Math.round(Number(progress.pct) || 0)));
+    const detail = progress.message ? ` (${progress.message})` : "";
+    showBar(t("Correcting… {pct}%", { pct }) + detail, pct);
+    updateActionButtons();
+    state.timer = setTimeout(() => pollCorrection(idx, seq), 350);
+    return;
+  }
+  hideBar();
+  if (correction.status === "ready") {
+    state.episode = r.episode || state.episode;
+    if (r.mux) state.mux = r.mux;
+    state.correction = correction;
+    renderEpisode(false);
+    updateActionButtons();
+    return;
+  }
+  if (correction.status === "error") {
+    updateActionButtons();
+    showWarnings([correction.error || t("Correction failed.")]);
+    return;
+  }
+  if (correction.status === "cancelled") {
+    updateActionButtons();
+    showNotice(t("Correction cancelled."));
+    return;
+  }
+  updateActionButtons();
+}
+
+async function onCorrectClick() {
+  if (state.ep < 0 || !state.episode) return;
+  const idx = state.ep;
+  const seq = ++state.corrSeq;
+  showNotice("");
+  el("correct").disabled = true;
+  let res;
+  try {
+    res = await api().ui_correct(idx);
+  } catch (e) {
+    updateActionButtons();
+    showWarnings([String(e)]);
+    return;
+  }
+  if (seq !== state.corrSeq || idx !== state.ep) return;
+  if (res && res.error) {
+    updateActionButtons();
+    showWarnings([res.error]);
+    return;
+  }
+  if (res && res.status === "ready") {
+    if (res.correction) setCorrectionState(res.correction);
+    return;
+  }
+  showWarnings([]);
+  state.correction = {
+    status: "running",
+    progress: { pct: 0, message: t("Starting…") },
+  };
+  updateActionButtons();
+  showBar(t("Correcting… {pct}%", { pct: 0 }), 0);
+  pollCorrection(idx, seq);
+}
+
+async function onCancelCorrect() {
+  if (state.ep < 0) return;
+  try {
+    await api().ui_cancel_correct(state.ep);
+  } catch (e) {
+    showWarnings([String(e)]);
+  }
+}
+
+async function pollMux(idx, seq) {
+  if (seq !== state.muxSeq || idx !== state.ep) return;
+  let r;
+  try {
+    r = await api().ui_get(idx);
+  } catch (e) {
+    state.timer = setTimeout(() => pollMux(idx, seq), 800);
+    return;
+  }
+  if (seq !== state.muxSeq || idx !== state.ep) return;
+  if (!r || r.status !== "ready") {
+    hideBar();
+    state.mux = { status: "idle", pct: 0 };
+    updateActionButtons();
+    return;
+  }
+  const mux = r.mux || { status: "idle", pct: 0 };
+  state.mux = mux;
+  if (mux.status === "running") {
+    const pct = Math.max(0, Math.min(100, Math.round(Number(mux.pct) || 0)));
+    showBar(t("Muxing… {pct}%", { pct }), pct);
+    updateActionButtons();
+    state.timer = setTimeout(() => pollMux(idx, seq), 350);
+    return;
+  }
+  hideBar();
+  updateActionButtons();
+  if (mux.status === "ready") {
+    showNotice(
+      t("Muxed: {path}", { path: mux.out_path || "" }) + "\n" +
+      t("Report: {report}", { report: mux.report_md || mux.report_json || "" }));
+    return;
+  }
+  if (mux.status === "error") {
+    showWarnings([mux.error || t("Mux failed.")]);
+  }
+}
+
+async function onMuxClick() {
+  if (state.ep < 0 || !state.episode) return;
+  if (!state.correction || state.correction.status !== "ready") return;
+  const idx = state.ep;
+  showNotice("");
+  let picked;
+  try {
+    picked = await api().ui_choose_folder(idx, t("Choose output folder"));
+  } catch (e) {
+    showWarnings([String(e)]);
+    return;
+  }
+  if (idx !== state.ep) return;
+  if (picked && picked.error) {
+    showWarnings([picked.error]);
+    return;
+  }
+  if (!picked || !picked.path) return;
+  const seq = ++state.muxSeq;
+  let res;
+  try {
+    res = await api().ui_mux(idx, picked.path);
+  } catch (e) {
+    showWarnings([String(e)]);
+    return;
+  }
+  if (seq !== state.muxSeq || idx !== state.ep) return;
+  if (res && res.error) {
+    showWarnings([res.error]);
+    return;
+  }
+  showWarnings([]);
+  state.mux = { status: "running", pct: 0 };
+  updateActionButtons();
+  showBar(t("Muxing… {pct}%", { pct: 0 }), 0);
+  pollMux(idx, seq);
+}
+
+async function onModelChange() {
+  const value = el("model-select").value || "";
+  if (!value) return;
+  let res;
+  try {
+    res = await api().ui_set_model(value);
+  } catch (e) {
+    showWarnings([String(e)]);
+    return;
+  }
+  if (res && res.error) {
+    showWarnings([res.error]);
+    return;
+  }
+  if (res && res.provider) {
+    state.provider = res.provider;
+    fillProvider();
+  }
+  if (state.episode && state.episode.corrected) {
+    showNotice(t("Model changed. Press Correct to re-run with {model} using the new model.", {
+      model: value,
+    }));
   }
 }
 
@@ -1065,9 +1362,14 @@ async function boot() {
   state.sources = (st && st.sources) || [];
   state.selection = Object.assign(
     { en: "", lat: "", es: "", result: "" }, (st && st.selection) || {});
+  state.provider = Object.assign(
+    { model: "", models: [], hasKey: false, keySource: "", baseUrl: "" },
+    (st && st.provider) || {});
   applySettings((st && st.settings) || defaultSettings());
+  fillProvider();
   fillSources();
   fillEpisodes();
+  updateActionButtons();
   if (!state.episodes.length) {
     renderError(t("No episodes loaded."));
     return;
@@ -1094,6 +1396,10 @@ document.addEventListener("DOMContentLoaded", () => {
   el("reload").addEventListener("click", () => {
     if (state.ep >= 0) loadEpisode(state.ep, true);
   });
+  el("correct").addEventListener("click", onCorrectClick);
+  el("cancel-correct").addEventListener("click", onCancelCorrect);
+  el("mux").addEventListener("click", onMuxClick);
+  el("model-select").addEventListener("change", onModelChange);
   el("ep").addEventListener("change", e => {
     const idx = Number(e.target.value);
     if (Number.isFinite(idx)) loadEpisode(idx, false);

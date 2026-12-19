@@ -6,16 +6,17 @@ from packages.Widgets.WarningDialog import WarningDialog
 
 
 class CrSubfixButton(QPushButton):
-    """Open the read-only 4-lane ES-ES review window (embedded tracks only)."""
+    """Open the 4-lane ES-ES review/correction window (embedded tracks only)."""
 
     def __init__(self, tab_index: int, parent: QWidget | None = None) -> None:
         super().__init__(tr("Fix ES-ES…"), parent)
         self.tab_index = tab_index
         self.setToolTip(
             tr(
-                "Open the 4-lane review window (EN / LATAM / ES / Result)\n"
+                "Open the 4-lane ES-ES window (EN / LATAM / ES / Result)\n"
                 "using embedded subtitle tracks from the loaded MKV videos.\n"
-                "Read-only: it does not modify files or lock the tab."
+                "Correct with EN/LATAM witnesses and mux the ES-ES Fixed track "
+                "without locking the tab."
             )
         )
         self._launcher = CrSubfixLauncher(self)
