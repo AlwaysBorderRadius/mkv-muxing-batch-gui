@@ -57,6 +57,21 @@ def build_aligned_items(
     return items, grouped
 
 
+def _balanced_ranges(total: int, core_size: int) -> list[tuple[int, int]]:
+    """Split total items into near-equal ranges of at most core_size items."""
+    if total <= 0:
+        return []
+    count = max(1, (total + core_size - 1) // core_size)
+    base, extra = divmod(total, count)
+    ranges: list[tuple[int, int]] = []
+    start = 0
+    for position in range(count):
+        size = base + (1 if position < extra else 0)
+        ranges.append((start, start + size))
+        start += size
+    return ranges
+
+
 def make_blocks(
     items: list[dict],
     core_size: int = DEFAULT_CORE_SIZE,
@@ -65,10 +80,9 @@ def make_blocks(
     """Split aligned items into core blocks with read-only context around them."""
     core_size = max(1, int(core_size))
     context = max(0, int(context))
-    blocks: list[dict] = []
     total = len(items)
-    for core_start in range(0, total, core_size):
-        core_end = min(total, core_start + core_size)
+    blocks: list[dict] = []
+    for core_start, core_end in _balanced_ranges(total, core_size):
         ctx_start = max(0, core_start - context)
         ctx_end = min(total, core_end + context)
         block_items = []

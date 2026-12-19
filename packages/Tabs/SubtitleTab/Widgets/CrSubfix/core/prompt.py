@@ -35,7 +35,12 @@ tenía más). Mantén la puntuación ¿?¡! equilibrada y una longitud similar.
 9. Solo puedes devolver cambios para las líneas marcadas como objetivo (bloque a corregir); las \
 líneas de contexto son solo lectura.
 10. Cada cambio debe llevar un motivo de esta lista: {", ".join(REASON_CODES)} (usa \
-"intacta" solo si no cambiaste nada, no la devuelvas en changes).
+"intacta" solo si no cambiaste nada, no la devuelvas en changes). El campo "reason" debe ser \
+exactamente uno de esos códigos, en minúsculas.
+11. Ignora los créditos: créditos de apertura/cierre, reparto técnico, traducción, edición, \
+control de calidad, staff, etc. No los corrijas, no los acortes ni reformatees, y no cambies \
+palabras como "TRADUCCIÓN" por abreviaturas tipo "TRAD."; ante la duda deja la línea intacta. \
+Si un bloque solo contiene créditos, devuelve {{"changes":[]}}.
 
 EJEMPLOS DE CAMBIOS VÁLIDOS:
 - EN: "It's 109 degrees!" | LAT: "¡Hace 109 grados!" | ES: "¡Hace 100 grados!" -> \
@@ -53,6 +58,8 @@ FIX: "Tengo hambre." (resumen_exceso)
 - EN: "Buddha" | LAT: "Buda" | ES: "el santo" -> FIX: "Buda" (localizacion_censura)
 - EN: "She is my sister." | LAT: "Ella es mi hermana." | ES: "Él es mi hermana." -> \
 FIX: "Ella es mi hermana." (genero_numero)
+- EN: "" | LAT: "TRADUCCIÓN: ANTONIO VALDEZ / EDICIÓN: SERGIO VACA" | \
+ES: "TRADUCCIÓN: SERGIO VACA / EDICIÓN: SERGIO VACA" -> sin cambio (créditos: se ignoran)
 
 RESPUESTA: devuelve EXCLUSIVAMENTE un objeto JSON válido, sin markdown ni texto extra:
 {{"changes":[{{"id":123,"es":"texto ASS corregido","reason":"genero_numero","note":"breve"}}]}}

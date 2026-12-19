@@ -1,6 +1,7 @@
 /* Read-only 4-lane ES-ES viewer: compact table (default) and timeline mode. */
 const api = () => window.pywebview.api;
-const LANES = ["en", "lat", "es", "result"];
+const CORE_LANES = ["en", "lat", "es", "result"];
+const LANES = [...CORE_LANES, "ref"];
 const PX_PER_MS = 0.06; // timeline: 60 px per second
 const SNAP_MS = 220; // compact table: merge nearby cue boundaries
 const MIN_COMPACT_COL_PX = 44;
@@ -82,6 +83,7 @@ const state = {
     baseUrl: "",
     allowPaygoFallback: false,
     allowPaygoSource: "settings",
+    reasoningEffort: "none",
     favorites: [],
   },
   models: [],
@@ -93,6 +95,12 @@ const state = {
   modelSearch: "",
   correction: { status: "idle", progress: {} },
   mux: { status: "idle", pct: 0 },
+  reference: { kind: "", label: "", path: "", source: "", cues: 0, error: "" },
+  showRef: false,
+  refCompare: "result",
+  corrPartialRev: 0,
+  baseEpisode: null,
+  refSeq: 0,
   corrSeq: 0,
   muxSeq: 0,
   providerBusy: false,
@@ -312,6 +320,12 @@ function fillProvider() {
   el("key-status").title = provider.keySource === "env"
     ? t("Environment variable OPENCODE_API_KEY overrides the saved key.")
     : "";
+  const reasoningSelect = el("reasoning-effort");
+  if (reasoningSelect) {
+    const effort = String(provider.reasoningEffort || "none");
+    reasoningSelect.value = effort;
+    if (reasoningSelect.value !== effort) reasoningSelect.value = "none";
+  }
   const note = el("provider-note");
   if (provider.hasKey) {
     note.hidden = true;
@@ -630,6 +644,7 @@ function updateActionButtons() {
   el("provider-panel").classList.toggle("busy", busy);
   el("model-search").disabled = busy;
   el("models-refresh").disabled = busy || state.modelsLoading;
+  el("reasoning-effort").disabled = busy;
   el("allow-paygo").disabled = busy || paygoEnv;
   el("api-key-input").disabled = busy;
   el("api-key-save").disabled = busy;
@@ -700,6 +715,35 @@ async function clearApiKey() {
   }
 }
 
+async function onReasoningChange() {
+  const value = el("reasoning-effort").value || "none";
+  state.providerBusy = true;
+  updateActionButtons();
+  try {
+    let res;
+    try {
+      res = await api().ui_set_reasoning_effort(value);
+    } catch (e) {
+      showWarnings([String(e)]);
+      fillProvider();
+      return;
+    }
+    if (res && res.error) {
+      showWarnings([res.error]);
+      fillProvider();
+      return;
+    }
+    if (res && res.provider) state.provider = res.provider;
+    fillProvider();
+    if (state.episode && state.episode.corrected) {
+      showNotice(t("Reasoning setting changed. Press Correct to re-run with the new setting."));
+    }
+  } finally {
+    state.providerBusy = false;
+    updateActionButtons();
+  }
+}
+
 async function onPaygoChange() {
   const checked = el("allow-paygo").checked;
   state.providerBusy = true;
@@ -733,7 +777,7 @@ function setCorrectionState(correction) {
 }
 
 function fillSources() {
-  for (const lane of LANES) {
+  for (const lane of CORE_LANES) {
     const select = el(`sel-${lane}`);
     select.innerHTML = "";
     const none = document.createElement("option");
@@ -753,12 +797,173 @@ function fillSources() {
     select.value = selected;
     if (select.value !== selected) select.value = "";
   }
+  fillReferenceSelect();
 }
 
 function readSelection() {
   const out = {};
-  for (const lane of LANES) out[lane] = el(`sel-${lane}`).value || "";
+  for (const lane of CORE_LANES) out[lane] = el(`sel-${lane}`).value || "";
   return out;
+}
+
+/* ---------- optional reference lane ---------- */
+function baseName(path) {
+  const text = String(path || "");
+  const parts = text.split(/[\\/]/);
+  return parts[parts.length - 1] || text;
+}
+
+function applyReferencePanelVisibility() {
+  const panel = el("panel-ref");
+  if (panel) panel.hidden = !state.showRef;
+  const toggle = el("show-ref");
+  if (toggle) toggle.checked = !!state.showRef;
+}
+
+function fillReferenceSelect() {
+  const select = el("sel-ref");
+  if (!select) return;
+  select.innerHTML = "";
+  const addOption = (value, text, title) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = text;
+    if (title) option.title = title;
+    select.appendChild(option);
+  };
+  addOption("", t("(no reference)"));
+  const ref = state.reference || {};
+  if (ref.kind === "file" && ref.path) {
+    addOption("file:" + ref.path, t("File: {name}", { name: baseName(ref.path) }));
+  }
+  for (const source of state.sources) {
+    addOption(
+      source.id,
+      source.label,
+      `${source.language_code || ""} ${source.codec || ""}`.trim(),
+    );
+  }
+  addOption("__file__", t("Choose file…"));
+  let selected = "";
+  if (ref.kind === "file" && ref.path) selected = "file:" + ref.path;
+  else if (ref.kind === "embedded" && ref.source) selected = ref.source;
+  select.value = selected;
+  if (select.value !== selected) select.value = "";
+  const compare = el("ref-compare");
+  if (compare) compare.value = state.refCompare || "result";
+}
+
+function isStaleRefRequest(ctx) {
+  return state.ep !== ctx.ep || state.seq !== ctx.seq || state.refSeq !== ctx.refSeq;
+}
+
+function syncReferenceToBase() {
+  if (!state.baseEpisode || !state.episode) return;
+  const baseRows = state.baseEpisode.rows || [];
+  const rows = state.episode.rows || [];
+  if (baseRows.length !== rows.length) return;
+  rows.forEach((row, index) => {
+    baseRows[index].cells = baseRows[index].cells || {};
+    baseRows[index].cells.ref = ((row.cells && row.cells.ref) || []).map(
+      cue => ({ ...cue }),
+    );
+  });
+}
+
+function applyReferenceResponse(res) {
+  if (!res) return;
+  if (res.error) {
+    showWarnings([res.error]);
+    fillReferenceSelect();
+    return;
+  }
+  if (res.reference) state.reference = res.reference;
+  if (res.episode && state.episode) {
+    const running = state.correction && state.correction.status === "running";
+    if (!running || state.corrPartialRev === 0) {
+      state.episode = res.episode;
+    } else if ((res.episode.rows || []).length === (state.episode.rows || []).length) {
+      res.episode.rows.forEach((row, index) => {
+        state.episode.rows[index].cells = state.episode.rows[index].cells || {};
+        state.episode.rows[index].cells.ref = ((row.cells && row.cells.ref) || []).map(
+          cue => ({ ...cue }),
+        );
+      });
+    }
+  } else if (res.episode && !state.episode) {
+    state.episode = res.episode;
+  }
+  state.showRef = !!(state.reference && state.reference.kind);
+  syncReferenceToBase();
+  fillReferenceSelect();
+  applyReferencePanelVisibility();
+  if (state.episode) renderEpisode(false);
+}
+
+async function onReferenceSourceChange() {
+  if (state.ep < 0) return;
+  const select = el("sel-ref");
+  if (!select) return;
+  const value = select.value || "";
+  if (value === "__file__") {
+    await chooseReferenceFile();
+    return;
+  }
+  if (value.startsWith("file:")) return;
+  const ctx = { ep: state.ep, seq: state.seq, refSeq: ++state.refSeq };
+  let res;
+  try {
+    res = await api().ui_set_reference(state.ep, value);
+  } catch (e) {
+    if (!isStaleRefRequest(ctx)) {
+      showWarnings([String(e)]);
+      fillReferenceSelect();
+    }
+    return;
+  }
+  if (isStaleRefRequest(ctx)) return;
+  if (!res || res.error) {
+    showWarnings([(res && res.error) || t("Could not load reference.")]);
+    fillReferenceSelect();
+    return;
+  }
+  applyReferenceResponse(res);
+}
+
+async function chooseReferenceFile() {
+  if (state.ep < 0) return;
+  const ctx = { ep: state.ep, seq: state.seq, refSeq: ++state.refSeq };
+  let res;
+  try {
+    res = await api().ui_choose_reference_file(ctx.ep);
+  } catch (e) {
+    if (!isStaleRefRequest(ctx)) {
+      showWarnings([String(e)]);
+      fillReferenceSelect();
+    }
+    return;
+  }
+  if (isStaleRefRequest(ctx)) return;
+  if (!res || res.cancelled) {
+    fillReferenceSelect();
+    return;
+  }
+  if (res.error) {
+    showWarnings([res.error]);
+    fillReferenceSelect();
+    return;
+  }
+  applyReferenceResponse(res);
+}
+
+function onRefCompareChange() {
+  state.refCompare = el("ref-compare").value === "es" ? "es" : "result";
+  if (state.episode) renderEpisode(false);
+}
+
+function onShowRefChange() {
+  state.showRef = el("show-ref").checked;
+  applyReferencePanelVisibility();
 }
 
 function fillEpisodes() {
@@ -824,6 +1029,22 @@ function cueMetaTitle(cue, changed, reason) {
   if (cue.name) parts.push(cue.name);
   if (changed && reason) parts.push(String(reason));
   return parts.join(" | ");
+}
+
+function compareRowText(cells) {
+  return String((cells || []).map(cue => cue.text || "").join("\n"))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function rowRefChanged(row) {
+  const cells = (row && row.cells) || {};
+  const refCells = cells.ref || [];
+  let compareLane = state.refCompare === "es" ? "es" : "result";
+  const showOriginal = el("res-original") && el("res-original").checked;
+  if (compareLane === "result" && showOriginal) compareLane = "es";
+  const otherCells = cells[compareLane] || [];
+  return compareRowText(refCells) !== compareRowText(otherCells);
 }
 
 /* ---------- text measurements for the compact table ---------- */
@@ -894,7 +1115,8 @@ function clusterBoundaries(rawTimes, tolerance) {
 }
 
 function buildCompactGroup(row, rowIndex, showOriginal, showTags) {
-  const groupLanes = { en: [], lat: [], es: [], result: [] };
+  const groupLanes = { en: [], lat: [], es: [], result: [], ref: [] };
+  const rowRefDiff = rowRefChanged(row);
   const timeSet = new Set();
   for (const lane of LANES) {
     const sourceLane = lane === "result" && showOriginal ? "es" : lane;
@@ -906,6 +1128,7 @@ function buildCompactGroup(row, rowIndex, showOriginal, showTags) {
       groupLanes[lane].push({
         ...cue,
         changed: !!row.changed,
+        refChanged: rowRefDiff,
         reason: row.reason || null,
         _group: rowIndex,
         _ls: ls,
@@ -963,7 +1186,7 @@ function buildCompactGroup(row, rowIndex, showOriginal, showTags) {
 }
 
 function buildCompactLayout(episode, showOriginal, onlyChanged, showTags) {
-  const lanes = { en: [], lat: [], es: [], result: [] };
+  const lanes = { en: [], lat: [], es: [], result: [], ref: [] };
   const widths = [];
   const rows = episode.rows || [];
   for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
@@ -1032,11 +1255,12 @@ function compressTimelineGaps(lanes) {
 }
 
 function buildTimelineLayout(episode, showOriginal, onlyChanged, compressGaps) {
-  const lanes = { en: [], lat: [], es: [], result: [] };
+  const lanes = { en: [], lat: [], es: [], result: [], ref: [] };
   const rows = episode.rows || [];
   for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
     const row = rows[rowIndex];
     if (onlyChanged && !row.changed) continue;
+    const rowRefDiff = rowRefChanged(row);
     for (const lane of LANES) {
       const sourceLane = lane === "result" && showOriginal ? "es" : lane;
       const cues = (row.cells && row.cells[sourceLane]) || [];
@@ -1047,6 +1271,7 @@ function buildTimelineLayout(episode, showOriginal, onlyChanged, compressGaps) {
         lanes[lane].push({
           ...cue,
           changed: !!row.changed,
+          refChanged: rowRefDiff,
           reason: row.reason || null,
           _group: rowIndex,
           _ls: start,
@@ -1305,7 +1530,9 @@ function appendCueBox(grid, stack, lane, showTags) {
   const extras = stack.cues.slice(1);
   const div = document.createElement("div");
   div.className = "cue";
-  const changed = lane === "result" && stack.cues.some(cue => cue.changed);
+  const changed = lane === "result"
+    ? stack.cues.some(cue => cue.changed)
+    : lane === "ref" && stack.cues.some(cue => cue.refChanged);
   if (changed) div.classList.add("changed");
   if (extras.length) div.classList.add("cue-stacked");
   div.style.gridColumn = `${stack.startCol + 1} / ${stack.endCol + 1}`;
@@ -1358,7 +1585,7 @@ function appendCueBox(grid, stack, lane, showTags) {
   grid.appendChild(div);
   for (const group of groups) {
     if (!guideRegistry.has(group)) {
-      guideRegistry.set(group, { en: [], lat: [], es: [], result: [] });
+      guideRegistry.set(group, { en: [], lat: [], es: [], result: [], ref: [] });
     }
     const entry = guideRegistry.get(group);
     if (!entry[lane].includes(div)) entry[lane].push(div);
@@ -1409,6 +1636,93 @@ function updateModeControls() {
   el("compress-wrap").hidden = getViewMode() !== "timeline";
 }
 
+function rawToPlain(raw) {
+  return String(raw || "")
+    .replace(/\{[^}]*\}/g, "")
+    .replace(/\\[Nn]/g, "\n")
+    .replace(/\\h/g, " ")
+    .replace(/\u00a0/g, " ");
+}
+
+function applyCorrectionPartial(partial) {
+  if (!state.episode || !partial || !Array.isArray(partial.changes)) return;
+  const changes = new Map();
+  for (const change of partial.changes) {
+    changes.set(Number(change.id), change);
+  }
+  const rows = state.episode.rows || [];
+  for (const row of rows) {
+    row.cells = row.cells || {};
+    const esCells = row.cells.es || [];
+    const resultCells = esCells.map(cue => {
+      const change = changes.get(Number(cue.idx));
+      if (!change) return { ...cue };
+      const plain = change.fixed_plain !== undefined
+        ? change.fixed_plain
+        : rawToPlain(change.es);
+      return {
+        ...cue,
+        raw: change.es || "",
+        text: plain || "",
+        changed: true,
+        reason: change.reason || "",
+      };
+    });
+    row.cells.result = resultCells;
+    const esText = compareRowText(esCells);
+    const resultText = compareRowText(resultCells);
+    row.changed = esText !== resultText;
+    const reasons = [];
+    for (const cell of resultCells) {
+      if (cell.changed && cell.reason && !reasons.includes(cell.reason)) {
+        reasons.push(cell.reason);
+      }
+    }
+    row.reason = reasons.length ? reasons.join(", ") : null;
+  }
+  const stats = state.episode.stats || {};
+  stats.rows = rows.length;
+  stats.changed = rows.filter(row => row.changed).length;
+  stats.unchanged = rows.length - stats.changed;
+  state.episode.stats = stats;
+  state.episode.corrected = false;
+  state.episode.partial_changes = changes.size;
+}
+
+function formatElapsed(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+function correctionProgressLabel(progress) {
+  const p = progress || {};
+  const pct = Math.max(0, Math.min(100, Math.round(Number(p.pct) || 0)));
+  let text = t("Correcting… {pct}%", { pct });
+  if (p.message) text += " · " + p.message;
+  const started = Number(p.started_at) || 0;
+  if (started > 0) {
+    const elapsed = Date.now() / 1000 - started;
+    text += ` (${formatElapsed(elapsed)})`;
+  }
+  return text;
+}
+
+function showCorrectionProgress(progress) {
+  const pct = Math.max(0, Math.min(100, Math.round(Number((progress || {}).pct) || 0)));
+  showBar(correctionProgressLabel(progress), pct);
+}
+
+function cloneEpisode(episode) {
+  if (!episode) return null;
+  try {
+    return JSON.parse(JSON.stringify(episode));
+  } catch (e) {
+    return null;
+  }
+}
+
 function renderEpisode(resetScroll) {
   const episode = state.episode;
   if (!episode) return;
@@ -1416,16 +1730,22 @@ function renderEpisode(resetScroll) {
   const onlyChanged = el("only-changed").checked;
   const mode = getViewMode();
   const stats = episode.stats || { rows: 0, changed: 0 };
+  const correctionRunning = !!(state.correction && state.correction.status === "running");
   let statsText = t("{changed} changed of {total} rows", {
     changed: stats.changed || 0,
     total: stats.rows || 0,
   });
-  if (episode.result_fallback) {
+  if (episode.result_fallback && !correctionRunning) {
     if (episode.result_fallback_reason === "error") {
       statsText += " | " + t("Result source failed; showing ES original");
     } else {
       statsText += " | " + t("Result = ES original (no result source selected)");
     }
+  }
+  if (correctionRunning && episode.partial_changes) {
+    statsText += " | " + t("Partial result: {changes} changes…", {
+      changes: episode.partial_changes,
+    });
   }
   if (episode.corrected && episode.correction_stats) {
     const cs = episode.correction_stats;
@@ -1443,6 +1763,7 @@ function renderEpisode(resetScroll) {
   if (showOriginal) statsText += " | " + t("showing ES original in Result");
   el("stats").textContent = statsText;
   showWarnings(episode.warnings || []);
+  applyReferencePanelVisibility();
 
   const layout = mode === "compact"
     ? buildCompactLayout(episode, showOriginal, onlyChanged, el("show-tags").checked)
@@ -1499,6 +1820,11 @@ async function loadEpisode(idx, force) {
   state.muxSeq++;
   state.correction = { status: "idle", progress: {} };
   state.mux = { status: "idle", pct: 0 };
+  state.reference = { kind: "", label: "", path: "", source: "", cues: 0, error: "" };
+  state.showRef = false;
+  state.corrPartialRev = 0;
+  state.baseEpisode = null;
+  state.refSeq++;
   updateActionButtons();
   showNotice("");
   el("ep").value = String(idx);
@@ -1547,15 +1873,24 @@ async function pollEpisode(idx, seq) {
     state.episode = r.episode;
     state.correction = r.correction || { status: "idle", progress: {} };
     state.mux = r.mux || { status: "idle", pct: 0 };
+    state.reference = r.reference || { kind: "", label: "", path: "", source: "", cues: 0, error: "" };
+    state.showRef = !!(state.reference && state.reference.kind);
+    state.corrPartialRev = 0;
+    fillReferenceSelect();
+    applyReferencePanelVisibility();
     hideBar();
     renderEpisode(true);
     updateActionButtons();
     if (state.correction.status === "running") {
       const seq = ++state.corrSeq;
-      const progress = state.correction.progress || {};
-      const pct = Math.max(0, Math.min(100, Math.round(Number(progress.pct) || 0)));
-      const detail = progress.message ? ` (${progress.message})` : "";
-      showBar(t("Correcting… {pct}%", { pct }) + detail, pct);
+      if (!state.baseEpisode) state.baseEpisode = cloneEpisode(state.episode);
+      state.corrPartialRev = 0;
+      showCorrectionProgress(state.correction.progress || {});
+      if (state.correction.partial && state.correction.partial.rev !== state.corrPartialRev) {
+        state.corrPartialRev = state.correction.partial.rev;
+        applyCorrectionPartial(state.correction.partial);
+        renderEpisode(false);
+      }
       pollCorrection(idx, seq);
     } else if (state.mux.status === "running") {
       const seq = ++state.muxSeq;
@@ -1590,10 +1925,12 @@ async function pollCorrection(idx, seq) {
   const correction = r.correction || { status: "idle", progress: {} };
   state.correction = correction;
   if (correction.status === "running") {
-    const progress = correction.progress || {};
-    const pct = Math.max(0, Math.min(100, Math.round(Number(progress.pct) || 0)));
-    const detail = progress.message ? ` (${progress.message})` : "";
-    showBar(t("Correcting… {pct}%", { pct }) + detail, pct);
+    showCorrectionProgress(correction.progress || {});
+    if (correction.partial && correction.partial.rev !== state.corrPartialRev) {
+      state.corrPartialRev = correction.partial.rev;
+      applyCorrectionPartial(correction.partial);
+      renderEpisode(false);
+    }
     updateActionButtons();
     state.timer = setTimeout(() => pollCorrection(idx, seq), 350);
     return;
@@ -1602,17 +1939,33 @@ async function pollCorrection(idx, seq) {
   if (correction.status === "ready") {
     state.episode = r.episode || state.episode;
     if (r.mux) state.mux = r.mux;
+    if (r.reference) state.reference = r.reference;
+    state.showRef = !!(state.reference && state.reference.kind) || state.showRef;
+    fillReferenceSelect();
+    applyReferencePanelVisibility();
     state.correction = correction;
+    state.baseEpisode = null;
+    state.corrPartialRev = 0;
     renderEpisode(false);
     updateActionButtons();
     return;
   }
+  const restoreBase = () => {
+    if (state.baseEpisode) {
+      state.episode = state.baseEpisode;
+      state.baseEpisode = null;
+      state.corrPartialRev = 0;
+      renderEpisode(false);
+    }
+  };
   if (correction.status === "error") {
+    restoreBase();
     updateActionButtons();
     showWarnings([correction.error || t("Correction failed.")]);
     return;
   }
   if (correction.status === "cancelled") {
+    restoreBase();
     updateActionButtons();
     showNotice(t("Correction cancelled."));
     return;
@@ -1645,12 +1998,16 @@ async function onCorrectClick() {
     return;
   }
   showWarnings([]);
+  state.baseEpisode = cloneEpisode(state.episode);
+  state.corrPartialRev = 0;
+  if (state.episode) state.episode.partial_changes = 0;
+  const startedAt = Date.now() / 1000;
   state.correction = {
     status: "running",
-    progress: { pct: 0, message: t("Starting…") },
+    progress: { pct: 0, message: t("Preparing blocks…"), started_at: startedAt },
   };
   updateActionButtons();
-  showBar(t("Correcting… {pct}%", { pct: 0 }), 0);
+  showCorrectionProgress(state.correction.progress);
   pollCorrection(idx, seq);
 }
 
@@ -1789,6 +2146,7 @@ async function boot() {
       baseUrl: "",
       allowPaygoFallback: false,
       allowPaygoSource: "settings",
+      reasoningEffort: "none",
       favorites: [],
     },
     (st && st.provider) || {});
@@ -1799,6 +2157,7 @@ async function boot() {
   applySettings((st && st.settings) || defaultSettings());
   fillProvider();
   fillSources();
+  applyReferencePanelVisibility();
   fillEpisodes();
   updateActionButtons();
   fetchModels(false);
@@ -1814,9 +2173,12 @@ document.addEventListener("DOMContentLoaded", () => {
   if (window.pywebview) bootFn();
   else window.addEventListener("pywebviewready", bootFn, { once: true });
 
-  for (const lane of LANES) {
+  for (const lane of CORE_LANES) {
     el(`sel-${lane}`).addEventListener("change", onSourceChange);
   }
+  el("sel-ref").addEventListener("change", onReferenceSourceChange);
+  el("ref-compare").addEventListener("change", onRefCompareChange);
+  el("show-ref").addEventListener("change", onShowRefChange);
   el("prev-ep").addEventListener("click", () => {
     if (state.ep > 0) loadEpisode(state.ep - 1, false);
   });
@@ -1854,6 +2216,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
   el("allow-paygo").addEventListener("change", onPaygoChange);
+  el("reasoning-effort").addEventListener("change", onReasoningChange);
   el("api-key-save").addEventListener("click", saveApiKey);
   el("api-key-clear").addEventListener("click", clearApiKey);
   el("api-key-input").addEventListener("keydown", e => {

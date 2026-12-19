@@ -439,6 +439,19 @@ button:disabled {
   font-size: 11px;
 }
 
+.pp-reasoning-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.pp-reasoning-row select {
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
 .pp-hint {
   margin: 0;
   font-size: 11px;
@@ -738,12 +751,22 @@ button:disabled {
 .panel-lat .lane-chip { color: #8a6d1f; }
 .panel-es .lane-chip { color: #2f6da3; }
 .panel-result .lane-chip { color: #176b1a; }
+.panel-ref .lane-chip { color: #6b4fa0; }
+.panel-ref[hidden] { display: none; }
 
 .panel-head select {
   min-width: 220px;
   max-width: 520px;
   padding: 3px 8px;
   font-size: 12px;
+}
+
+.panel-ref .panel-head #ref-compare {
+  min-width: 110px;
+}
+
+.panel-ref .panel-head #sel-ref {
+  max-width: 260px;
 }
 
 .lane-grid {
@@ -1029,6 +1052,7 @@ button:disabled {
   .panel-lat .lane-chip { color: #d8b45a; }
   .panel-es .lane-chip { color: #7fb7e6; }
   .panel-result .lane-chip { color: #8ee087; }
+  .panel-ref .lane-chip { color: #c3a6ff; }
   .cue.changed .cue-time {
     color: #8ee087;
   }

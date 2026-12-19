@@ -23,6 +23,7 @@
         <button id="cancel-correct" hidden title="Cancel running correction" data-i18n-title="Cancel running correction"><span data-i18n="Cancel">Cancel</span></button>
         <button id="mux" disabled title="Append the corrected track to a copy of the MKV with mkvmerge" data-i18n-title="Append the corrected track to a copy of the MKV with mkvmerge"><span data-i18n="Mux…">Mux…</span></button>
       </div>
+      <label title="Show optional reference lane (never sent to the model)" data-i18n-title="Show optional reference lane (never sent to the model)"><input type="checkbox" id="show-ref"> <span>REF</span></label>
       <span class="spacer"></span>
       <button id="provider-toggle" class="provider-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" title="Open model and API settings" data-i18n-title="Open model and API settings">Model and API &#9662;</button>
     </div>
@@ -108,6 +109,19 @@
           <button id="models-refresh" type="button" title="Refresh model list from the API" data-i18n-title="Refresh model list from the API"><span data-i18n="Refresh models">Refresh models</span></button>
         </div>
         <p class="pp-hint" data-i18n="Favorites are pinned at the top; model selection is always manual.">Favorites are pinned at the top; model selection is always manual.</p>
+        <label class="pp-reasoning-row" title="Reasoning effort for models that support it (none is fastest)" data-i18n-title="Reasoning effort for models that support it (none is fastest)">
+          <span data-i18n="Reasoning:">Reasoning:</span>
+          <select id="reasoning-effort">
+            <option value="none" data-i18n="None (fastest)">None (fastest)</option>
+            <option value="minimal" data-i18n="Minimal">Minimal</option>
+            <option value="low" data-i18n="Low">Low</option>
+            <option value="medium" data-i18n="Medium">Medium</option>
+            <option value="high" data-i18n="High">High</option>
+            <option value="xhigh" data-i18n="Extra high">Extra high</option>
+            <option value="max" data-i18n="Max">Max</option>
+            <option value="auto" data-i18n="Model default">Model default</option>
+          </select>
+        </label>
       </div>
       <div class="pp-section">
         <div class="pp-section-title" data-i18n="API key">API key</div>
@@ -169,6 +183,17 @@
           <select id="sel-result" title="Result preview source (optional)" data-i18n-title="Result preview source (optional)"></select>
         </div>
         <div id="grid-result" class="lane-grid"></div>
+      </section>
+      <section id="panel-ref" class="panel panel-ref" data-lane="ref" hidden>
+        <div class="panel-head">
+          <span class="lane-chip">REF</span>
+          <select id="sel-ref" title="Reference subtitle source (not sent to the model)" data-i18n-title="Reference subtitle source (not sent to the model)"></select>
+          <select id="ref-compare" class="ref-compare" title="Compare reference against this lane" data-i18n-title="Compare reference against this lane">
+            <option value="es" data-i18n="vs ES">vs ES</option>
+            <option value="result" data-i18n="vs Result" selected>vs Result</option>
+          </select>
+        </div>
+        <div id="grid-ref" class="lane-grid"></div>
       </section>
     </div>
   </div>

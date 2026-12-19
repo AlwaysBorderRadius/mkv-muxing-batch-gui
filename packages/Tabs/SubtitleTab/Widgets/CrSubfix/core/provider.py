@@ -48,9 +48,99 @@ MODEL_CHOICES = (
     "gemini-4-argon",
     "muse-spark-1.3",
 )
+DEFAULT_REASONING_EFFORT = "none"
+REASONING_EFFORTS = (
+    "auto",
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+)
+_EFFORT_ORDER = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+DEFAULT_MAX_TOKENS = 16384
+MAX_RETRY_TOKENS = 65536
 USER_AGENT = "mpv-desuka-crsubfix/1.0 (MKV Muxing Batch GUI)"
 MODELS_CACHE_FILE = "CrSubfixModelsCache.json"
 MODELS_CACHE_TTL_S = 600.0
+
+# Fallback metadata when the model catalog cache is unavailable (never prices).
+BUILTIN_MODEL_META: dict[str, dict] = {
+    "deepseek-v4.1-flash": {
+        "temperature": True,
+        "reasoning": {
+            "supported": True,
+            "toggle": False,
+            "effort": ["low", "high", "max"],
+        },
+    },
+    "deepseek-v4.1-flash-fast": {
+        "temperature": True,
+        "reasoning": {
+            "supported": True,
+            "toggle": True,
+            "effort": ["low", "high", "max"],
+        },
+    },
+    "deepseek-v4-pro": {
+        "temperature": True,
+        "reasoning": {
+            "supported": True,
+            "toggle": False,
+            "effort": ["high", "max"],
+        },
+    },
+    "muse-ember-1.1": {
+        "temperature": True,
+        "reasoning": {
+            "supported": True,
+            "toggle": False,
+            "effort": ["minimal", "low", "medium", "high", "xhigh", "max"],
+        },
+    },
+    "muse-spark-1.3": {
+        "temperature": True,
+        "reasoning": {
+            "supported": True,
+            "toggle": False,
+            "effort": ["minimal", "low", "medium", "high", "xhigh"],
+        },
+    },
+    "gpt-6-luna": {
+        "temperature": True,
+        "reasoning": {
+            "supported": True,
+            "toggle": False,
+            "effort": ["none", "low", "medium", "high", "xhigh", "max"],
+        },
+    },
+    "gpt-5.6-luna": {
+        "temperature": True,
+        "reasoning": {
+            "supported": True,
+            "toggle": False,
+            "effort": ["none", "low", "medium", "high", "xhigh", "max"],
+        },
+    },
+    "claude-haiku-5-5": {
+        "temperature": False,
+        "reasoning": {
+            "supported": True,
+            "toggle": True,
+            "effort": ["low", "medium", "high", "xhigh", "max"],
+        },
+    },
+    "gemini-4-argon": {
+        "temperature": False,
+        "reasoning": {
+            "supported": True,
+            "toggle": False,
+            "effort": ["low", "medium", "high"],
+        },
+    },
+}
 
 # USD per 1M tokens: (input, output, cached input read).
 MODEL_PRICES: dict[str, tuple[float, float, float]] = {
@@ -173,6 +263,18 @@ def _clean_favorites(raw: object) -> list[str]:
     return favorites
 
 
+def _clean_reasoning_effort(raw: object) -> str:
+    value = str(raw or "").strip().lower()
+    if value in ("off", "disabled", "false"):
+        value = "none"
+    if value in ("", "default"):
+        return DEFAULT_REASONING_EFFORT
+    if value in REASONING_EFFORTS:
+        return value
+    _log.warning("Ignoring invalid reasoning effort provider setting %r", raw)
+    return DEFAULT_REASONING_EFFORT
+
+
 def _sanitize_provider_settings(raw: object) -> dict:
     data = raw if isinstance(raw, dict) else {}
     raw_model = str(data.get("model") or "").strip()[:100]
@@ -187,12 +289,16 @@ def _sanitize_provider_settings(raw: object) -> dict:
         api_key = ""
     allow_paygo = _parse_bool(data.get("allowPaygoFallback", False))
     favorites = _clean_favorites(data.get("favorites"))
+    reasoning_effort = _clean_reasoning_effort(
+        data.get("reasoningEffort", DEFAULT_REASONING_EFFORT)
+    )
     return {
         "model": model,
         "baseUrl": base_url,
         "apiKey": api_key,
         "allowPaygoFallback": allow_paygo,
         "favorites": favorites,
+        "reasoningEffort": reasoning_effort,
     }
 
 
@@ -252,6 +358,11 @@ def clear_provider_api_key() -> dict:
 
 def set_provider_paygo_fallback(enabled: bool) -> dict:
     return _update_provider_settings(allowPaygoFallback=bool(enabled))
+
+
+def set_provider_reasoning_effort(effort: str) -> dict:
+    clean = _clean_reasoning_effort(effort)
+    return _update_provider_settings(reasoningEffort=clean)
 
 
 def set_provider_favorite(model: str, favorite: bool) -> dict:
@@ -365,6 +476,10 @@ def resolve_provider_config(
     allow_paygo, allow_paygo_source = _resolve_allow_paygo(
         settings, explicit_allow_paygo
     )
+    env_effort = str(os.environ.get("CRSUBFIX_REASONING_EFFORT") or "").strip()
+    reasoning_effort = _clean_reasoning_effort(
+        env_effort or settings.get("reasoningEffort", DEFAULT_REASONING_EFFORT)
+    )
     choices = list(MODEL_CHOICES)
     if model not in choices:
         choices.insert(0, model)
@@ -379,6 +494,7 @@ def resolve_provider_config(
         "allowPaygoFallback": allow_paygo,
         "allowPaygoSource": allow_paygo_source,
         "favorites": list(settings.get("favorites") or []),
+        "reasoningEffort": reasoning_effort,
     }
 
 
@@ -422,6 +538,62 @@ def _model_cost(item: dict) -> tuple[float, float] | None:
     return input_price, output_price
 
 
+def _model_meta_from_item(item: dict) -> dict:
+    api = item.get("api") if isinstance(item.get("api"), dict) else {}
+    protocols = sorted(
+        {
+            str(key or "").strip().lower()
+            for key in api
+            if str(key or "").strip()
+        }
+    )
+    caps = item.get("capabilities") if isinstance(item.get("capabilities"), dict) else {}
+    raw_reasoning = (
+        caps.get("reasoning") if isinstance(caps.get("reasoning"), dict) else {}
+    )
+    efforts: list[str] = []
+    for effort in raw_reasoning.get("effort") or []:
+        value = str(effort or "").strip().lower()
+        if value and value not in efforts:
+            efforts.append(value)
+    temperature = caps.get("temperature")
+    meta: dict[str, Any] = {
+        "protocols": protocols,
+        "reasoning": {
+            "supported": bool(raw_reasoning.get("supported", False)),
+            "toggle": bool(raw_reasoning.get("toggle", False)),
+            "effort": efforts,
+        },
+    }
+    if isinstance(temperature, bool):
+        meta["temperature"] = temperature
+    return meta
+
+
+def _merge_model_meta(existing: dict, incoming: dict) -> None:
+    protocols = list(existing.get("protocols") or [])
+    for value in incoming.get("protocols") or []:
+        if value and value not in protocols:
+            protocols.append(value)
+    if protocols:
+        existing["protocols"] = protocols
+    er = existing.get("reasoning") if isinstance(existing.get("reasoning"), dict) else {}
+    ir = incoming.get("reasoning") if isinstance(incoming.get("reasoning"), dict) else {}
+    if ir.get("supported") and not er.get("supported"):
+        existing["reasoning"] = dict(ir)
+    elif ir.get("supported") and er.get("supported"):
+        merged = dict(er)
+        merged["toggle"] = bool(er.get("toggle")) or bool(ir.get("toggle"))
+        efforts = list(er.get("effort") or [])
+        for value in ir.get("effort") or []:
+            if value and value not in efforts:
+                efforts.append(value)
+        merged["effort"] = efforts
+        existing["reasoning"] = merged
+    if "temperature" in incoming:
+        existing["temperature"] = bool(incoming["temperature"])
+
+
 def _catalog_entry(item: object, origin: str) -> dict | None:
     if not isinstance(item, dict):
         return None
@@ -441,7 +613,9 @@ def _catalog_entry(item: object, origin: str) -> dict | None:
         origins = ["zen"]
     elif free and origin == "go":
         origins.append("zen")
-    return {"id": model_id, "name": name, "origins": origins}
+    entry = {"id": model_id, "name": name, "origins": origins}
+    entry.update(_model_meta_from_item(item))
+    return entry
 
 
 _ORIGIN_ORDER = {"go": 0, "paygo": 1, "zen": 2, "local": 3}
@@ -465,6 +639,7 @@ def _merge_catalog(
         existing["origins"] = sorted(
             origins, key=lambda value: _ORIGIN_ORDER.get(value, 9)
         )
+        _merge_model_meta(existing, entry)
 
 
 def _load_models_cache(base_url: str) -> dict | None:
@@ -496,9 +671,30 @@ def _load_models_cache(base_url: str) -> dict | None:
                     origins.append(value)
         if not origins:
             origins = ["local"]
-        models.append(
-            {"id": model_id, "name": name, "origins": origins}
-        )
+        entry: dict = {"id": model_id, "name": name, "origins": origins}
+        raw_protocols = item.get("protocols")
+        if isinstance(raw_protocols, list):
+            protocols = []
+            for proto in raw_protocols:
+                value = str(proto or "").strip().lower()
+                if value and value not in protocols:
+                    protocols.append(value)
+            entry["protocols"] = protocols
+        raw_reasoning = item.get("reasoning")
+        if isinstance(raw_reasoning, dict):
+            efforts = []
+            for effort in raw_reasoning.get("effort") or []:
+                value = str(effort or "").strip().lower()
+                if value and value not in efforts:
+                    efforts.append(value)
+            entry["reasoning"] = {
+                "supported": bool(raw_reasoning.get("supported", False)),
+                "toggle": bool(raw_reasoning.get("toggle", False)),
+                "effort": efforts,
+            }
+        if isinstance(item.get("temperature"), bool):
+            entry["temperature"] = bool(item["temperature"])
+        models.append(entry)
     if not models:
         return None
     try:
@@ -558,9 +754,48 @@ def fallback_catalog_ids(config: dict | None = None) -> list[str]:
 
 def _builtin_catalog(config: dict | None = None) -> list[dict]:
     return [
-        {"id": model_id, "name": model_id, "origins": ["local"]}
+        {
+            "id": model_id,
+            "name": model_id,
+            "origins": ["local"],
+            **BUILTIN_MODEL_META.get(model_id, {}),
+        }
         for model_id in fallback_catalog_ids(config)
     ]
+
+
+def _normalize_meta(raw: object) -> dict:
+    data = raw if isinstance(raw, dict) else {}
+    reasoning_raw = data.get("reasoning") if isinstance(data.get("reasoning"), dict) else {}
+    efforts = []
+    for effort in reasoning_raw.get("effort") or []:
+        value = str(effort or "").strip().lower()
+        if value and value not in efforts:
+            efforts.append(value)
+    meta: dict[str, Any] = {
+        "protocols": [str(p) for p in data.get("protocols") or []],
+        "reasoning": {
+            "supported": bool(reasoning_raw.get("supported", False)),
+            "toggle": bool(reasoning_raw.get("toggle", False)),
+            "effort": efforts,
+        },
+    }
+    if "temperature" in data:
+        meta["temperature"] = bool(data["temperature"])
+    return meta
+
+
+def _model_meta(model_id: str, base_url: str) -> dict:
+    raw_builtin = BUILTIN_MODEL_META.get(model_id)
+    meta = _normalize_meta(raw_builtin if isinstance(raw_builtin, dict) else {})
+    cache = _load_models_cache(base_url)
+    if cache is not None:
+        for entry in cache.get("models") or []:
+            if entry.get("id") == model_id:
+                _merge_model_meta(meta, _normalize_meta(entry))
+                break
+    meta.setdefault("temperature", True)
+    return meta
 
 
 def get_models_catalog(force: bool = False, timeout: float = 10.0) -> dict:
@@ -694,7 +929,14 @@ def _sleep_interruptible(seconds: float, cancel: Callable[[], bool] | None) -> N
 
 
 class OpenCodeProvider:
-    """OpenAI-compatible chat client: one manually chosen model, retries only."""
+    """OpenAI-compatible chat client: one manually chosen model, retries only.
+
+    OpenCode's gateway serves every paid/Go text model through the same Chat
+    Completions endpoint (translating to native protocols when needed), so the
+    model selector can use GPT/Claude/Gemini/Muse with the same OpenCode key.
+    Reasoning effort and temperature are sent only when the catalog/model says
+    they are supported.
+    """
 
     def __init__(
         self,
@@ -704,10 +946,11 @@ class OpenCodeProvider:
         allow_paygo_fallback: bool | None = None,
         timeout: float = 150.0,
         max_retries: int = 3,
-        max_tokens: int = 4096,
+        max_tokens: int = DEFAULT_MAX_TOKENS,
         temperature: float = 0.1,
         session_id: str | None = None,
         on_event: Callable[[str, str], None] | None = None,
+        reasoning_effort: str | None = None,
     ) -> None:
         config = resolve_provider_config(
             explicit_key=api_key,
@@ -719,20 +962,46 @@ class OpenCodeProvider:
         self.primary_model = str(config["model"])
         self.api_key = str(config.get("apiKey") or "")
         self.key_source = str(config.get("keySource") or "")
-        self.base_url = str(config.get("baseUrl") or DEFAULT_BASE_URL).rstrip("/")
-        self._initial_base_url = self.base_url
+        initial_base_url = str(config.get("baseUrl") or DEFAULT_BASE_URL).rstrip("/")
+        self._initial_base_url = initial_base_url
+        self._base_state = {
+            "url": initial_base_url,
+            "switched": False,
+            "lock": threading.Lock(),
+        }
         self.allow_paygo_fallback = bool(config.get("allowPaygoFallback"))
         self.timeout = float(timeout)
         self.max_retries = max(0, int(max_retries))
         self.max_tokens = max(0, int(max_tokens))
         self.temperature = float(temperature)
+        self.reasoning_effort = _clean_reasoning_effort(
+            reasoning_effort
+            if reasoning_effort is not None
+            else config.get("reasoningEffort", DEFAULT_REASONING_EFFORT)
+        )
         self.session_id = session_id or ("ses_crsubfix_" + uuid.uuid4().hex[:16])
         self.on_event = on_event
-        self._paygo_switched = False
+        self._model_meta_cache: dict[str, dict] = {}
 
     @property
     def has_key(self) -> bool:
         return bool(self.api_key)
+
+    @property
+    def base_url(self) -> str:
+        return str(self._base_state["url"])
+
+    def fork(self) -> OpenCodeProvider:
+        """Return an independent client sharing config/session for parallel blocks."""
+        clone = object.__new__(OpenCodeProvider)
+        clone.__dict__ = dict(self.__dict__)
+        clone.config = dict(self.config)
+        clone._model_meta_cache = dict(self._model_meta_cache)
+        return clone
+
+    @property
+    def cache_tag(self) -> str:
+        return f"reasoning:{self.reasoning_effort}"
 
     def describe(self) -> dict:
         return {
@@ -744,7 +1013,73 @@ class OpenCodeProvider:
             "hasSavedKey": bool(self.config.get("hasSavedKey")),
             "allowPaygoFallback": self.allow_paygo_fallback,
             "allowPaygoSource": str(self.config.get("allowPaygoSource") or ""),
+            "reasoningEffort": self.reasoning_effort,
         }
+
+    def _meta_for(self, model: str) -> dict:
+        meta = self._model_meta_cache.get(model)
+        if meta is None:
+            meta = _model_meta(model, self._initial_base_url)
+            self._model_meta_cache[model] = meta
+        return meta
+
+    def _effective_reasoning_effort(self, model: str, meta: dict) -> str | None:
+        requested = self.reasoning_effort
+        if not requested or requested == "auto":
+            return None
+        reasoning = meta.get("reasoning") if isinstance(meta.get("reasoning"), dict) else {}
+        if not reasoning.get("supported"):
+            return None
+        supported = [
+            str(value).lower()
+            for value in (reasoning.get("effort") or [])
+            if str(value).strip()
+        ]
+        if requested == "none":
+            if (
+                "none" in supported
+                or reasoning.get("toggle")
+                or model.lower().startswith("deepseek")
+            ):
+                return "none"
+            if supported:
+                order = {name: index for index, name in enumerate(_EFFORT_ORDER)}
+                return min(supported, key=lambda name: order.get(name, 99))
+            return None
+        if requested in supported:
+            return requested
+        if not supported:
+            if reasoning.get("toggle"):
+                return "none"
+            return None
+        # Pick the closest supported effort (lower is faster/cheaper).
+        order = {name: index for index, name in enumerate(_EFFORT_ORDER)}
+        target = order.get(requested, 2)
+        supported.sort(key=lambda name: order.get(name, 99))
+        best = min(
+            supported,
+            key=lambda name: (abs(order.get(name, 99) - target), order.get(name, 99)),
+        )
+        return best
+
+    def _request_payload(
+        self, model: str, messages: list[dict], max_tokens: int | None = None
+    ) -> dict[str, Any]:
+        meta = self._meta_for(model)
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "stream": False,
+        }
+        budget = self.max_tokens if max_tokens is None else int(max_tokens)
+        if budget > 0:
+            payload["max_tokens"] = budget
+        if self.temperature is not None and meta.get("temperature", True):
+            payload["temperature"] = self.temperature
+        effort = self._effective_reasoning_effort(model, meta)
+        if effort:
+            payload["reasoning_effort"] = effort
+        return payload
 
     def _event(self, kind: str, message: str) -> None:
         _log.warning("cr-subfix provider %s: %s", kind, message)
@@ -754,10 +1089,17 @@ class OpenCodeProvider:
             except Exception:  # noqa: BLE001 - observer must not break the call
                 _log.warning("cr-subfix provider event callback failed", exc_info=True)
 
-    def _endpoint(self) -> str:
-        return self.base_url.rstrip("/") + "/openai/v1/chat/completions"
+    def _endpoint(self, base_url: str | None = None) -> str:
+        base = str(base_url or self.base_url).rstrip("/")
+        return base + "/openai/v1/chat/completions"
 
-    def _request_once(self, model: str, messages: list[dict]) -> ProviderResponse:
+    def _request_once(
+        self,
+        model: str,
+        messages: list[dict],
+        max_tokens: int | None = None,
+        base_url: str | None = None,
+    ) -> ProviderResponse:
         if not self.api_key:
             raise ProviderError(
                 "No OpenCode API key configured. Set OPENCODE_API_KEY, save one "
@@ -765,17 +1107,10 @@ class OpenCodeProvider:
             )
         if not _is_valid_api_key(self.api_key):
             raise ProviderError("Invalid API key characters.")
-        payload: dict[str, Any] = {
-            "model": model,
-            "messages": messages,
-            "stream": False,
-            "temperature": self.temperature,
-        }
-        if self.max_tokens > 0:
-            payload["max_tokens"] = self.max_tokens
+        payload = self._request_payload(model, messages, max_tokens=max_tokens)
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(
-            self._endpoint(),
+            self._endpoint(base_url),
             data=body,
             method="POST",
             headers={
@@ -848,7 +1183,7 @@ class OpenCodeProvider:
                 for part in content
             )
         if content is None:
-            content = message.get("reasoning_content") or ""
+            content = ""
         finish_reason = str(choices[0].get("finish_reason") or "")
         usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
         prompt_tokens = int(usage.get("prompt_tokens") or 0)
@@ -894,6 +1229,7 @@ class OpenCodeProvider:
         self,
         messages: list[dict],
         cancel: Callable[[], bool] | None = None,
+        max_tokens: int | None = None,
     ) -> ProviderResponse:
         if not self.api_key:
             raise ProviderError(
@@ -906,8 +1242,14 @@ class OpenCodeProvider:
         while attempt <= self.max_retries:
             if cancel and cancel():
                 raise ProviderCancelled("cancelled")
+            request_base_url = self.base_url
             try:
-                response = self._request_once(model, messages)
+                response = self._request_once(
+                    model,
+                    messages,
+                    max_tokens=max_tokens,
+                    base_url=request_base_url,
+                )
                 if cancel and cancel():
                     raise ProviderCancelled("cancelled")
                 response.attempts = attempt + 1
@@ -922,12 +1264,13 @@ class OpenCodeProvider:
                 if (
                     code == 403
                     and self.allow_paygo_fallback
-                    and not self._paygo_switched
+                    and request_base_url.endswith("/go")
                     and self._initial_base_url.endswith("/go")
                     and not paygo_attempted
                 ):
-                    self.base_url = self._initial_base_url[: -len("/go")]
-                    self._paygo_switched = True
+                    with self._base_state["lock"]:
+                        self._base_state["url"] = self._initial_base_url[: -len("/go")]
+                        self._base_state["switched"] = True
                     paygo_attempted = True
                     self._event(
                         "paygo",

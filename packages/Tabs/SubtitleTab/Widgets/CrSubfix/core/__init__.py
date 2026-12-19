@@ -11,4 +11,4 @@ Modules:
 - extract: CLI extraction helper reusing Compare/engine
 """
 
-PROMPT_VERSION = "crsubfix-2"
+PROMPT_VERSION = "crsubfix-3"

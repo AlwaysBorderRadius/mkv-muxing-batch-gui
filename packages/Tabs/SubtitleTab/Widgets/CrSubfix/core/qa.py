@@ -25,6 +25,15 @@ _ASS_TAG_RE = re.compile(r"\{[^}]*\}")
 _LINE_BREAK_RE = re.compile(r"\\[Nn]")
 _NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*")
 _WORD_RE = re.compile(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9']+")
+_CREDIT_ROLE_RE = re.compile(
+    r"^\s*(?:"
+    r"TRADUCCI[ÓO]N(?:\s+Y\s+AJUSTE)?|ADAPTACI[ÓO]N|AJUSTE|EDICI[ÓO]N|"
+    r"CONTROL\s+DE\s+CALIDAD|CORRECCI[ÓO]N|REVISI[ÓO]N|TIMING|KARAOKE|"
+    r"ROMAJI|DIRECCI[ÓO]N|GUION|GUI[ÓO]N|M[ÚU]SICA|OPENING|ENDING|"
+    r"TRANSLATION|EDITING|QC|TYPESETTING"
+    r")\s*[:：]",
+    re.IGNORECASE,
+)
 
 _NAME_STOPWORDS = frozenset(
     {
@@ -346,6 +355,12 @@ def validate_change(
 
     if not new_plain.strip():
         return ["empty"]
+
+    # Credits/credits lines are ignored: never change, abbreviate or reformat them.
+    if _CREDIT_ROLE_RE.match(orig_plain) and (
+        " ".join(new_plain.split()) != " ".join(orig_plain.split())
+    ):
+        violations.append("credit_line")
 
     # Line count: never more than 3 lines unless the original already had more.
     new_lines = line_count(new_text)

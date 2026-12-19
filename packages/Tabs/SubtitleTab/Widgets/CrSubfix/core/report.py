@@ -85,6 +85,7 @@ def build_report(
             "reasons": reason_counts,
             "violations": len(correction.get("violations") or []),
             "blocks": int(correction.get("blocks_total") or 0),
+            "failed_blocks": len(correction.get("failed_blocks") or []),
             "cached_blocks": int(usage.get("cached_blocks") or 0),
         },
         "usage": {
@@ -126,6 +127,11 @@ def report_to_markdown(report: dict) -> str:
         ),
         f"- Elapsed: {usage.get('elapsed_s', 0)} s",
     ]
+    if stats.get("failed_blocks"):
+        lines.append(
+            f"- Failed blocks: {stats.get('failed_blocks')} (left unchanged; "
+            "see violations)"
+        )
     if report.get("tracks"):
         lines.append(f"- Tracks: `{json.dumps(report['tracks'], ensure_ascii=False)}`")
     reasons = stats.get("reasons") or {}

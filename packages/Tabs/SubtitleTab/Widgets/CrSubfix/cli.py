@@ -249,7 +249,7 @@ def _run_one(
     del document
 
     def on_progress(pct: int, message: str) -> None:
-        if pct in (0, 100) or pct % 10 == 0:
+        if message or pct in (0, 100) or pct % 10 == 0:
             detail = f" ({message})" if message else ""
             _log(f"  correct: {pct}%{detail}")
 
@@ -352,6 +352,11 @@ def _run_one(
         )
     if stats.get("violations"):
         _log(f"  QA rejections/retries: {stats['violations']} (see report)")
+    if stats.get("failed_blocks"):
+        _log(
+            f"  WARN: {stats['failed_blocks']} block(s) failed and were left "
+            "unchanged (see report)"
+        )
     _log(f"  fixed subtitle: {fixed_path}")
     _log(f"  report: {report_json}")
     _log(f"  report: {report_md}")
@@ -476,12 +481,15 @@ def main(argv: list[str] | None = None) -> int:
             model=config["model"],
             base_url=config["baseUrl"],
             api_key=config["apiKey"],
+            allow_paygo_fallback=config["allowPaygoFallback"],
+            reasoning_effort=config.get("reasoningEffort"),
             on_event=lambda kind, message: _log(f"  [{kind}] {message}"),
         )
         _log(
             f"provider: model={config['model']} base={config['baseUrl']} "
             f"key={config['keySource']} "
-            f"paygo-fallback={'on' if config['allowPaygoFallback'] else 'off'}"
+            f"paygo-fallback={'on' if config['allowPaygoFallback'] else 'off'} "
+            f"reasoning={config.get('reasoningEffort') or 'auto'}"
         )
     else:
         _log(
