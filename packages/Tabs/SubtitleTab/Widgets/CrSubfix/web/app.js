@@ -10,6 +10,12 @@ const GROUP_GAP_PX = 12;
 const TIMELINE_GAP_THRESHOLD_MS = 1500;
 const TIMELINE_GAP_KEEP_MS = 500;
 const CONTENT_EXTRA_X = 14; // 12 px padding + 2 px panel border
+const TEXT_MIN = 10;
+const TEXT_MAX = 22;
+const TEXT_DEFAULT = 12.5;
+const TIME_MIN = 8;
+const TIME_MAX = 16;
+const TIME_DEFAULT = 10;
 
 const I18N = { lang: "en", strings: {} };
 function t(key, params) {
@@ -57,6 +63,8 @@ const state = {
   selSeq: 0,
   timer: null,
   episode: null,
+  textSize: TEXT_DEFAULT,
+  timeSize: TIME_DEFAULT,
 };
 
 const el = (id) => document.getElementById(id);
@@ -81,6 +89,52 @@ function fmtCueTime(ms) {
   return `${head}${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(centis).padStart(2, "0")}`;
 }
 
+/* ---------- font size preferences ---------- */
+function clamp(value, low, high) {
+  return Math.min(high, Math.max(low, value));
+}
+
+function loadFontPrefs() {
+  try {
+    const text = parseFloat(localStorage.getItem("crsubfixTextSize"));
+    if (Number.isFinite(text)) state.textSize = clamp(text, TEXT_MIN, TEXT_MAX);
+    const time = parseFloat(localStorage.getItem("crsubfixTimeSize"));
+    if (Number.isFinite(time)) state.timeSize = clamp(time, TIME_MIN, TIME_MAX);
+  } catch (e) {}
+}
+
+function saveFontPrefs() {
+  try {
+    localStorage.setItem("crsubfixTextSize", String(state.textSize));
+    localStorage.setItem("crsubfixTimeSize", String(state.timeSize));
+  } catch (e) {}
+}
+
+function applyFontControls() {
+  document.documentElement.style.setProperty(
+    "--cue-text-size", `${state.textSize}px`);
+  document.documentElement.style.setProperty(
+    "--cue-time-size", `${state.timeSize}px`);
+  el("text-size-label").textContent = String(state.textSize);
+  el("time-size-label").textContent = String(state.timeSize);
+  el("text-minus").disabled = state.textSize <= TEXT_MIN;
+  el("text-plus").disabled = state.textSize >= TEXT_MAX;
+  el("time-minus").disabled = state.timeSize <= TIME_MIN;
+  el("time-plus").disabled = state.timeSize >= TIME_MAX;
+}
+
+function changeFontSize(kind, delta) {
+  if (kind === "text") {
+    state.textSize = clamp(state.textSize + delta, TEXT_MIN, TEXT_MAX);
+  } else {
+    state.timeSize = clamp(state.timeSize + delta, TIME_MIN, TIME_MAX);
+  }
+  saveFontPrefs();
+  applyFontControls();
+  if (state.episode) renderEpisode(false);
+}
+
+/* ---------- basic UI helpers ---------- */
 function showBar(label, pct) {
   el("loadbar").hidden = false;
   el("loadlabel").textContent = label;
@@ -148,6 +202,10 @@ function fillEpisodes() {
 function hideTimeline() {
   el("timeline").hidden = true;
   el("timeline-content").style.width = "";
+  el("guides").innerHTML = "";
+  hideStackPopover();
+  guideRegistry = new Map();
+  activeGuideGroups.clear();
   for (const lane of LANES) {
     const grid = el(`grid-${lane}`);
     grid.innerHTML = "";
@@ -231,9 +289,10 @@ function compactNeed(cue, showTags) {
   const text = showTags ? (cue.raw || "") : (cue.text || "");
   const timeText = `${fmtCueTime(cue.start_ms)} → ${fmtCueTime(cue.end_ms)}`;
   const wText = measureMaxLine(
-    text, '12.5px "Segoe UI Variable", "Segoe UI", system-ui, sans-serif');
+    text,
+    `${state.textSize}px "Segoe UI Variable", "Segoe UI", system-ui, sans-serif`);
   const wTime = measureMaxLine(
-    timeText, '10px Consolas, "Cascadia Mono", monospace');
+    timeText, `${state.timeSize}px Consolas, "Cascadia Mono", monospace`);
   return Math.max(
     MIN_CUE_WIDTH_PX,
     Math.min(MAX_CUE_WIDTH_PX, Math.max(wText, wTime) + 24),
@@ -262,7 +321,7 @@ function clusterBoundaries(rawTimes, tolerance) {
   return { times, map };
 }
 
-function buildCompactGroup(row, showOriginal, showTags) {
+function buildCompactGroup(row, rowIndex, showOriginal, showTags) {
   const groupLanes = { en: [], lat: [], es: [], result: [] };
   const timeSet = new Set();
   for (const lane of LANES) {
@@ -276,6 +335,7 @@ function buildCompactGroup(row, showOriginal, showTags) {
         ...cue,
         changed: !!row.changed,
         reason: row.reason || null,
+        _group: rowIndex,
         _ls: ls,
         _le: le,
       });
@@ -315,9 +375,6 @@ function buildCompactGroup(row, showOriginal, showTags) {
   }
 
   const widths = new Array(columns).fill(MIN_COMPACT_COL_PX);
-  // Interval covering greedy: process spans by right edge and dump the
-  // deficit into their rightmost column. Shared right edges then satisfy
-  // other spans without over-widening earlier columns.
   const ordered = allCues.slice().sort(
     (a, b) => a._localEnd - b._localEnd || b._need - a._need);
   for (const cue of ordered) {
@@ -337,9 +394,10 @@ function buildCompactLayout(episode, showOriginal, onlyChanged, showTags) {
   const lanes = { en: [], lat: [], es: [], result: [] };
   const widths = [];
   const rows = episode.rows || [];
-  for (const row of rows) {
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+    const row = rows[rowIndex];
     if (onlyChanged && !row.changed) continue;
-    const group = buildCompactGroup(row, showOriginal, showTags);
+    const group = buildCompactGroup(row, rowIndex, showOriginal, showTags);
     if (!group) continue;
     if (widths.length) widths.push(GROUP_GAP_PX);
     const offset = widths.length;
@@ -404,7 +462,8 @@ function compressTimelineGaps(lanes) {
 function buildTimelineLayout(episode, showOriginal, onlyChanged, compressGaps) {
   const lanes = { en: [], lat: [], es: [], result: [] };
   const rows = episode.rows || [];
-  for (const row of rows) {
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+    const row = rows[rowIndex];
     if (onlyChanged && !row.changed) continue;
     for (const lane of LANES) {
       const sourceLane = lane === "result" && showOriginal ? "es" : lane;
@@ -417,6 +476,7 @@ function buildTimelineLayout(episode, showOriginal, onlyChanged, compressGaps) {
           ...cue,
           changed: !!row.changed,
           reason: row.reason || null,
+          _group: rowIndex,
           _ls: start,
           _le: end,
         });
@@ -451,56 +511,253 @@ function buildTimelineLayout(episode, showOriginal, onlyChanged, compressGaps) {
   return { lanes, template, totalWidth };
 }
 
+/* ---------- stacked cues + popover ---------- */
+function buildLaneStacks(cues) {
+  const sorted = cues.slice()
+    .sort((a, b) => a._startCol - b._startCol || b._endCol - a._endCol);
+  const stacks = [];
+  for (const cue of sorted) {
+    const last = stacks[stacks.length - 1];
+    if (last && cue._startCol < last.endCol) {
+      last.cues.push(cue);
+      last.endCol = Math.max(last.endCol, cue._endCol);
+    } else {
+      stacks.push({
+        startCol: cue._startCol,
+        endCol: cue._endCol,
+        cues: [cue],
+      });
+    }
+  }
+  return stacks;
+}
+
+function showStackPopover(card, extras, showTags) {
+  const pop = el("stack-popover");
+  pop.innerHTML = "";
+  for (const cue of extras) {
+    const item = document.createElement("div");
+    item.className = "stack-item";
+    const text = document.createElement("div");
+    text.className = "stack-item-text";
+    text.textContent = showTags ? (cue.raw || "") : (cue.text || "");
+    const time = document.createElement("div");
+    time.className = "stack-item-time";
+    time.textContent = `${fmtCueTime(cue.start_ms)} → ${fmtCueTime(cue.end_ms)}`;
+    item.appendChild(text);
+    item.appendChild(time);
+    pop.appendChild(item);
+  }
+  pop.hidden = false;
+  const rect = card.getBoundingClientRect();
+  const popRect = pop.getBoundingClientRect();
+  let left = Math.max(8, Math.min(rect.left, window.innerWidth - popRect.width - 8));
+  let top = rect.bottom + 6;
+  if (top + popRect.height > window.innerHeight - 8) {
+    top = Math.max(8, rect.top - popRect.height - 6);
+  }
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+}
+
+function hideStackPopover() {
+  const pop = el("stack-popover");
+  if (!pop) return;
+  pop.hidden = true;
+  pop.innerHTML = "";
+}
+
+/* ---------- comparison guides ---------- */
+const SVG_NS = "http://www.w3.org/2000/svg";
+let guideRegistry = new Map();
+const activeGuideGroups = new Set();
+
+function svgNode(tag, attrs) {
+  const node = document.createElementNS(SVG_NS, tag);
+  if (attrs) {
+    for (const [key, value] of Object.entries(attrs)) {
+      node.setAttribute(key, String(value));
+    }
+  }
+  return node;
+}
+
+function updateGuideActiveClasses() {
+  const svg = el("guides");
+  svg.querySelectorAll("[data-group]").forEach(node => {
+    const group = Number(node.getAttribute("data-group"));
+    node.classList.toggle("active", activeGuideGroups.has(group));
+  });
+}
+
+function setGuideHover(groups) {
+  activeGuideGroups.clear();
+  for (const group of groups) activeGuideGroups.add(group);
+  updateGuideActiveClasses();
+}
+
+function clearGuideHover() {
+  if (!activeGuideGroups.size) return;
+  activeGuideGroups.clear();
+  updateGuideActiveClasses();
+}
+
+function drawGuides() {
+  const svg = el("guides");
+  svg.innerHTML = "";
+  const mode = el("guide-mode").value;
+  if (mode === "none" || !state.episode || el("timeline").hidden) return;
+
+  const defs = svgNode("defs");
+  const marker = svgNode("marker", {
+    id: "guide-arrowhead",
+    markerWidth: 6,
+    markerHeight: 6,
+    refX: 5,
+    refY: 3,
+    orient: "auto",
+  });
+  marker.appendChild(svgNode("path", { d: "M0,0 L6,3 L0,6 z", class: "guide-arrowhead" }));
+  defs.appendChild(marker);
+  svg.appendChild(defs);
+
+  const contentRect = el("timeline-content").getBoundingClientRect();
+  const rectOf = (node) => node.getBoundingClientRect();
+
+  if (mode === "arrows") {
+    for (const [group, entry] of guideRegistry.entries()) {
+      const present = LANES.filter(lane => (entry[lane] || []).length > 0);
+      for (let i = 0; i < present.length - 1; i++) {
+        const uppers = entry[present[i]] || [];
+        const lowers = entry[present[i + 1]] || [];
+        for (const upper of uppers) {
+          const ur = rectOf(upper);
+          const sx = ur.left + ur.width / 2 - contentRect.left;
+          const sy = ur.bottom - contentRect.top + 2;
+          for (const lower of lowers) {
+            const lr = rectOf(lower);
+            const ex = lr.left + lr.width / 2 - contentRect.left;
+            const ey = lr.top - contentRect.top - 2;
+            if (ey <= sy) continue;
+            const midY = (sy + ey) / 2;
+            const d = `M ${sx.toFixed(1)} ${sy.toFixed(1)} ` +
+              `C ${sx.toFixed(1)} ${midY.toFixed(1)}, ` +
+              `${ex.toFixed(1)} ${midY.toFixed(1)}, ` +
+              `${ex.toFixed(1)} ${ey.toFixed(1)}`;
+            svg.appendChild(svgNode("path", {
+              class: "guide-arrow",
+              d,
+              "data-group": group,
+            }));
+          }
+        }
+      }
+    }
+  } else if (mode === "bars") {
+    for (const [group, entry] of guideRegistry.entries()) {
+      const nodes = LANES.flatMap(lane => entry[lane] || []);
+      if (!nodes.length) continue;
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const node of nodes) {
+        const r = rectOf(node);
+        const x1 = r.left - contentRect.left;
+        const x2 = r.right - contentRect.left;
+        const y1 = r.top - contentRect.top;
+        const y2 = r.bottom - contentRect.top;
+        minX = Math.min(minX, x1);
+        maxX = Math.max(maxX, x2);
+        minY = Math.min(minY, y1);
+        maxY = Math.max(maxY, y2);
+      }
+      svg.appendChild(svgNode("rect", {
+        class: "guide-band",
+        x: (minX - 2).toFixed(1),
+        y: (minY - 1).toFixed(1),
+        width: Math.max(4, maxX - minX + 4).toFixed(1),
+        height: Math.max(4, maxY - minY + 2).toFixed(1),
+        rx: 5,
+        "data-group": group,
+      }));
+    }
+  }
+  updateGuideActiveClasses();
+}
+
 /* ---------- shared grid renderer ---------- */
-function appendCueBox(grid, cue, lane, showTags) {
+function appendCueBox(grid, stack, lane, showTags) {
+  const primary = stack.cues[0];
+  const extras = stack.cues.slice(1);
   const div = document.createElement("div");
   div.className = "cue";
-  const changed = lane === "result" && !!cue.changed;
+  const changed = lane === "result" && stack.cues.some(cue => cue.changed);
   if (changed) div.classList.add("changed");
-  div.style.gridColumn = `${cue._startCol + 1} / ${cue._endCol + 1}`;
-  div.style.gridRow = String((cue._row || 0) + 1);
-  div.title = cueTitle(cue, changed, cue.reason);
+  if (extras.length) div.classList.add("cue-stacked");
+  div.style.gridColumn = `${stack.startCol + 1} / ${stack.endCol + 1}`;
+  div.style.gridRow = "1";
+  div.title = cueTitle(primary, changed, primary.reason);
+  if (extras.length) {
+    div.title += `\n+${extras.length}`;
+    const badge = document.createElement("span");
+    badge.className = "cue-badge";
+    badge.textContent = `+${extras.length}`;
+    div.appendChild(badge);
+  }
   const textDiv = document.createElement("div");
   textDiv.className = "cue-text";
-  textDiv.textContent = showTags ? (cue.raw || "") : (cue.text || "");
+  textDiv.textContent = showTags ? (primary.raw || "") : (primary.text || "");
   const timeDiv = document.createElement("div");
   timeDiv.className = "cue-time";
-  timeDiv.textContent = `${fmtCueTime(cue.start_ms)} → ${fmtCueTime(cue.end_ms)}`;
+  timeDiv.textContent = `${fmtCueTime(primary.start_ms)} → ${fmtCueTime(primary.end_ms)}`;
   div.appendChild(textDiv);
   div.appendChild(timeDiv);
+
+  const groups = Array.from(new Set(
+    stack.cues
+      .map(cue => cue._group)
+      .filter(group => group !== undefined && group !== null)));
+  div.addEventListener("mouseenter", () => {
+    setGuideHover(groups);
+    if (extras.length) showStackPopover(div, extras, showTags);
+  });
+  div.addEventListener("mouseleave", () => {
+    clearGuideHover();
+    hideStackPopover();
+  });
+
   grid.appendChild(div);
+  for (const group of groups) {
+    if (!guideRegistry.has(group)) {
+      guideRegistry.set(group, { en: [], lat: [], es: [], result: [] });
+    }
+    const entry = guideRegistry.get(group);
+    if (!entry[lane].includes(div)) entry[lane].push(div);
+  }
 }
 
 function renderGrids(lanes, template, totalWidth, mode) {
   const content = el("timeline-content");
   content.dataset.mode = mode;
   content.style.width = `${Math.max(1, totalWidth + CONTENT_EXTRA_X)}px`;
+  el("guides").innerHTML = "";
+  guideRegistry = new Map();
+  activeGuideGroups.clear();
   const showTags = el("show-tags").checked;
   for (const lane of LANES) {
     const grid = el(`grid-${lane}`);
     grid.innerHTML = "";
     grid.style.gridTemplateColumns = template;
-    const cues = lanes[lane].slice()
-      .sort((a, b) => a._startCol - b._startCol || b._endCol - a._endCol);
-    const rowEnds = [];
-    for (const cue of cues) {
-      let row = rowEnds.findIndex(end => cue._startCol >= end);
-      if (row < 0) {
-        row = rowEnds.length;
-        rowEnds.push(cue._endCol);
-      } else {
-        rowEnds[row] = cue._endCol;
-      }
-      cue._row = row;
-    }
-    if (!cues.length) {
+    const stacks = buildLaneStacks(lanes[lane]);
+    if (!stacks.length) {
       const placeholder = document.createElement("div");
       placeholder.className = "lane-empty";
       placeholder.textContent = "—";
       grid.appendChild(placeholder);
       continue;
     }
-    for (const cue of cues) appendCueBox(grid, cue, lane, showTags);
+    for (const stack of stacks) appendCueBox(grid, stack, lane, showTags);
   }
 }
 
@@ -554,6 +811,8 @@ function renderEpisode(resetScroll) {
   scrollEl.hidden = false;
   if (resetScroll) scrollEl.scrollLeft = 0;
   else scrollEl.scrollLeft = prevScroll;
+  drawGuides();
+  requestAnimationFrame(drawGuides);
 }
 
 async function loadEpisode(idx, force) {
@@ -638,6 +897,8 @@ async function onSourceChange() {
 
 async function boot() {
   await initI18n();
+  loadFontPrefs();
+  applyFontControls();
   updateModeControls();
   let st;
   try {
@@ -689,6 +950,13 @@ document.addEventListener("DOMContentLoaded", () => {
   el("compress-gaps").addEventListener("change", () => {
     if (state.episode) renderEpisode(true);
   });
+  el("guide-mode").addEventListener("change", () => {
+    if (state.episode) drawGuides();
+  });
+  el("text-minus").addEventListener("click", () => changeFontSize("text", -1));
+  el("text-plus").addEventListener("click", () => changeFontSize("text", 1));
+  el("time-minus").addEventListener("click", () => changeFontSize("time", -1));
+  el("time-plus").addEventListener("click", () => changeFontSize("time", 1));
   el("only-changed").addEventListener("change", () => {
     if (state.episode) renderEpisode(true);
   });
@@ -707,4 +975,9 @@ document.addEventListener("DOMContentLoaded", () => {
       e.preventDefault();
     }
   }, { passive: false });
+  timeline.addEventListener("scroll", hideStackPopover, { passive: true });
+  window.addEventListener("resize", () => {
+    hideStackPopover();
+    drawGuides();
+  });
 });

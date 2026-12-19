@@ -24,6 +24,27 @@
     <label id="compress-wrap" title="Hide long silent gaps in timeline" data-i18n-title="Hide long silent gaps in timeline" hidden>
       <input type="checkbox" id="compress-gaps" checked> <span data-i18n="Compress gaps">Compress gaps</span>
     </label>
+
+    <span class="ctl-group" title="Text size inside cue cards" data-i18n-title="Text size inside cue cards">
+      <span class="ctl-label" data-i18n="Text">Text</span>
+      <button id="text-minus" type="button" title="Decrease text size" data-i18n-title="Decrease text size">A−</button>
+      <span id="text-size-label" class="ctl-value">12.5</span>
+      <button id="text-plus" type="button" title="Increase text size" data-i18n-title="Increase text size">A+</button>
+    </span>
+    <span class="ctl-group" title="Time size inside cue cards" data-i18n-title="Time size inside cue cards">
+      <span class="ctl-label" data-i18n="Time">Time</span>
+      <button id="time-minus" type="button" title="Decrease time size" data-i18n-title="Decrease time size">−</button>
+      <span id="time-size-label" class="ctl-value">10</span>
+      <button id="time-plus" type="button" title="Increase time size" data-i18n-title="Increase time size">+</button>
+    </span>
+    <label title="Show visual guides for the lines compared in each group" data-i18n-title="Show visual guides for the lines compared in each group">
+      <span data-i18n="Guides:">Guides:</span>
+      <select id="guide-mode">
+        <option value="none" data-i18n="None">None</option>
+        <option value="arrows" data-i18n="Arrows">Arrows</option>
+        <option value="bars" data-i18n="Bars">Bars</option>
+      </select>
+    </label>
     <span class="spacer"></span>
     <label title="Show only rows where Result differs from ES" data-i18n-title="Show only rows where Result differs from ES"><input type="checkbox" id="only-changed"> <span data-i18n="Only changed">Only changed</span></label>
     <label title="Show raw ASS codes instead of plain text" data-i18n-title="Show raw ASS codes instead of plain text"><input type="checkbox" id="show-tags"> <span data-i18n="Show ASS tags">Show ASS tags</span></label>
@@ -40,6 +61,7 @@
 
   <div id="timeline" class="timeline-scroll" hidden>
     <div id="timeline-content" class="timeline-content">
+      <svg id="guides" class="guides" aria-hidden="true"></svg>
       <section class="panel panel-en" data-lane="en">
         <div class="panel-head">
           <span class="lane-chip">EN</span>
@@ -71,6 +93,7 @@
     </div>
   </div>
 </div>
+<div id="stack-popover" class="stack-popover" hidden></div>
 <script src="app.js"></script>
 </body>
 </html>

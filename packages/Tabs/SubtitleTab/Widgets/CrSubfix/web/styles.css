@@ -13,6 +13,8 @@
   --warn-text: #5a4a00;
   --head-bg: #f7f7f7;
   --island-shadow: rgba(0, 0, 0, 0.08);
+  --cue-text-size: 12.5px;
+  --cue-time-size: 10px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -102,7 +104,8 @@ button:disabled {
   flex: 1;
 }
 
-.topbar label {
+.topbar label,
+.ctl-group {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -116,10 +119,34 @@ button:disabled {
   max-width: 420px;
 }
 
-#view-mode {
+#view-mode,
+#guide-mode {
   max-width: 220px;
   padding: 3px 8px;
   font-size: 12px;
+}
+
+.ctl-group {
+  gap: 3px;
+  padding: 0 2px;
+}
+
+.ctl-group button {
+  padding: 1px 6px;
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.ctl-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ctl-value {
+  min-width: 26px;
+  text-align: center;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .loadbar {
@@ -137,7 +164,8 @@ button:disabled {
 .loadbar[hidden],
 .warn[hidden],
 .timeline-scroll[hidden],
-#empty[hidden] {
+#empty[hidden],
+.stack-popover[hidden] {
   display: none;
 }
 
@@ -198,18 +226,19 @@ button:disabled {
   padding: 20px;
 }
 
-/* Horizontal timeline viewport: transparent, no outer panel. */
+/* Horizontal/vertical scroll viewport: transparent, no outer panel. */
 .timeline-scroll {
   flex: 1;
   min-height: 0;
   overflow-x: auto;
-  overflow-y: hidden;
+  overflow-y: auto;
   background: transparent;
   border: none;
 }
 
 .timeline-content {
-  height: 100%;
+  position: relative;
+  min-height: 100%;
   min-width: 100%;
   display: flex;
   flex-direction: column;
@@ -218,9 +247,51 @@ button:disabled {
   box-sizing: border-box;
 }
 
+/* SVG guide overlay (inside the scrolled content). */
+.guides {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 12;
+}
+
+.guide-arrow {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.3;
+  opacity: 0.35;
+  marker-end: url(#guide-arrowhead);
+}
+
+.guide-arrow.active {
+  opacity: 0.95;
+  stroke-width: 2;
+}
+
+.guide-arrowhead {
+  fill: var(--accent);
+}
+
+.guide-band {
+  fill: var(--accent);
+  fill-opacity: 0.045;
+  stroke: var(--accent);
+  stroke-opacity: 0.28;
+  stroke-width: 1;
+}
+
+.guide-band.active {
+  fill-opacity: 0.11;
+  stroke-opacity: 0.65;
+}
+
 /* Each lane is its own island. */
 .panel {
-  flex: 1 1 0;
+  flex: 1 0 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -233,7 +304,7 @@ button:disabled {
 .panel-head {
   position: sticky;
   left: 0;
-  z-index: 10;
+  z-index: 30;
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
@@ -267,14 +338,11 @@ button:disabled {
 }
 
 .lane-grid {
-  flex: 1 1 auto;
-  min-height: 0;
   display: grid;
   align-items: stretch;
-  grid-auto-rows: minmax(0, 1fr);
-  row-gap: 4px;
-  padding: 4px 0 5px;
-  overflow: hidden;
+  grid-auto-rows: auto;
+  padding: 0;
+  overflow: visible;
 }
 
 .lane-empty {
@@ -285,61 +353,73 @@ button:disabled {
 }
 
 .cue {
+  position: relative;
   min-width: 0;
-  min-height: 0;
   margin: 0 1px;
   padding: 4px 7px 3px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--panel);
+  background: var(--bg);
   color: var(--text);
   display: flex;
   flex-direction: column;
   gap: 3px;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .cue-text {
-  flex: 1 1 auto;
-  min-height: 0;
-  font-size: 12.5px;
+  flex: 0 0 auto;
+  font-size: var(--cue-text-size, 12.5px);
   line-height: 1.28;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 .cue-time {
   flex: 0 0 auto;
+  margin-top: auto;
   padding-top: 2px;
   border-top: 1px dashed var(--border);
   color: var(--muted);
   font-family: Consolas, "Cascadia Mono", monospace;
-  font-size: 10px;
+  font-size: var(--cue-time-size, 10px);
   line-height: 1.15;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* Narrow timeline slots: shrink chrome so very short cues stay in their column. */
-.timeline-content[data-mode="timeline"] .cue {
-  margin: 0;
-  padding: 1px;
-  border-radius: 3px;
+/* Stacked cues in the same lane: visual deck + badge. */
+.cue.cue-stacked {
+  box-shadow:
+    2px 2px 0 -1px var(--bg),
+    3px 3px 0 0 var(--border),
+    4px 4px 0 -1px var(--bg),
+    5px 5px 0 0 var(--border);
 }
 
-.timeline-content[data-mode="timeline"] .cue-text {
-  font-size: 11px;
-  line-height: 1.15;
+.cue.cue-stacked.changed {
+  box-shadow:
+    inset 3px 0 0 var(--green-border),
+    2px 2px 0 -1px var(--bg),
+    3px 3px 0 0 var(--green-border),
+    4px 4px 0 -1px var(--bg),
+    5px 5px 0 0 var(--green-border);
 }
 
-.timeline-content[data-mode="timeline"] .cue-time {
-  font-size: 9px;
-  padding-top: 1px;
+.cue-badge {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  z-index: 2;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.45;
+  pointer-events: none;
 }
 
 .cue.changed {
@@ -355,6 +435,57 @@ button:disabled {
 .cue.changed .cue-time {
   color: #176b1a;
   border-top-color: var(--green-border);
+}
+
+/* Narrow timeline slots: shrink chrome so very short cues stay in their column. */
+.timeline-content[data-mode="timeline"] .cue {
+  margin: 0;
+  padding: 1px;
+  border-radius: 3px;
+}
+
+.timeline-content[data-mode="timeline"] .cue-time {
+  padding-top: 1px;
+}
+
+/* Floating popover listing the hidden cards of a stack. */
+.stack-popover {
+  position: fixed;
+  z-index: 200;
+  max-width: 440px;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+
+.stack-item {
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+}
+
+.stack-item-text {
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.stack-item-time {
+  margin-top: 2px;
+  color: var(--muted);
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 10px;
 }
 
 @media (prefers-color-scheme: dark) {
