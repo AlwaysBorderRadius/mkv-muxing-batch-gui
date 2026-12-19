@@ -2544,6 +2544,22 @@ async function onCorrectClick() {
   if (state.ep < 0 || !state.episode) return;
   const ep = state.ep;
   const seq = state.seq;
+  // Refresh variants before building requests so files removed outside the
+  // viewer (Clear all in Settings) are regenerated instead of skipped.
+  let refreshed = false;
+  try {
+    const g = await api().ui_get(ep);
+    if (state.ep !== ep || state.seq !== seq) return;
+    if (g && g.status === "ready") {
+      const before = JSON.stringify(state.variants || {});
+      state.variants = g.variants || {};
+      state.running = g.running || {};
+      state.variantErrors = g.variant_errors || {};
+      state.mux = g.mux || state.mux;
+      refreshed = JSON.stringify(state.variants) !== before;
+    }
+  } catch (e) { /* keep local state; backend prunes again */ }
+  if (state.ep !== ep || state.seq !== seq) return;
   const requests = [];
   const seen = new Set();
   for (const row of state.rows.results || []) {
@@ -2555,7 +2571,11 @@ async function onCorrectClick() {
     seen.add(key);
     requests.push({ model: cfg.model, reasoning: cfg.reasoning });
   }
-  if (!requests.length) return;
+  if (!requests.length) {
+    if (refreshed) renderEpisode(false);
+    updateActionButtons();
+    return;
+  }
   showNotice("");
   let res;
   try {

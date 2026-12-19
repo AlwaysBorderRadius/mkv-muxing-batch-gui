@@ -75,6 +75,7 @@ except ImportError:
             return "en", {}
 
 
+from core import PROMPT_VERSION
 from core.cache import CorrectionCache
 from core.correct import correct_cues
 from core.document import build_subtitle
@@ -95,6 +96,16 @@ from core.provider import (
     set_provider_reasoning_effort,
 )
 from core.report import build_report, write_report_files
+from history import (
+    DEFAULT_HISTORY_MAX_AGE_DAYS,
+    appdata_dir,
+    clamp_max_age_days,
+    cleanup_history,
+    episode_fingerprint,
+    load_episode_history,
+    output_root,
+    upsert_variant,
+)
 from lanes import LANES, cue_dict, group_lanes
 from mkv_sparse import FastReadError, fast_extract
 from mkv_tools import extract_track_progress, list_sub_tracks
@@ -121,8 +132,7 @@ DEFAULT_VIEW_SETTINGS = {
 
 
 def _appdata_dir() -> str:
-    app_data = os.environ.get("APPDATA") or os.path.expanduser("~")
-    return os.path.join(app_data, "MKV Muxing Batch GUI")
+    return appdata_dir()
 
 
 def _settings_path() -> str:
@@ -130,38 +140,7 @@ def _settings_path() -> str:
 
 
 def _output_root() -> str:
-    return os.path.join(_appdata_dir(), "CrSubfixOutput")
-
-
-def cleanup_outputs(max_age_days: int = 7, keep_newest: int = 40) -> None:
-    """Best-effort pruning of generated corrected tracks and reports."""
-    root = _output_root()
-    if not os.path.isdir(root):
-        return
-    now = time.time()
-    dirs = []
-    try:
-        entries = os.listdir(root)
-    except OSError:
-        return
-    for name in entries:
-        folder = os.path.join(root, name)
-        try:
-            if not os.path.isdir(folder):
-                continue
-            dirs.append((os.path.getmtime(folder), folder))
-        except OSError:
-            continue
-    dirs.sort()
-    for position, (mtime, folder) in enumerate(dirs):
-        too_old = (now - mtime) > max_age_days * 86400
-        too_many = (len(dirs) - position) > keep_newest
-        if not (too_old or too_many):
-            continue
-        try:
-            shutil.rmtree(folder)
-        except OSError:
-            _cache_log.warning("Could not prune cr-subfix output %s", folder, exc_info=True)
+    return output_root()
 
 
 def _sanitize_settings(raw: object) -> dict:
@@ -466,6 +445,7 @@ class Api:
         self._selection_seq = 0
         self._fast = True
         self._cache_ttl_days = CACHE_TTL_DAYS
+        self._history_max_age_days = DEFAULT_HISTORY_MAX_AGE_DAYS
         self._version = 0
         self._items: list[dict] = []
         self._view_settings = load_view_settings()
@@ -505,6 +485,11 @@ class Api:
                 )
             except (TypeError, ValueError):
                 self._cache_ttl_days = CACHE_TTL_DAYS
+            self._history_max_age_days = clamp_max_age_days(
+                options.get(
+                    "historyMaxAgeDays", DEFAULT_HISTORY_MAX_AGE_DAYS
+                )
+            )
             self._cancel_all_corrections_locked()
             self._track_paths.clear()
             self._variants.clear()
@@ -512,6 +497,7 @@ class Api:
             self._variant_errors.clear()
             self._version = 0
             self._items = [self._blank_item() for _ in self._videos]
+            self._load_persisted_history_locked()
 
     def _cancel_all_corrections_locked(self) -> None:
         for running_by_idx in self._running.values():
@@ -536,8 +522,54 @@ class Api:
 
     def _discard_episode_work_locked(self, idx: int) -> None:
         self._cancel_variants_locked(idx)
-        self._variants.pop(idx, None)
         self._variant_errors.pop(idx, None)
+
+    def _prune_missing_variants_locked(self, idx: int) -> None:
+        bucket = self._variants.get(idx)
+        if not bucket:
+            return
+        for key in [
+            key
+            for key, variant in bucket.items()
+            if variant.get("version") == self._version
+            and not os.path.isfile(str(variant.get("fixed_path") or ""))
+        ]:
+            bucket.pop(key, None)
+
+    def _history_meta(self, video_path: str, selection: dict) -> dict:
+        return {
+            "video": os.path.abspath(video_path),
+            "selection": {
+                lane: str((selection or {}).get(lane) or "")
+                for lane in ("es", "en", "lat")
+            },
+            "prompt_version": PROMPT_VERSION,
+        }
+
+    def _load_persisted_history_locked(self) -> None:
+        for idx, video_path in enumerate(self._videos):
+            fingerprint = episode_fingerprint(
+                video_path, self._selection, PROMPT_VERSION
+            )
+            try:
+                records = load_episode_history(
+                    fingerprint, self._history_max_age_days
+                )
+            except Exception:  # noqa: BLE001 - history load is best effort
+                _cache_log.warning(
+                    "Could not load cr-subfix history for episode %s",
+                    idx,
+                    exc_info=True,
+                )
+                continue
+            if not records:
+                continue
+            bucket = self._variants.setdefault(idx, {})
+            for key, record in records.items():
+                variant = dict(record)
+                variant["version"] = self._version
+                variant["report"] = None
+                bucket[key] = variant
 
     def _mux_state_cleanup_locked(self, idx: int) -> None:
         mux_state = self._mux.pop(idx, None)
@@ -771,6 +803,7 @@ class Api:
                     self._running.clear()
                     self._variant_errors.clear()
                     self._items = [self._blank_item() for _ in self._videos]
+                    self._load_persisted_history_locked()
         state = self.ui_state()
         if stale:
             state["stale"] = True
@@ -843,6 +876,7 @@ class Api:
                 return {"status": "error", "error": item["error"]}
             if item["result"] is not None:
                 version = self._version
+                self._prune_missing_variants_locked(idx)
                 variants = {
                     key: self._public_variant(variant)
                     for key, variant in (self._variants.get(idx) or {}).items()
@@ -1180,6 +1214,7 @@ class Api:
                         source.get("label") or source.get("tid") or ""
                     )
             base_config = dict(config)
+            self._prune_missing_variants_locked(idx)
             running_by_idx = self._running.setdefault(idx, {})
             ready_by_idx = self._variants.get(idx) or {}
             errors_by_idx = self._variant_errors.setdefault(idx, {})
@@ -1331,6 +1366,7 @@ class Api:
             }
             if active_runs:
                 return {"error": tr("Wait for the current corrections to finish.")}
+            self._prune_missing_variants_locked(idx)
             variants = {
                 variant_key: variant
                 for variant_key, variant in (self._variants.get(idx) or {}).items()
@@ -1690,7 +1726,7 @@ class Api:
                 int(cue_id): change["es"] for cue_id, change in changes.items()
             }
             digest = self._correction_output_key(
-                video_path, version, selection, paths, model, reasoning
+                video_path, selection, model, reasoning
             )
             ep_dir = os.path.join(_output_root(), digest)
             os.makedirs(ep_dir, exist_ok=True)
@@ -1766,6 +1802,7 @@ class Api:
                 "report": report,
                 "created_at": time.time(),
             }
+            stored = False
             with self._lock:
                 if version != self._version:
                     return
@@ -1777,6 +1814,21 @@ class Api:
                     return
                 self._variants.setdefault(idx, {})[key] = variant
                 self._variant_errors.get(idx, {}).pop(key, None)
+                stored = True
+            if stored:
+                fingerprint = episode_fingerprint(
+                    video_path, selection, PROMPT_VERSION
+                )
+                if not upsert_variant(
+                    fingerprint,
+                    self._history_meta(video_path, selection),
+                    variant,
+                ):
+                    _cache_log.warning(
+                        "Could not persist cr-subfix history for episode %s (%s)",
+                        idx,
+                        key,
+                    )
         except ProviderCancelled:
             with self._lock:
                 if version == self._version:
@@ -1920,23 +1972,14 @@ class Api:
     @staticmethod
     def _correction_output_key(
         video_path: str,
-        version: int,
         selection: dict,
-        paths: dict,
         model: str,
         reasoning: str = "",
     ) -> str:
-        payload = json.dumps(
-            {
-                "video": os.path.abspath(video_path),
-                "version": version,
-                "selection": selection,
-                "paths": paths,
-                "model": model,
-                "reasoning": reasoning,
-            },
-            sort_keys=True,
+        fingerprint = episode_fingerprint(
+            video_path, selection, PROMPT_VERSION
         )
+        payload = f"{fingerprint}|{model}|{reasoning}"
         return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16]
 
     def _compute_episode(
@@ -2190,6 +2233,9 @@ def main() -> None:
         ttl_days = max(1, int(options.get("cacheTtl", CACHE_TTL_DAYS)))
     except (TypeError, ValueError):
         ttl_days = CACHE_TTL_DAYS
+    history_days = clamp_max_age_days(
+        options.get("historyMaxAgeDays", DEFAULT_HISTORY_MAX_AGE_DAYS)
+    )
     try:
         cleanup_cache(ttl_days)
     except Exception:  # noqa: BLE001 - cache cleanup is best effort
@@ -2198,9 +2244,9 @@ def main() -> None:
     api = Api()
     try:
         api._correct_cache.cleanup()
-        cleanup_outputs()
+        cleanup_history(history_days)
     except Exception:  # noqa: BLE001 - cache/output cleanup is best effort
-        _cache_log.warning("cr-subfix output cleanup skipped", exc_info=True)
+        _cache_log.warning("cr-subfix history cleanup skipped", exc_info=True)
     api.load_session(
         data["videos"], data["sources"], data["selection"], options
     )

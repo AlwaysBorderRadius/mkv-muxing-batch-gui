@@ -102,6 +102,7 @@ class Options(QWidget):
     Compare_Fast_Extract = True
     Compare_Cache_Max_Age_Days = 7
     Font_Cache_Max_Age_Days = 2
+    CrSubfix_History_Max_Age_Days = 30
     Subtitle_Karaoke_Tag_Filter = True
     Subtitle_Karaoke_Style_Keywords = DEFAULT_SUBTITLE_KARAOKE_STYLE_KEYWORDS.copy()
     Subtitle_Karaoke_Effect_Keywords = DEFAULT_SUBTITLE_KARAOKE_EFFECT_KEYWORDS.copy()
@@ -189,6 +190,7 @@ def save_options():
         "Compare_Fast_Extract": Options.Compare_Fast_Extract,
         "Compare_Cache_Max_Age_Days": Options.Compare_Cache_Max_Age_Days,
         "Font_Cache_Max_Age_Days": Options.Font_Cache_Max_Age_Days,
+        "CrSubfix_History_Max_Age_Days": Options.CrSubfix_History_Max_Age_Days,
         "Subtitle_Karaoke_Tag_Filter": Options.Subtitle_Karaoke_Tag_Filter,
         "Subtitle_Karaoke_Style_Keywords": Options.Subtitle_Karaoke_Style_Keywords,
         "Subtitle_Karaoke_Effect_Keywords": Options.Subtitle_Karaoke_Effect_Keywords,
@@ -461,6 +463,22 @@ def read_option_file(option_file):
                 )
             except (TypeError, ValueError):
                 Options.Font_Cache_Max_Age_Days = 2
+            try:
+                Options.CrSubfix_History_Max_Age_Days = max(
+                    1,
+                    min(
+                        365,
+                        int(
+                            get_data_from_json(
+                                json_data=data,
+                                attribute="CrSubfix_History_Max_Age_Days",
+                                default_value=30,
+                            )
+                        ),
+                    ),
+                )
+            except (TypeError, ValueError):
+                Options.CrSubfix_History_Max_Age_Days = 30
             Options.Subtitle_Karaoke_Tag_Filter = get_data_from_json(
                 json_data=data,
                 attribute="Subtitle_Karaoke_Tag_Filter",

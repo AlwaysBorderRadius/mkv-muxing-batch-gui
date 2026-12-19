@@ -143,10 +143,35 @@ def cleanup_compare_cache_at_startup() -> None:
         logging.warning("Compare cache startup cleanup failed: %s", error)
 
 
+def cleanup_crsubfix_history_at_startup() -> None:
+    try:
+        from packages.Tabs.SubtitleTab.Widgets.CrSubfix.history import (
+            DEFAULT_HISTORY_MAX_AGE_DAYS,
+            cleanup_history,
+        )
+
+        try:
+            from packages.Startup.Options import Options
+
+            max_age = int(Options.CrSubfix_History_Max_Age_Days)
+        except Exception:
+            max_age = DEFAULT_HISTORY_MAX_AGE_DAYS
+        stats = cleanup_history(max_age)
+        if stats.get("variants_removed") or stats.get("files_removed"):
+            logging.info(
+                "Cr-subfix history startup cleanup: %d variants, %d files",
+                int(stats.get("variants_removed") or 0),
+                int(stats.get("files_removed") or 0),
+            )
+    except Exception as error:
+        logging.warning("Cr-subfix history startup cleanup failed: %s", error)
+
+
 if __name__ == "__main__":
     setup_logger()
     cleanup_font_caches_at_startup()
     cleanup_compare_cache_at_startup()
+    cleanup_crsubfix_history_at_startup()
     create_application()
     setup_application_font()
     create_window()

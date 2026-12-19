@@ -13,6 +13,10 @@ from packages.Tabs.GlobalSetting import GlobalSetting
 from packages.Tabs.SubtitleTab.Widgets.Compare.session_builder import (
     embedded_track_label,
 )
+from packages.Tabs.SubtitleTab.Widgets.CrSubfix.history import (
+    DEFAULT_HISTORY_MAX_AGE_DAYS,
+    MAX_HISTORY_MAX_AGE_DAYS,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -194,9 +198,20 @@ def _session_options() -> dict:
         return {
             "fast": bool(Options.Compare_Fast_Extract),
             "cacheTtl": int(Options.Compare_Cache_Max_Age_Days),
+            "historyMaxAgeDays": max(
+                1,
+                min(
+                    MAX_HISTORY_MAX_AGE_DAYS,
+                    int(Options.CrSubfix_History_Max_Age_Days),
+                ),
+            ),
         }
     except (ImportError, AttributeError, TypeError, ValueError):
-        return {"fast": True, "cacheTtl": 7}
+        return {
+            "fast": True,
+            "cacheTtl": 7,
+            "historyMaxAgeDays": DEFAULT_HISTORY_MAX_AGE_DAYS,
+        }
 
 
 def build_crsubfix_session(

@@ -54,6 +54,10 @@ include_files = [
         "packages/Tabs/SubtitleTab/Widgets/CrSubfix/crsubfix_app.py",
         "packages/Tabs/SubtitleTab/Widgets/CrSubfix/crsubfix_app.py",
     ],
+    [
+        "packages/Tabs/SubtitleTab/Widgets/CrSubfix/history.py",
+        "packages/Tabs/SubtitleTab/Widgets/CrSubfix/history.py",
+    ],
 ]
 
 for tool in ["mkvmerge", "mkvpropedit", "mkvextract"]:

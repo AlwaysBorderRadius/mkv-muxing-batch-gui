@@ -330,6 +330,16 @@ class SettingDialog(MyDialog):
         )
         self.font_cache_clear_button = QPushButton(tr("Clear now"))
         self.font_cache_info_label = QLabel("")
+        self.crsubfix_history_age_spin = QSpinBox()
+        self.crsubfix_history_age_spin.setRange(1, 365)
+        self.crsubfix_history_age_spin.setValue(
+            Options.CrSubfix_History_Max_Age_Days
+        )
+        self.crsubfix_history_age_spin.setToolTip(
+            tr("Delete cr-subfix correction history older than this (days)")
+        )
+        self.crsubfix_history_clear_button = QPushButton(tr("Clear all"))
+        self.crsubfix_history_info_label = QLabel("")
         self.caches_layout = QGridLayout()
         self.caches_layout.addWidget(
             QLabel(tr("Comparator cache: older than (days)")), 0, 0
@@ -341,6 +351,12 @@ class SettingDialog(MyDialog):
         self.caches_layout.addWidget(self.font_cache_age_spin, 1, 1)
         self.caches_layout.addWidget(self.font_cache_info_label, 1, 2)
         self.caches_layout.addWidget(self.font_cache_clear_button, 1, 3)
+        self.caches_layout.addWidget(
+            QLabel(tr("Cr-subfix history: older than (days)")), 2, 0
+        )
+        self.caches_layout.addWidget(self.crsubfix_history_age_spin, 2, 1)
+        self.caches_layout.addWidget(self.crsubfix_history_info_label, 2, 2)
+        self.caches_layout.addWidget(self.crsubfix_history_clear_button, 2, 3)
         self.caches_layout.setColumnStretch(2, 1)
         self.caches_layout.setContentsMargins(5, 5, 5, 5)
         self.caches_groupBox.setLayout(self.caches_layout)
@@ -440,6 +456,9 @@ class SettingDialog(MyDialog):
         )
         self.compare_cache_clear_button.clicked.connect(self.clear_compare_cache_now)
         self.font_cache_clear_button.clicked.connect(self.clear_font_cache_now)
+        self.crsubfix_history_clear_button.clicked.connect(
+            self.clear_crsubfix_history_now
+        )
 
     def update_track_names_preview(self):
         self.track_names_preview_lineEdit.setText(
@@ -542,6 +561,23 @@ class SettingDialog(MyDialog):
             )
         except Exception:
             self.font_cache_info_label.setText(tr("Font cache: unknown"))
+        try:
+            from packages.Tabs.SubtitleTab.Widgets.CrSubfix.history import (
+                history_stats,
+            )
+
+            count, size = history_stats()
+            self.crsubfix_history_info_label.setText(
+                tr(
+                    "Cr-subfix history: {count} variants ({size:.1f} MB)",
+                    count=count,
+                    size=size / 1048576,
+                )
+            )
+        except Exception:
+            self.crsubfix_history_info_label.setText(
+                tr("Cr-subfix history: unknown")
+            )
 
     @staticmethod
     def _font_cache_folders():
@@ -617,6 +653,26 @@ class SettingDialog(MyDialog):
         except Exception as e:
             self.font_cache_info_label.setText(tr("Clear failed: {error}", error=e))
 
+    def clear_crsubfix_history_now(self) -> None:
+        try:
+            from packages.Tabs.SubtitleTab.Widgets.CrSubfix.history import (
+                clear_history,
+            )
+
+            stats = clear_history()
+            self.refresh_cache_labels()
+            self.crsubfix_history_info_label.setText(
+                tr(
+                    "Cr-subfix history: cleared {count} variants ({size:.1f} MB)",
+                    count=int(stats.get("variants_removed") or 0),
+                    size=float(stats.get("freed_bytes") or 0) / 1048576,
+                )
+            )
+        except Exception as e:
+            self.crsubfix_history_info_label.setText(
+                tr("Clear failed: {error}", error=e)
+            )
+
     def reset_karaoke_style_keywords(self):
         self.karaoke_style_keywords_lineEdit.setText(
             ", ".join(DEFAULT_SUBTITLE_KARAOKE_STYLE_KEYWORDS)
@@ -669,6 +725,9 @@ class SettingDialog(MyDialog):
         Options.Update_Check_Tools_Enabled = self.update_tools_check_box.isChecked()
         Options.Compare_Cache_Max_Age_Days = int(self.compare_cache_age_spin.value())
         Options.Font_Cache_Max_Age_Days = int(self.font_cache_age_spin.value())
+        Options.CrSubfix_History_Max_Age_Days = max(
+            1, min(365, int(self.crsubfix_history_age_spin.value()))
+        )
         Options.FavoritePresetId = self.preset_tab_comboBox.activated_preset_id
         save_options()
         invalidate_subtitle_cue_cache()
