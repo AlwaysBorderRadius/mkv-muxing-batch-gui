@@ -767,10 +767,12 @@ button:disabled {
 
 .add-row-slot {
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   padding: 2px 0 6px;
-  position: relative;
-  z-index: 5;
+  position: sticky;
+  left: 6px;
+  align-self: flex-start;
+  z-index: 25;
 }
 
 .add-row-slot[hidden] {

@@ -640,6 +640,7 @@ function updateActionButtons() {
   const paygoEnv = !!state.provider && state.provider.allowPaygoSource === "env";
   let pending = false;
   let primaryReady = false;
+  let exportReady = false;
   if (hasEpisode) {
     const results = state.rows.results;
     pending = results.some(row => {
@@ -648,6 +649,7 @@ function updateActionButtons() {
       return data.status === "pending" || data.status === "error";
     });
     primaryReady = results.length > 0 && rowVariantData(results[0]).status === "ready";
+    exportReady = results.some(row => rowVariantData(row).status === "ready");
   }
   el("correct").disabled = !hasEpisode || !hasKey || busy || !pending;
   el("cancel-correct").hidden = !running;
@@ -661,7 +663,17 @@ function updateActionButtons() {
   el("api-key-save").disabled = busy;
   el("api-key-clear").disabled = busy;
   el("mux").disabled = !primaryReady || busy;
+  el("export-all").disabled = !hasEpisode || !exportReady || busy;
   el("add-row-btn").disabled = !hasEpisode || busy;
+  for (const row of state.rows.results || []) {
+    const panel = (state.panelEls.results || {})[row.id];
+    if (!panel) continue;
+    const ready = rowVariantData(row).status === "ready";
+    panel.muxBtn.hidden = !ready;
+    panel.muxBtn.disabled = busy || !ready;
+    panel.exportBtn.hidden = !ready;
+    panel.exportBtn.disabled = busy || !ready;
+  }
 }
 
 async function saveApiKey() {
@@ -1179,6 +1191,16 @@ function ensureResultPanel(row) {
     onMuxRow(row);
   });
   actions.appendChild(muxBtn);
+  const exportBtn = document.createElement("button");
+  exportBtn.type = "button";
+  exportBtn.className = "row-export-btn";
+  exportBtn.textContent = t("Export .ass…");
+  exportBtn.title = t("Export this corrected subtitle");
+  exportBtn.addEventListener("click", event => {
+    event.stopPropagation();
+    onExportRow(row);
+  });
+  actions.appendChild(exportBtn);
   if (!row.primary) {
     const removeBtn = document.createElement("button");
     removeBtn.type = "button";
@@ -1198,7 +1220,7 @@ function ensureResultPanel(row) {
   grid.className = "lane-grid";
   section.appendChild(head);
   section.appendChild(grid);
-  panel = { rowId: row.id, laneId, section, chip, combo, modelSel, effortSel, status, actions, muxBtn, grid };
+  panel = { rowId: row.id, laneId, section, chip, combo, modelSel, effortSel, status, actions, muxBtn, exportBtn, grid };
   state.panelEls.results[row.id] = panel;
   return panel;
 }
@@ -1401,6 +1423,8 @@ function updateResultHeaders() {
       || Object.keys(state.running || {}).length > 0;
     panel.muxBtn.hidden = data.status !== "ready";
     panel.muxBtn.disabled = busy || data.status !== "ready";
+    panel.exportBtn.hidden = data.status !== "ready";
+    panel.exportBtn.disabled = busy || data.status !== "ready";
   });
 }
 
@@ -2668,6 +2692,71 @@ function onMuxClick() {
   if (primary) onMuxRow(primary);
 }
 
+async function onExportAllClick() {
+  if (state.ep < 0 || !state.episode) return;
+  const ep = state.ep;
+  const seq = state.seq;
+  const keys = [];
+  for (const row of state.rows.results || []) {
+    const data = rowVariantData(row);
+    if (data.status === "ready") keys.push(data.key);
+  }
+  if (!keys.length) return;
+  let picked;
+  try {
+    picked = await api().ui_choose_folder(ep, t("Choose export folder"));
+  } catch (e) {
+    if (state.ep === ep && state.seq === seq) showWarnings([String(e)]);
+    return;
+  }
+  if (state.ep !== ep || state.seq !== seq) return;
+  if (picked && picked.error) {
+    showWarnings([picked.error]);
+    return;
+  }
+  if (!picked || !picked.path) return;
+  let res;
+  try {
+    res = await api().ui_export_variants(ep, picked.path, keys);
+  } catch (e) {
+    if (state.ep === ep && state.seq === seq) showWarnings([String(e)]);
+    return;
+  }
+  if (state.ep !== ep || state.seq !== seq) return;
+  if (!res || !res.ok) {
+    if (res && res.error) showWarnings([res.error]);
+    return;
+  }
+  showNotice(t("Exported {count} subtitle(s) to {folder}", {
+    count: res.count || 0, folder: picked.path,
+  }));
+}
+
+async function onExportRow(row) {
+  if (state.ep < 0 || !state.episode) return;
+  const ep = state.ep;
+  const seq = state.seq;
+  const data = rowVariantData(row);
+  if (data.status !== "ready") return;
+  const cfg = rowConfig(row);
+  const key = variantKey(cfg.model, cfg.reasoning);
+  let res;
+  try {
+    res = await api().ui_export_variant(ep, key);
+  } catch (e) {
+    if (state.ep === ep && state.seq === seq) showWarnings([String(e)]);
+    return;
+  }
+  if (state.ep !== ep || state.seq !== seq) return;
+  if (!(state.rows.results || []).includes(row)) return;
+  if (!res || res.cancelled) return;
+  if (res.error) {
+    showWarnings([res.error]);
+    return;
+  }
+  if (res.path) showNotice(t("Exported: {path}", { path: res.path }));
+}
+
 async function onSourceChange() {
   const selection = readSelection();
   const selSeq = ++state.selSeq;
@@ -2770,6 +2859,7 @@ document.addEventListener("DOMContentLoaded", () => {
   el("correct").addEventListener("click", onCorrectClick);
   el("cancel-correct").addEventListener("click", onCancelCorrect);
   el("mux").addEventListener("click", onMuxClick);
+  el("export-all").addEventListener("click", onExportAllClick);
   el("add-row-btn").addEventListener("click", openAddRowModal);
   el("add-row-close").addEventListener("click", closeAddRowModal);
   el("add-result-option").addEventListener("click", addResultRow);

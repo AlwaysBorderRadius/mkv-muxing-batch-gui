@@ -1350,6 +1350,172 @@ class Api:
             return {"path": str(result[0]) if result else ""}
         return {"path": str(result)}
 
+    @staticmethod
+    def _variant_tag(model: str, reasoning: str) -> str:
+        raw_model = str(model or "model")
+        raw_reasoning = str(reasoning or "none")
+        safe_model = "".join(
+            ch if ch.isalnum() or ch in "._-" else "_"
+            for ch in raw_model
+        )[:40].strip("_") or "model"
+        safe_reasoning = "".join(
+            ch if ch.isalnum() or ch in "._-" else "_"
+            for ch in raw_reasoning
+        )[:12].strip("_") or "none"
+        tag_hash = hashlib.sha1(
+            f"{raw_model}|{raw_reasoning}".encode()
+        ).hexdigest()[:8]
+        return f"{safe_model}_{safe_reasoning}_{tag_hash}"
+
+    def _variant_export_name(
+        self, video_path: str, variant: dict, tagged: bool
+    ) -> str:
+        stem = os.path.splitext(os.path.basename(video_path))[0]
+        fixed_path = str(variant.get("fixed_path") or "")
+        ext = os.path.splitext(fixed_path)[1] or ".ass"
+        if tagged:
+            tag = self._variant_tag(
+                str(variant.get("model") or "model"),
+                str(variant.get("reasoning") or "none"),
+            )
+            return f"{stem} [ES-ES Fixed - {tag}]{ext}"
+        return f"{stem} [ES-ES Fixed]{ext}"
+
+    def ui_export_variants(
+        self, idx: int, out_dir: str = "", keys: list | None = None
+    ) -> dict:
+        try:
+            idx = int(idx)
+        except (TypeError, ValueError):
+            return {"error": tr("Invalid episode index")}
+        wanted = None
+        if isinstance(keys, list):
+            wanted = {str(item).strip() for item in keys if str(item).strip()}
+            if not wanted:
+                return {"error": tr("No corrected result is ready to export.")}
+        with self._lock:
+            if idx < 0 or idx >= len(self._videos):
+                return {"error": tr("Invalid episode index")}
+            version = self._version
+            self._prune_missing_variants_locked(idx)
+            variants = {
+                variant_key: variant
+                for variant_key, variant in (self._variants.get(idx) or {}).items()
+                if variant.get("version") == version
+                and os.path.isfile(str(variant.get("fixed_path") or ""))
+                and (wanted is None or variant_key in wanted)
+            }
+            video_path = self._videos[idx]
+        if not variants:
+            return {"error": tr("No corrected result is ready to export.")}
+        target_dir = str(out_dir or "").strip() or os.path.dirname(video_path)
+        if target_dir and not os.path.isdir(target_dir):
+            try:
+                os.makedirs(target_dir, exist_ok=True)
+            except OSError as exc:
+                return {
+                    "error": tr("Could not create output folder: {error}", error=exc)
+                }
+        multiple = len(variants) > 1
+        files: list[str] = []
+        for variant_key in sorted(variants):
+            variant = variants[variant_key]
+            fixed_path = str(variant.get("fixed_path") or "")
+            dest_path = os.path.join(
+                target_dir,
+                self._variant_export_name(video_path, variant, multiple),
+            )
+            try:
+                shutil.copyfile(fixed_path, dest_path)
+            except OSError as exc:
+                return {"error": tr("Could not export: {error}", error=exc)}
+            files.append(os.path.abspath(dest_path))
+        return {"ok": True, "count": len(files), "files": files}
+
+    def ui_export_variant(
+        self, idx: int, key: str = "", dest_path: str = ""
+    ) -> dict:
+        try:
+            idx = int(idx)
+        except (TypeError, ValueError):
+            return {"error": tr("Invalid episode index")}
+        selected_key = str(key or "").strip()
+        with self._lock:
+            if idx < 0 or idx >= len(self._videos):
+                return {"error": tr("Invalid episode index")}
+            version = self._version
+            self._prune_missing_variants_locked(idx)
+            variants = {
+                variant_key: variant
+                for variant_key, variant in (self._variants.get(idx) or {}).items()
+                if variant.get("version") == version
+                and os.path.isfile(str(variant.get("fixed_path") or ""))
+            }
+            variant = variants.get(selected_key)
+            if variant is None:
+                return {"error": tr("The selected result is not available.")}
+            fixed_path = str(variant.get("fixed_path") or "")
+            if not fixed_path or not os.path.isfile(fixed_path):
+                return {
+                    "error": tr("Corrected subtitle file is missing. Correct again.")
+                }
+            video_path = self._videos[idx]
+            video_dir = os.path.dirname(video_path)
+            source_ext = os.path.splitext(fixed_path)[1] or ".ass"
+            suggested = self._variant_export_name(
+                video_path, variant, len(variants) > 1
+            )
+        clean_dest = str(dest_path or "").strip()
+        if not clean_dest:
+            if webview is None or self._window is None:
+                return {"error": tr("File dialog is not available.")}
+            save_dialog = getattr(
+                getattr(webview, "FileDialog", None), "SAVE", None
+            )
+            if save_dialog is None:
+                save_dialog = webview.SAVE_DIALOG
+            try:
+                result = self._window.create_file_dialog(
+                    save_dialog,
+                    directory=video_dir,
+                    save_filename=suggested,
+                    file_types=(
+                        f"Subtitle files (*{source_ext})",
+                        "All files (*.*)",
+                    ),
+                )
+            except Exception as exc:  # noqa: BLE001 - dialog failure reported to UI
+                _cache_log.warning("Export file dialog failed", exc_info=True)
+                return {
+                    "error": tr("Could not open file dialog: {error}", error=exc)
+                }
+            if not result:
+                return {"cancelled": True}
+            if isinstance(result, (list, tuple)):
+                if not result:
+                    return {"cancelled": True}
+                clean_dest = str(result[0])
+            else:
+                clean_dest = str(result)
+            if not clean_dest:
+                return {"cancelled": True}
+        root_name, dest_ext = os.path.splitext(clean_dest)
+        if dest_ext.lower() != source_ext.lower():
+            clean_dest = root_name + source_ext
+        dest_dir = os.path.dirname(os.path.abspath(clean_dest))
+        if dest_dir and not os.path.isdir(dest_dir):
+            try:
+                os.makedirs(dest_dir, exist_ok=True)
+            except OSError as exc:
+                return {
+                    "error": tr("Could not create output folder: {error}", error=exc)
+                }
+        try:
+            shutil.copyfile(fixed_path, clean_dest)
+        except OSError as exc:
+            return {"error": tr("Could not export: {error}", error=exc)}
+        return {"ok": True, "path": os.path.abspath(clean_dest)}
+
     def ui_mux(self, idx: int, out_dir: str = "", key: str = "") -> dict:
         try:
             idx = int(idx)
@@ -1412,20 +1578,10 @@ class Api:
                     }
             out_path = default_output_path(video_path, target_dir)
             if len(variants) > 1:
-                raw_model = str(variant.get("model") or "model")
-                raw_reasoning = str(variant.get("reasoning") or "none")
-                safe_model = "".join(
-                    ch if ch.isalnum() or ch in "._-" else "_"
-                    for ch in raw_model
-                )[:40].strip("_") or "model"
-                safe_reasoning = "".join(
-                    ch if ch.isalnum() or ch in "._-" else "_"
-                    for ch in raw_reasoning
-                )[:12].strip("_") or "none"
-                tag_hash = hashlib.sha1(
-                    f"{raw_model}|{raw_reasoning}".encode()
-                ).hexdigest()[:8]
-                safe_tag = f"{safe_model}_{safe_reasoning}_{tag_hash}"
+                safe_tag = self._variant_tag(
+                    str(variant.get("model") or "model"),
+                    str(variant.get("reasoning") or "none"),
+                )
                 out_path = out_path.with_name(
                     f"{os.path.splitext(os.path.basename(video_path))[0]} "
                     f"[ES-ES Fixed - {safe_tag}].mkv"
