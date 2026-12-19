@@ -31,6 +31,26 @@
         <option value="floating" data-i18n="Floating">Floating</option>
       </select>
     </label>
+    <label title="Cell height: grow up to the line limit or stay fixed at that height" data-i18n-title="Cell height: grow up to the line limit or stay fixed at that height">
+      <span data-i18n="Height:">Height:</span>
+      <select id="height-mode">
+        <option value="max" data-i18n="Max">Max</option>
+        <option value="fixed" data-i18n="Fixed">Fixed</option>
+      </select>
+    </label>
+    <label title="Maximum or fixed number of text lines per cell" data-i18n-title="Maximum or fixed number of text lines per cell">
+      <span data-i18n="Lines:">Lines:</span>
+      <select id="cue-lines">
+        <option value="2">2</option>
+        <option value="3">3</option>
+        <option value="4">4</option>
+        <option value="5">5</option>
+        <option value="0" data-i18n="No limit">No limit</option>
+      </select>
+    </label>
+    <label title="Allow compact table cells to grow wider so long text needs fewer lines" data-i18n-title="Allow compact table cells to grow wider so long text needs fewer lines">
+      <input type="checkbox" id="expand-compact"> <span data-i18n="Widen compact cells">Widen compact cells</span>
+    </label>
 
     <span class="ctl-group" title="Text size inside cue cards" data-i18n-title="Text size inside cue cards">
       <span class="ctl-label" data-i18n="Text">Text</span>

@@ -356,7 +356,7 @@ button:disabled {
   display: grid;
   align-items: start;
   grid-auto-rows: auto;
-  padding: 0;
+  padding: 0 6px 6px 6px;
   overflow: visible;
 }
 
@@ -368,13 +368,14 @@ button:disabled {
 }
 
 .cue {
+  --cue-bg: var(--bg);
   position: relative;
   min-width: 0;
   margin: 0 1px;
   padding: 4px 7px 3px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--bg);
+  background: var(--cue-bg);
   color: var(--text);
   display: flex;
   flex-direction: column;
@@ -383,13 +384,65 @@ button:disabled {
   transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
 
-.cue-text {
+.cue-text-wrap {
+  position: relative;
+  min-width: 0;
   flex: 0 0 auto;
-  min-height: calc(var(--cue-text-size, 12.5px) * 1.28 * 2);
+}
+
+.cue-text-wrap::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--cue-text-size, 12.5px) * 1.5);
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--cue-bg));
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.cue-text-wrap.has-more::after {
+  opacity: 1;
+}
+
+.cue-text {
   font-size: var(--cue-text-size, 12.5px);
   line-height: 1.28;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.timeline-content:not([data-unlimited="1"]) .cue-text {
+  max-height: calc(1.28em * var(--cue-lines, 3));
+}
+
+.timeline-content[data-height="fixed"] .cue-text {
+  height: calc(1.28em * var(--cue-lines, 3));
+}
+
+.timeline-content:not([data-unlimited="1"]):not([data-height="fixed"]) .cue-text {
+  min-height: calc(1.28em * 2);
+}
+
+.timeline-content[data-unlimited="1"] .cue-text {
+  min-height: calc(1.28em * 2);
+  max-height: none;
+  overflow-y: visible;
+}
+
+.cue-text::-webkit-scrollbar {
+  width: 5px;
+}
+
+.cue-text::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 3px;
 }
 
 .cue-time {
@@ -465,7 +518,8 @@ button:disabled {
 }
 
 .cue.changed {
-  background: var(--green);
+  --cue-bg: var(--green);
+  background: var(--cue-bg);
   border-color: var(--green-border);
   box-shadow: inset 3px 0 0 var(--green-border);
 }
@@ -552,6 +606,7 @@ button:disabled {
 .timeline-content[data-header="fixed"] .lane-grid {
   flex: 1 1 auto;
   min-width: 0;
+  padding: 6px 6px 6px 0;
 }
 
 .stack-item {

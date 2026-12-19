@@ -87,6 +87,72 @@ CACHE_DIR = os.path.join(tempfile.gettempdir(), "crsubfix_subs_cache")
 CACHE_TTL_DAYS = 7
 CACHE_MAX_FILES = 1000
 
+DEFAULT_VIEW_SETTINGS = {
+    "textSize": 12.5,
+    "timeSize": 10.0,
+    "heightMode": "max",
+    "maxLines": 3,
+    "expandCompact": False,
+}
+
+
+def _settings_path() -> str:
+    app_data = os.environ.get("APPDATA") or os.path.expanduser("~")
+    return os.path.join(app_data, "MKV Muxing Batch GUI", "CrSubfixSettings.json")
+
+
+def _sanitize_settings(raw: object) -> dict:
+    data = raw if isinstance(raw, dict) else {}
+    try:
+        text_size = float(data.get("textSize", DEFAULT_VIEW_SETTINGS["textSize"]))
+    except (TypeError, ValueError):
+        text_size = float(DEFAULT_VIEW_SETTINGS["textSize"])
+    try:
+        time_size = float(data.get("timeSize", DEFAULT_VIEW_SETTINGS["timeSize"]))
+    except (TypeError, ValueError):
+        time_size = float(DEFAULT_VIEW_SETTINGS["timeSize"])
+    height_mode = str(data.get("heightMode") or DEFAULT_VIEW_SETTINGS["heightMode"])
+    if height_mode not in ("max", "fixed"):
+        height_mode = "max"
+    try:
+        max_lines = int(data.get("maxLines", DEFAULT_VIEW_SETTINGS["maxLines"]))
+    except (TypeError, ValueError):
+        max_lines = int(DEFAULT_VIEW_SETTINGS["maxLines"])
+    if max_lines not in (0, 2, 3, 4, 5):
+        max_lines = int(DEFAULT_VIEW_SETTINGS["maxLines"])
+    if height_mode == "fixed" and max_lines == 0:
+        max_lines = 3
+    return {
+        "textSize": min(22.0, max(10.0, text_size)),
+        "timeSize": min(16.0, max(8.0, time_size)),
+        "heightMode": height_mode,
+        "maxLines": max_lines,
+        "expandCompact": bool(data.get("expandCompact", False)),
+    }
+
+
+def load_view_settings() -> dict:
+    path = _settings_path()
+    try:
+        with open(path, "r", encoding="utf-8") as settings_file:
+            return _sanitize_settings(json.load(settings_file))
+    except (OSError, ValueError):
+        return dict(DEFAULT_VIEW_SETTINGS)
+
+
+def save_view_settings(raw: object) -> dict:
+    settings = _sanitize_settings(raw)
+    path = _settings_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".part"
+        with open(tmp, "w", encoding="utf-8") as settings_file:
+            json.dump(settings, settings_file, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    except OSError:
+        _cache_log.warning("Could not save cr-subfix settings", exc_info=True)
+    return settings
+
 
 def cleanup_cache(max_age_days: int | None = None) -> tuple[int, float]:
     """Drop stale extractions and cap the total. Return (removed, mb)."""
@@ -285,6 +351,7 @@ class Api:
         self._cache_ttl_days = CACHE_TTL_DAYS
         self._version = 0
         self._items: list[dict] = []
+        self._view_settings = load_view_settings()
 
     # -- session ---------------------------------------------------------
     def load_session(
@@ -342,7 +409,14 @@ class Api:
                 ],
                 "sources": list(self._sources),
                 "selection": dict(self._selection),
+                "settings": dict(self._view_settings),
             }
+
+    def ui_save_settings(self, settings: dict) -> dict:
+        saved = save_view_settings(settings)
+        with self._lock:
+            self._view_settings = saved
+        return {"ok": True, "settings": dict(saved)}
 
     def ui_set_selection(self, selection: dict, seq: int | None = None) -> dict:
         if not isinstance(selection, dict):

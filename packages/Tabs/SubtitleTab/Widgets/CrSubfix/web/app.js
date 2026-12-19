@@ -6,6 +6,7 @@ const SNAP_MS = 220; // compact table: merge nearby cue boundaries
 const MIN_COMPACT_COL_PX = 44;
 const MIN_CUE_WIDTH_PX = 104;
 const MAX_CUE_WIDTH_PX = 360;
+const MAX_CUE_WIDTH_WIDE_PX = 560;
 const GROUP_GAP_PX = 12;
 const TIMELINE_GAP_THRESHOLD_MS = 1500;
 const TIMELINE_GAP_KEEP_MS = 500;
@@ -66,6 +67,9 @@ const state = {
   episode: null,
   textSize: TEXT_DEFAULT,
   timeSize: TIME_DEFAULT,
+  heightMode: "max",
+  maxLines: 3,
+  expandCompact: false,
 };
 
 const el = (id) => document.getElementById(id);
@@ -90,38 +94,83 @@ function fmtCueTime(ms) {
   return `${head}${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(centis).padStart(2, "0")}`;
 }
 
-/* ---------- font size preferences ---------- */
+/* ---------- persisted view settings ---------- */
 function clamp(value, low, high) {
   return Math.min(high, Math.max(low, value));
 }
 
-function loadFontPrefs() {
-  try {
-    const text = parseFloat(localStorage.getItem("crsubfixTextSize"));
-    if (Number.isFinite(text)) state.textSize = clamp(text, TEXT_MIN, TEXT_MAX);
-    const time = parseFloat(localStorage.getItem("crsubfixTimeSize"));
-    if (Number.isFinite(time)) state.timeSize = clamp(time, TIME_MIN, TIME_MAX);
-  } catch (e) {}
+function defaultSettings() {
+  return {
+    textSize: TEXT_DEFAULT,
+    timeSize: TIME_DEFAULT,
+    heightMode: "max",
+    maxLines: 3,
+    expandCompact: false,
+  };
 }
 
-function saveFontPrefs() {
-  try {
-    localStorage.setItem("crsubfixTextSize", String(state.textSize));
-    localStorage.setItem("crsubfixTimeSize", String(state.timeSize));
-  } catch (e) {}
+function sanitizeSettings(raw) {
+  const input = raw && typeof raw === "object" ? raw : {};
+  const settings = Object.assign(defaultSettings(), input);
+  const text = Number(settings.textSize);
+  const time = Number(settings.timeSize);
+  settings.textSize = clamp(Number.isFinite(text) ? text : TEXT_DEFAULT, TEXT_MIN, TEXT_MAX);
+  settings.timeSize = clamp(Number.isFinite(time) ? time : TIME_DEFAULT, TIME_MIN, TIME_MAX);
+  settings.heightMode = settings.heightMode === "fixed" ? "fixed" : "max";
+  const lines = parseInt(settings.maxLines, 10);
+  settings.maxLines = [0, 2, 3, 4, 5].includes(lines) ? lines : 3;
+  if (settings.heightMode === "fixed" && settings.maxLines === 0) {
+    settings.maxLines = 3;
+  }
+  settings.expandCompact = !!settings.expandCompact;
+  return settings;
 }
 
-function applyFontControls() {
-  document.documentElement.style.setProperty(
-    "--cue-text-size", `${state.textSize}px`);
-  document.documentElement.style.setProperty(
-    "--cue-time-size", `${state.timeSize}px`);
+function currentSettings() {
+  return {
+    textSize: state.textSize,
+    timeSize: state.timeSize,
+    heightMode: state.heightMode,
+    maxLines: state.maxLines,
+    expandCompact: state.expandCompact,
+  };
+}
+
+function applySettings(raw) {
+  const settings = sanitizeSettings(raw);
+  state.textSize = settings.textSize;
+  state.timeSize = settings.timeSize;
+  state.heightMode = settings.heightMode;
+  state.maxLines = settings.maxLines;
+  state.expandCompact = settings.expandCompact;
+  const root = document.documentElement.style;
+  root.setProperty("--cue-text-size", `${state.textSize}px`);
+  root.setProperty("--cue-time-size", `${state.timeSize}px`);
+  root.setProperty("--cue-lines", String(state.maxLines === 0 ? 3 : state.maxLines));
   el("text-size-label").textContent = String(state.textSize);
   el("time-size-label").textContent = String(state.timeSize);
   el("text-minus").disabled = state.textSize <= TEXT_MIN;
   el("text-plus").disabled = state.textSize >= TEXT_MAX;
   el("time-minus").disabled = state.timeSize <= TIME_MIN;
   el("time-plus").disabled = state.timeSize >= TIME_MAX;
+  el("height-mode").value = state.heightMode;
+  const linesSelect = el("cue-lines");
+  const unlimitedOption = linesSelect.querySelector('option[value="0"]');
+  if (unlimitedOption) unlimitedOption.disabled = state.heightMode === "fixed";
+  linesSelect.value = String(state.maxLines);
+  el("expand-compact").checked = state.expandCompact;
+}
+
+async function persistSettings() {
+  try {
+    await api().ui_save_settings(currentSettings());
+  } catch (e) {}
+}
+
+function rerenderAfterSetting() {
+  applySettings(currentSettings());
+  persistSettings();
+  if (state.episode) renderEpisode(false);
 }
 
 function changeFontSize(kind, delta) {
@@ -130,9 +179,26 @@ function changeFontSize(kind, delta) {
   } else {
     state.timeSize = clamp(state.timeSize + delta, TIME_MIN, TIME_MAX);
   }
-  saveFontPrefs();
-  applyFontControls();
-  if (state.episode) renderEpisode(false);
+  rerenderAfterSetting();
+}
+
+function onHeightModeChange() {
+  state.heightMode = el("height-mode").value === "fixed" ? "fixed" : "max";
+  if (state.heightMode === "fixed" && state.maxLines === 0) state.maxLines = 3;
+  rerenderAfterSetting();
+}
+
+function onLinesChange() {
+  let lines = parseInt(el("cue-lines").value, 10);
+  if (![0, 2, 3, 4, 5].includes(lines)) lines = 3;
+  if (state.heightMode === "fixed" && lines === 0) lines = 3;
+  state.maxLines = lines;
+  rerenderAfterSetting();
+}
+
+function onExpandCompactChange() {
+  state.expandCompact = el("expand-compact").checked;
+  rerenderAfterSetting();
 }
 
 /* ---------- basic UI helpers ---------- */
@@ -291,9 +357,11 @@ function compactNeed(cue, showTags) {
     `${state.textSize}px "Segoe UI Variable", "Segoe UI", system-ui, sans-serif`);
   const wTime = measureMaxLine(
     timeText, `${state.timeSize}px Consolas, "Cascadia Mono", monospace`);
+  const maxWidth = state.expandCompact
+    ? MAX_CUE_WIDTH_WIDE_PX : MAX_CUE_WIDTH_PX;
   return Math.max(
     MIN_CUE_WIDTH_PX,
-    Math.min(MAX_CUE_WIDTH_PX, Math.max(wText, wTime) + 24),
+    Math.min(maxWidth, Math.max(wText, wTime) + 24),
   );
 }
 
@@ -711,6 +779,20 @@ function drawGuides() {
   updateGuideActiveClasses();
 }
 
+/* ---------- cue text overflow / gradient ---------- */
+function updateCueOverflow(textDiv) {
+  const wrap = textDiv.parentElement;
+  if (!wrap || !wrap.classList.contains("cue-text-wrap")) return;
+  const canScroll = textDiv.scrollHeight > textDiv.clientHeight + 1;
+  const hasMore = canScroll
+    && (textDiv.scrollTop + textDiv.clientHeight < textDiv.scrollHeight - 1);
+  wrap.classList.toggle("has-more", hasMore);
+}
+
+function refreshAllCueOverflow() {
+  document.querySelectorAll(".cue-text").forEach(updateCueOverflow);
+}
+
 /* ---------- shared grid renderer ---------- */
 function appendCueBox(grid, stack, lane, showTags) {
   const primary = stack.cues[0];
@@ -728,16 +810,35 @@ function appendCueBox(grid, stack, lane, showTags) {
     badge.textContent = `+${extras.length}`;
     div.appendChild(badge);
   }
+  const textWrap = document.createElement("div");
+  textWrap.className = "cue-text-wrap";
   const textDiv = document.createElement("div");
   textDiv.className = "cue-text";
   textDiv.textContent = showTags ? (primary.raw || "") : (primary.text || "");
+  textWrap.appendChild(textDiv);
   const timeDiv = document.createElement("div");
   timeDiv.className = "cue-time";
   timeDiv.textContent = `${fmtCueTime(primary.start_ms)} → ${fmtCueTime(primary.end_ms)}`;
   const meta = cueMetaTitle(primary, changed, primary.reason);
   if (meta) timeDiv.title = meta;
-  div.appendChild(textDiv);
+  div.appendChild(textWrap);
   div.appendChild(timeDiv);
+
+  textDiv.addEventListener("scroll", () => updateCueOverflow(textDiv));
+  textDiv.addEventListener("wheel", event => {
+    const maxScroll = textDiv.scrollHeight - textDiv.clientHeight;
+    if (maxScroll <= 1) return;
+    const delta = event.deltaY;
+    if (delta > 0 && textDiv.scrollTop < maxScroll - 1) {
+      event.preventDefault();
+      event.stopPropagation();
+      textDiv.scrollTop += delta;
+    } else if (delta < 0 && textDiv.scrollTop > 1) {
+      event.preventDefault();
+      event.stopPropagation();
+      textDiv.scrollTop += delta;
+    }
+  }, { passive: false });
 
   const groups = Array.from(new Set(
     stack.cues
@@ -766,9 +867,12 @@ function renderGrids(lanes, template, totalWidth, mode, headerMode) {
   const content = el("timeline-content");
   content.dataset.mode = mode;
   content.dataset.header = headerMode;
+  content.dataset.height = state.heightMode;
+  content.dataset.unlimited = state.maxLines === 0 ? "1" : "0";
   const headerExtra = headerMode === "fixed" ? HEADER_FIXED_WIDTH : 0;
+  const gridPaddingX = headerMode === "fixed" ? 6 : 12;
   content.style.width = `${Math.max(
-    1, totalWidth + CONTENT_EXTRA_X + headerExtra)}px`;
+    1, totalWidth + CONTENT_EXTRA_X + headerExtra + gridPaddingX)}px`;
   el("guides").innerHTML = "";
   guideRegistry = new Map();
   guideGroupBounds = new Map();
@@ -842,8 +946,12 @@ function renderEpisode(resetScroll) {
   scrollEl.hidden = false;
   if (resetScroll) scrollEl.scrollLeft = 0;
   else scrollEl.scrollLeft = prevScroll;
+  refreshAllCueOverflow();
   drawGuides();
-  requestAnimationFrame(drawGuides);
+  requestAnimationFrame(() => {
+    refreshAllCueOverflow();
+    drawGuides();
+  });
 }
 
 function onTimelineMouseMove(event) {
@@ -944,8 +1052,7 @@ async function onSourceChange() {
 
 async function boot() {
   await initI18n();
-  loadFontPrefs();
-  applyFontControls();
+  applySettings(defaultSettings());
   updateModeControls();
   let st;
   try {
@@ -958,6 +1065,7 @@ async function boot() {
   state.sources = (st && st.sources) || [];
   state.selection = Object.assign(
     { en: "", lat: "", es: "", result: "" }, (st && st.selection) || {});
+  applySettings((st && st.settings) || defaultSettings());
   fillSources();
   fillEpisodes();
   if (!state.episodes.length) {
@@ -1004,6 +1112,9 @@ document.addEventListener("DOMContentLoaded", () => {
   el("header-mode").addEventListener("change", () => {
     if (state.episode) renderEpisode(false);
   });
+  el("height-mode").addEventListener("change", onHeightModeChange);
+  el("cue-lines").addEventListener("change", onLinesChange);
+  el("expand-compact").addEventListener("change", onExpandCompactChange);
   el("text-minus").addEventListener("click", () => changeFontSize("text", -1));
   el("text-plus").addEventListener("click", () => changeFontSize("text", 1));
   el("time-minus").addEventListener("click", () => changeFontSize("time", -1));
@@ -1034,6 +1145,7 @@ document.addEventListener("DOMContentLoaded", () => {
   timeline.addEventListener("mouseleave", clearHoveredGuides);
   window.addEventListener("resize", () => {
     hideStackPopover();
+    refreshAllCueOverflow();
     drawGuides();
   });
 });
